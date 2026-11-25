@@ -26,6 +26,7 @@ query IssuesTable($first: Int, $after: String, $filterBy: IssueFilters) {
       entitySnapshot {
         name type cloudPlatform region
         subscriptionName subscriptionExternalId nativeType tags
+        providerId kubernetesNamespaceName
       }
       notes { text }
       createdAt updatedAt
@@ -43,7 +44,7 @@ query ConfigFindings($first: Int, $after: String, $filterBy: ConfigurationFindin
       id name severity result status
       rule { id name shortId description remediationInstructions }
       resource {
-        name type region nativeType
+        name type region nativeType providerId
         subscription { id name cloudProvider externalId }
       }
       securitySubCategories { title category { name } }

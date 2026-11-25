@@ -1,12 +1,13 @@
 // ═══════════════════════════════════════════
-// Apply the smart EAPM / SECR / VPC / CSPM / HSPM / EOLM templates to imported findings in one go
-// Pure functions (no DOM). Only description, impact and recommendations are rewritten: the title is
+// Apply the smart EAPM / SECR / VPC / CSPM / HSPM / EOLM / VULN templates to imported findings in one go
+// Pure functions (no DOM). Only description, impact and recommendations are rewritten (plus Reference lines
+// added to the technical details): the title is
 // left as Wiz wrote it because product memory and exception rules match findings by title.
 // A finding is only planned when every value was found, so no <PLACEHOLDER> is left behind.
 // ═══════════════════════════════════════════
 import { extractEapmData, buildEapmFinding, pickEapmVariant } from './template-fill.js';
 import { VPC_MULTI, isVpcMultiTitle, buildVpcFinding } from './vpc-fill.js';
-import { extractConfigData, pickConfigVariant, buildConfigFinding } from './config-fill.js';
+import { extractConfigData, pickConfigVariant, buildConfigFinding, mergeTechnicalLines } from './config-fill.js';
 import { extractSecretData, buildSecretFinding, pickSecretVariant } from './secret-fill.js';
 
 function sourceOf(f) {
@@ -43,6 +44,11 @@ export function applyPlan(plan) {
     p.finding.description = p.fields.description;
     p.finding.impact = p.fields.impact;
     p.finding.recs = p.fields.recs.split('\n').filter(Boolean);
+    // Reference URLs belong in the technical details only: add the ones the template found (de-duplicated by URL,
+    // the Wiz portal Reference line stays last). The finding's own technical lines are never dropped.
+    if (p.fields.technicalAdd && p.fields.technicalAdd.length) {
+      p.finding.technical = mergeTechnicalLines(p.finding.technical, p.fields.technicalAdd);
+    }
   });
   return plan.length;
 }

@@ -5,6 +5,9 @@
 // a later merge into the same finding does not lose or double-count the hidden resources.
 // ═══════════════════════════════════════════
 
+import { isReferenceLine, isWizPortalUrl } from './report-technical.js';
+import { findUrls } from './linkify.js';
+
 export var RESOURCE_CAP = 5;
 
 var LINE_PREFIXES = ['Entity:', 'Resource:', 'Principal:', 'Affected Resources:'];
@@ -62,14 +65,23 @@ export function capResourceLine(finding, names) {
   moveReferenceToEnd(finding);
 }
 
+// A "Reference: <Wiz portal link>" line (the one this module adds). Other Reference lines (a template's advisory or
+// blog link, a manual one) are not Wiz portal lines and are never touched here.
+function isWizPortalReference(line) {
+  if (typeof line !== 'string' || !isReferenceLine(line)) return false;
+  var u = findUrls(line)[0];
+  return !!u && isWizPortalUrl(u);
+}
+
 // When the list was capped and a Wiz reference URL was attached at import time
-// (finding._wizRef), add a "Reference: <url>" technical line after the resource line.
+// (finding._wizRef), add a "Reference: <url>" technical line after the resource line. It replaces only the
+// PREVIOUS Wiz portal Reference line; every other Reference line is kept.
 function applyReference(finding) {
   var url = finding._wizRef;
   delete finding._wizRef;
   if (!url || !Array.isArray(finding.technical)) return;
   if (!finding._resources || finding._resources.length <= RESOURCE_CAP) return;
-  finding.technical = finding.technical.filter(function(l) { return !(typeof l === 'string' && /^Reference:/i.test(l)); });
+  finding.technical = finding.technical.filter(function(l) { return !isWizPortalReference(l); });
   finding.technical.push('Reference: ' + url);
 }
 

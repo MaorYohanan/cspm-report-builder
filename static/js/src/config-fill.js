@@ -1,11 +1,12 @@
 // ═══════════════════════════════════════════
-// Smart CSPM / HSPM / EOLM templates (firewall rules, subnets, default service account, host
-// configuration, end of life). Same idea as the SECR templates: the text is rebuilt from the data of
+// Smart CSPM / HSPM / EOLM / VULN templates (firewall rules, subnets, default service account, host
+// configuration, end of life, Kubernetes / internet-exposure findings, aggregated vulnerabilities). Same idea as the SECR templates: the text is rebuilt from the data of
 // the finding (resource names, region, subscriptions, components). The wording is in
 // .plan/smart-templates-draft-text.md. Values that cannot be found stay as visible <PLACEHOLDERS>.
 // Pure functions (no DOM) so they can be tested in Node.
 // ═══════════════════════════════════════════
 import { techValue, toText, pick } from './template-fill.js';
+import { findUrls, normalizeUrl, trimUrlEnd } from './linkify.js';
 
 var EXCEPTION = 'אם יש צורך עסקי בכך, יש לציין את הסיבה ונשקול החרגה.';
 var MAX_LISTED = 8;
@@ -41,14 +42,79 @@ export function extractConfigData(src) {
     var name = m[1].replace(/,\s*EOL date\b.*$/i, '').replace(/\.$/, '').trim();
     if (name && out.components.indexOf(name) === -1) out.components.push(name);
   });
+  // v4 templates (CSPM-001..004, VULN-001). Links are read ONLY from the finding, never built here.
+  var ent = namesOf(techValue(src.technical, 'Entity'));
+  out.entities = ent.names;
+  out.moreEntities = ent.more;
+  out.type = techValue(src.technical, 'Type');
+  // "Namespace: a, b" (import writes every namespace of the consolidated pods). A command example can use the
+  // namespace only when there is exactly ONE; with several it stays the visible <NAMESPACE> placeholder.
+  out.namespaces = splitList(techValue(src.technical, 'Namespace'));
+  out.namespace = out.namespaces.length === 1 ? out.namespaces[0] : null;
+  // Last "Reference:" line = the Wiz portal link (it is always kept last; other Reference lines come before it)
+  out.reference = null;
+  lines.forEach(function(line) {
+    var rm = /^\s*Reference\s*:\s*(https?:\/\/\S+)\s*$/i.exec(String(line));
+    if (rm) out.reference = rm[1];
+  });
+  var haystack = toText(src.description) + '\n' + toText(src.technical);
+  // Host anchored: only wiz.io or *.wiz.io (not evilwiz.io, not evil.com/wiz.io/...)
+  out.advisoryUrl = firstUrl(haystack, /https?:\/\/(?:[\w-]+\.)*wiz\.io\/boards\/threat-center\/[^\s)\]]*/i);
+  out.initialAccessUrl = firstUrl(haystack, /https?:\/\/docs\.wiz\.io\/[^\s)\]]*#initial-access/i);
+  out.pssUrl = firstUrl(haystack, /https?:\/\/kubernetes\.io\/[^\s)\]]*pod-security-standards[^\s)\]]*/i);
+  out.vulnName = vulnNameOf(src.title) || descVulnName(src.description);
+  // Aggregated vulnerabilities (VULN-001): counts and resources from the technical lines
+  var lines2 = Array.isArray(src.technical) ? src.technical : String(src.technical || '').split('\n');
+  var tv = numValue(techValue(lines2, 'Total Vulnerabilities'));
+  out.vuln = {
+    total: tv,
+    critical: numValue(techValue(lines2, 'Critical')),
+    high: numValue(techValue(lines2, 'High')),
+    resources: namesOf(techValue(lines2, 'Affected Resources')),
+    subscriptions: splitList(techValue(lines2, 'Subscriptions') || techValue(lines2, 'Subscription'))
+  };
   return out;
 }
 
+function firstUrl(text, re) {
+  var m = re.exec(text);
+  return m ? trimUrlEnd(m[0]) : null;   // a sentence-ending "." or "," is not part of the URL
+}
+
+function numValue(v) {
+  return v !== null && /^\d+$/.test(String(v).trim()) ? parseInt(v, 10) : null;
+}
+
+// "Internet-facing container using image affected by Broccoli2Shell and validated in runtime" -> "Broccoli2Shell"
+function vulnNameOf(title) {
+  var m = /image affected by\s+(.+?)\s+and validated in runtime/i.exec(String(title || ''));
+  var name = m ? m[1].trim() : '';
+  return name && !/^<.*>$/.test(name) ? name : null;
+}
+
+// Fallback when the title was edited: "This host uses an image affected by Broccoli2Shell, the vulnerability has been validated ..."
+function descVulnName(description) {
+  var m = /image affected by\s+([^,.\s][^,.]*?)\s*,/i.exec(toText(description));
+  var name = m ? m[1].trim() : '';
+  return name && !/^<.*>$/.test(name) ? name : null;
+}
+
+// Known vulnerabilities (CSPM-001): a short, fixed explanation keyed by the lower-case vulnerability name, and the
+// URL of its source. No entry -> the extra sentence and the source Reference line are simply left out.
+// The URL never appears in the description: it is added to the technical details as a "Reference:" line.
+// Source of the Broccoli2Shell text (PoC / KEV status and fixed versions are deliberately not stated): its `ref`.
+var KNOWN_VULNS = {
+  'broccoli2shell': { ref: 'https://www.wiz.io/blog/cve-2026-111497-brotli-rce-node-js', text: '**Broccoli2Shell (CVE-2026-111497)** היא פגיעות קריטית בספריית הדחיסה Brotli: כתיבה מחוץ לגבולות הזיכרון ב-decoder. ' +
+    'תוקף מרוחק ללא הזדהות יכול, כאשר האפליקציה או אחת התלויות שלה מפענחת מידע דחוס שבשליטתו (למשל בקשת HTTP), ' +
+    'לגרום להשחתת זיכרון, לדליפת מידע, לקריסה ואף להרצת קוד בהרשאות התהליך. ' +
+    'הפגיעות משפיעה, בין היתר, על Node.js, Bun, Envoy Proxy ו-Istio. (לפי Wiz Blog, הקישור בפרטים הטכניים)' }
+};
+
 // `a`, `b` ועוד 3  (the list is capped; a number that Wiz or the cap cut is written as "ועוד N")
-function listText(names, more, cap) {
+function listText(names, more, cap, fmt) {
   var shown = names.slice(0, cap || MAX_LISTED);
   var rest = (more || 0) + names.length - shown.length;
-  return shown.map(function(n) { return '`' + n + '`'; }).join(', ') + (rest > 0 ? ' ועוד ' + rest : '');
+  return shown.map(function(n) { return '`' + (fmt ? fmt(n) : n) + '`'; }).join(', ') + (rest > 0 ? ' ועוד ' + rest : '');
 }
 
 function resourcesText(d, missing) {
@@ -58,6 +124,53 @@ function resourcesText(d, missing) {
 // The one name a command example can use; the placeholder stays when the finding has several
 function singleName(d, placeholder) {
   return d.resources.length === 1 && !d.moreResources ? d.resources[0] : '<' + placeholder + '>';
+}
+
+// "<n> <many>" or the singular form ("פגיעות אחת")
+function countText(n, one, many) {
+  return n === 1 ? one : n + ' ' + many;
+}
+
+// Entities (CSPM-001 / 002): the "Entity:" line of the finding, same list format as the resources
+function entitiesText(d, missing) {
+  return d.entities && d.entities.length ? listText(d.entities, d.moreEntities) : pick(null, 'ENTITY', missing);
+}
+
+// Reference URLs live ONLY in the technical details (never in description / impact / recommendations):
+// the builders return them as "Reference: <url>" lines in `technicalAdd`, and mergeTechnicalLines puts them in.
+function refLines(urls) {
+  return urls.filter(Boolean).map(function(u) { return 'Reference: ' + u; });
+}
+
+// Name of the image only: "me-west1-docker.pkg.dev/proj/repo/cms@de73be51" -> "cms@de73be51" (names without "/" unchanged;
+// trailing "/" are ignored; a name that would become empty is kept as it was)
+export function shortImageName(name) {
+  var n = String(name == null ? '' : name);
+  var last = n.replace(/\/+$/, '').split('/').pop();
+  return last || n;
+}
+
+/**
+ * Add `add` lines (e.g. "Reference: <url>") to a technical-details list; returns a new list.
+ * A line whose URL is already somewhere in the list (same URL after normalising) is skipped, so nothing is
+ * listed twice. New lines go BEFORE the first existing Reference line: the Wiz portal link stays the last line.
+ */
+export function mergeTechnicalLines(technical, add) {
+  var lines = Array.isArray(technical) ? technical.slice() : String(technical || '').split('\n').filter(Boolean);
+  var seen = {};
+  lines.forEach(function(l) { findUrls(l).forEach(function(u) { seen[normalizeUrl(u)] = true; }); });
+  var fresh = [];
+  (add || []).forEach(function(line) {
+    var urls = findUrls(line);
+    if (urls.length && urls.every(function(u) { return seen[normalizeUrl(u)]; })) return;
+    urls.forEach(function(u) { seen[normalizeUrl(u)] = true; });
+    fresh.push(line);
+  });
+  if (!fresh.length) return lines;
+  var at = -1;
+  for (var i = 0; i < lines.length; i++) { if (/^\s*Reference\s*:/i.test(String(lines[i]))) { at = i; break; } }
+  if (at < 0) at = lines.length;
+  return lines.slice(0, at).concat(fresh, lines.slice(at));
 }
 
 var VARIANTS = {
@@ -277,6 +390,126 @@ var VARIANTS = {
         ]
       };
     }
+  },
+  'cspm-internet-container-vuln': {
+    category: 'CSPM',
+    title: 'Internet-facing container using image affected by <VULN_NAME> and validated in runtime',
+    titleRe: /Internet-facing container using image affected by .+ and validated in runtime/i,
+    build: function(d, missing) {
+      var type = pick(d.type, 'TYPE', missing);
+      var vuln = pick(d.vulnName, 'VULN_NAME', missing);
+      var known = d.vulnName && KNOWN_VULNS[d.vulnName.toLowerCase()];
+      return {
+        description: 'ב-`' + type + '` הבא קונטיינר חשוף לאינטרנט משתמש ב-image המושפע מהפגיעות `' + vuln + '`, והפגיעות אומתה בזמן ריצה (Validated in Runtime): ' +
+          entitiesText(d, missing) + '. ' + (d.advisoryUrl ? 'לפי Wiz, ' : '') + 'לא בהכרח הרכיב הפגיע עצמו חשוף החוצה.' +
+          (d.advisoryUrl ? ' פרטי הפגיעות מופיעים ב-Threat Center Advisory של Wiz (הקישור בפרטים הטכניים).' : '') +
+          (known ? '\n\n' + known.text : ''),
+        impact: 'תוקף מהאינטרנט עשוי לנצל את הפגיעות כדי לגשת לקונטיינר או למארח, להריץ פקודות ולדלוף מידע שנמצא בהם.',
+        recs: [
+          'לעדכן את ה-image לגרסה מתוקנת' + (d.advisoryUrl ? ', לפי ההנחיות ב-Advisory של Wiz (הקישור בפרטים הטכניים),' : '') + ' ולפרוס מחדש.'
+        ],
+        technicalAdd: refLines([d.advisoryUrl, known && known.ref])
+      };
+    }
+  },
+  'cspm-internet-initial-access': {
+    category: 'CSPM',
+    title: 'Internet-facing container using an image with initial access vulnerabilities and data access to sensitive data',
+    severity: 'critical',
+    titleRe: /Internet-facing container using an image with initial access vulnerabilities and data access to sensitive data/i,
+    build: function(d, missing) {
+      return {
+        description: 'המשאבים הבאים חשופים לאינטרנט ברמת חשיפה גבוהה, מחזיקים הרשאה לגישה לנתונים רגישים, ומכילים ' +
+          'פגיעות Initial Access ברמת חומרה קריטית/גבוהה: ' + entitiesText(d, missing) + '. ייתכן שהאפליקציה הפגיעה עצמה אינה נגישה מהאינטרנט.',
+        impact: 'תוקף יכול להשתמש בפגיעות ידועה כדי להריץ קוד על משאב חשוף, ומשם לנצל את ההרשאות שלו כדי להגיע לנתונים הרגישים. שילוב של חשיפה, הרשאות ופגיעות הופך פריצה אחת לדליפת מידע.',
+        recs: [
+          'לעדכן את הרכיבים הפגיעים ב-image ולפרוס מחדש.',
+          'לצמצם את הרשאות ה-service account / role של המשאב לנתונים הנדרשים בלבד.',
+          'עד התיקון, להגביל את החשיפה לאינטרנט.',
+          'לבדוק ב-audit logs גישה חריגה לנתונים הרגישים.',
+          EXCEPTION
+        ],
+        technicalAdd: refLines([d.initialAccessUrl])
+      };
+    }
+  },
+  'cspm-pod-host-mount': {
+    category: 'CSPM',
+    title: 'Pod should not be created with sensitive host file system mount',
+    titleRe: /Pod should not be created with sensitive host file system mount/i,
+    build: function(d, missing) {
+      return {
+        description: 'ה-Pods הבאים מעלים (mount) ספרייה רגישה של מערכת ההפעלה של ה-node: ' + resourcesText(d, missing) + '.',
+        impact: 'מי שמשיג הרצת קוד ב-Pod כזה מקבל גישה לקבצי ה-node. בהרשאת כתיבה הוא יכול לשנות קבצי מערכת, להשתלט על ה-node ולהתקדם משם בקלאסטר.',
+        recs: [
+          'לבדוק מי הבעלים של כל Pod (Deployment / DaemonSet / Job) ולמה נדרש ה-mount, באמצעות הפקודה: kubectl get pod ' +
+            singleName(d, 'POD') + ' -n ' + (d.namespace || '<NAMESPACE>') + " -o jsonpath='{.spec.volumes[*].hostPath.path}'",
+          'אם ה-mount אינו נחוץ, להסיר אותו מה-manifest של הבעלים (לא מה-Pod עצמו, שנוצר מחדש).',
+          'אם הוא נחוץ, להגדיר readOnly: true ולהגביל את hostPath לתת-ספרייה הנדרשת בלבד.',
+          'למניעה: PSS ברמת baseline אוסר hostPath ב-namespaces של האפליקציות.',
+          'רכיבי מערכת או ניטור של הקלאסטר יכולים להזדקק ל-mount בתכנון. במקרה כזה יש לוודא מול הספק, לציין זאת ונשקול החרגה.'
+        ]
+      };
+    }
+  },
+  'cspm-namespace-pss': {
+    category: 'CSPM',
+    title: 'Kubernetes namespace should have pod security level assigned',
+    titleRe: /Kubernetes namespace should have pod security level assigned/i,
+    build: function(d, missing) {
+      var ns = singleName(d, 'NAMESPACE');
+      return {
+        description: 'ב-namespaces הבאים לא הוגדרה רמת Pod Security Standards (PSS): ' + resourcesText(d, missing) + '.',
+        impact: 'בלי רמת PSS אפשר ליצור ב-namespace Pods עם הרשאות מופרזות (privileged, hostPath, host network). תוקף שמגיע ל-Pod כזה יכול לברוח ל-node ולהתקדם בקלאסטר.',
+        recs: [
+          'לבדוק מה היה קורה לפני אכיפה, באמצעות הפקודה: kubectl label --dry-run=server --overwrite ns ' + ns + ' pod-security.kubernetes.io/enforce=baseline',
+          'להגדיר ב-namespaces של האפליקציות את הרמה baseline במצב enforce, באמצעות הפקודה: kubectl label --overwrite ns ' + ns + ' pod-security.kubernetes.io/enforce=baseline',
+          'enforce לא מפסיק Pods שרצים, אבל חוסם Pods חדשים שלא עומדים בתקן, למשל אחרי rollout. לכן כדאי להתחיל ב-warn ו-audit.',
+          'את התווית יש להוסיף גם ל-manifest של ה-namespace ב-IaC, כדי שלא תיעלם ב-deploy הבא.'
+        ],
+        technicalAdd: refLines([d.pssUrl])
+      };
+    }
+  },
+  'vuln-aggregated': {
+    category: 'VULN',
+    title: 'Multiple vulnerabilities with high and above severity',
+    titleRe: /Multiple vulnerabilities with high and above severity/i,
+    build: function(d, missing) {
+      var v = d.vuln || {};
+      var subs = v.subscriptions && v.subscriptions.length
+        ? (v.subscriptions.length > 1 ? 'במנויים ' : 'במנוי ') + listText(v.subscriptions, 0)
+        : 'במנוי ' + pick(null, 'SUBSCRIPTIONS', missing);
+      var total = v.total;
+      var crit = v.critical || 0;
+      var high = v.high || 0;
+      if (total === null || total === undefined) { pick(null, 'TOTAL', missing); }
+      if (!crit && !high) { pick(null, 'CRITICAL', missing); }
+      var res = v.resources || { names: [], more: 0 };
+      var n = res.names.length + res.more;
+      if (!n) pick(null, 'RESOURCES', missing);
+      // "(29 קריטיות ו-178 גבוהות)"; a zero part is left out, 'ו-' before a number and plain 'ו' before a word
+      var parts = [];
+      if (crit) parts.push(countText(crit, 'קריטית אחת', 'קריטיות'));
+      if (high) parts.push(countText(high, 'גבוהה אחת', 'גבוהות'));
+      var split = parts.length === 2 ? parts[0] + (/^\d/.test(parts[1]) ? ' ו-' : ' ו') + parts[1] : parts.join('');
+      var found = total === 1 ? 'זוהתה פגיעות אחת' : 'זוהו ' + (total === null || total === undefined ? '<TOTAL>' : total) + ' פגיעויות';
+      var where = n === 1
+        ? 'במשאב אחד: ' + listText(res.names, res.more, 5, shortImageName) + '.'
+        : 'ב-' + (n || '<RESOURCES>') + ' משאבים, ביניהם: ' + (n ? listText(res.names, res.more, 5, shortImageName) : '<RESOURCES>') + '. הרשימה המלאה בפרטים הטכניים.';
+      return {
+        description: subs + ' ' + found + ' ברמת חומרה גבוהה ומעלה (' + (split || '<CRITICAL>') + ') ' + where,
+        impact: 'פגיעויות ברמה גבוהה ומעלה ברכיבים שרצים בסביבה עלולות לאפשר לתוקף הרצת קוד, גניבת מידע או השבתת שירות. ככל שיש יותר פגיעויות ומשאבים, קשה יותר לתקן הכול ושטח התקיפה גדל.',
+        recs: [
+          'לתעדף: קודם הקריטיות, ובתוכן אלה עם Exploit ידוע, תיקון זמין ואימות בזמן ריצה.' +
+            (d.reference ? ' אפשר לסנן כך ב-Wiz (הקישור בפרטים הטכניים).' : ''),
+          'לעדכן את הרכיבים הפגיעים, ובמיוחד את ה-base image המשותף, ולבנות ולפרוס מחדש. עדכון base image אחד מתקן הרבה פגיעויות בבת אחת.',
+          'משאבים שאינם בשימוש (למשל image ישן שאינו רץ) עדיף למחוק מאשר לתקן.',
+          'להוסיף סריקת פגיעויות ב-CI/CD שחוסמת פגיעויות Critical/High.',
+          'פגיעות ללא תיקון זמין: לציין זאת ונשקול החרגה.'
+        ]
+      };
+    }
   }
 };
 
@@ -302,7 +535,7 @@ export function pickConfigVariant(category, title) {
 
 /**
  * Build the finding text for one variant. The title is kept as Wiz wrote it when it already fits the variant.
- * Returns {fields:{title, description, impact, recs}, missing:[PLACEHOLDER names left unresolved]} or null.
+ * Returns {fields:{title, description, impact, recs, technicalAdd}, missing:[PLACEHOLDER names left unresolved]} or null.
  */
 export function buildConfigFinding(variant, data, currentTitle) {
   var v = VARIANTS[variant];
@@ -315,7 +548,8 @@ export function buildConfigFinding(variant, data, currentTitle) {
       title: t && v.titleRe.test(t) ? t : v.title,
       description: b.description,
       impact: b.impact,
-      recs: b.recs.join('\n')
+      recs: b.recs.join('\n'),
+      technicalAdd: b.technicalAdd || []    // "Reference: <url>" lines to merge into the technical details (see mergeTechnicalLines)
     },
     missing: missing
   };

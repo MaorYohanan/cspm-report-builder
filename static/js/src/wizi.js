@@ -10,6 +10,9 @@ import { capResourceLines, capResourceLine, getFullResources } from './resource-
 import { fillPriorityDefaults } from './priority-defaults.js';
 import { snapshotFindings, newFindingsSince } from './new-findings.js';
 import { buildWizReference } from './wiz-reference.js';
+import { isBuiltInExcluded } from './builtin-exclude.js';
+import { itemNamespace, withNamespaceLine, syncNamespaceLine } from './pod-namespace.js';
+import { splitServiceAccountName } from './template-fill.js';
 import { planTemplates, applyPlan } from './apply-templates.js';
 import { buildRuleKey, memoryEntriesToList, applyMemoryToFindings, computeUnmatchedEntries, publishUnmatchedMemory } from './memory-match.js';
 
@@ -1005,7 +1008,7 @@ function _resolveItemCategory(item, qt) {
 
           // Apply exclude rules at display time (title-based rules only; category unknown pre-import)
           nodes = nodes.filter(function(item) {
-            return !isExcludedByRules(getWiziItemTitle(item, qt), '', getWiziItemPaths(item), extractResourceName(item, qt));
+            return !isExcludedByRules(getWiziItemTitle(item, qt), '', getWiziItemPaths(item), extractResourceName(item, qt), itemNamespace(item, qt));
           });
 
           if (append) {
@@ -1126,18 +1129,20 @@ function _resolveItemCategory(item, qt) {
 
         // Apply exclude rules filter (additive — runs after [GovIL] suppression which
         // already happened on the displayed wiziIssues list)
+        // Built-in filter first (unused Google default service accounts: not a DB rule, always on), then the user's rules.
         var _singleActiveRules = getActiveExcludeRules();
+        var _beforeExclude = selected.length;
+        selected = selected.filter(function(item) { return !isBuiltInExcluded(item, wiziQueryType); });
         if (_singleActiveRules.length) {
-          var _beforeExclude = selected.length;
           selected = selected.filter(function(item) {
             var _t = getWiziItemTitle(item, wiziQueryType);
             var _c = _resolveItemCategory(item, wiziQueryType);
-            return !isExcludedByRules(_t, _c, getWiziItemPaths(item), extractResourceName(item, wiziQueryType));
+            return !isExcludedByRules(_t, _c, getWiziItemPaths(item), extractResourceName(item, wiziQueryType), itemNamespace(item, wiziQueryType));
           });
-          var _excludedCount = _beforeExclude - selected.length;
-          if (_excludedCount > 0) {
-            showToast(tFormat('סוננו {n} ממצאים לפי כללי סינון', { n: _excludedCount }), 'info');
-          }
+        }
+        var _excludedCount = _beforeExclude - selected.length;
+        if (_excludedCount > 0) {
+          showToast(tFormat('סוננו {n} ממצאים לפי כללי סינון', { n: _excludedCount }), 'info');
         }
 
         if (!selected.length) {
@@ -1332,7 +1337,7 @@ function _resolveItemCategory(item, qt) {
             // Extract all unique resource names from new items
             var newResources = [];
             items.forEach(function(item) {
-              var resourceName = extractResourceName(item, wiziQueryType);
+              var resourceName = extractListedResourceName(item, wiziQueryType);
               if (resourceName && newResources.indexOf(resourceName) === -1) {
                 newResources.push(resourceName);
               }
@@ -1364,7 +1369,7 @@ function _resolveItemCategory(item, qt) {
             }
             
             // Merge resources (avoid duplicates)
-            existingResources = getFullResources(existingFinding);
+            existingResources = existingListedResources(existingFinding, wiziQueryType);
             var allResources = existingResources.slice();
             newResources.forEach(function(r) {
               if (allResources.indexOf(r) === -1) {
@@ -1389,6 +1394,7 @@ function _resolveItemCategory(item, qt) {
                 var prefix = existingFinding.technical[entityLineIndex].split(':')[0];
                 existingFinding.technical[entityLineIndex] = prefix + ': ' + allResources.join(', ');
                 capResourceLine(existingFinding, allResources);
+                reconcileProjectLine(existingFinding);
               } else if (allResources.length > 0) {
                 // Entity line doesn't exist, create it at the beginning
                 existingFinding.technical.unshift('Affected Resources: ' + allResources.join(', '));
@@ -1396,10 +1402,13 @@ function _resolveItemCategory(item, qt) {
               }
             }
             
+            // Pod namespaces of the new nodes join the finding's Namespace line
+            syncNamespaceLine(existingFinding, items, wiziQueryType, true, existingResources.length > 0);
+
             // Update owner field if subscriptions changed
             if (allSubscriptions.length > existingSubscriptions.length) {
               existingFinding.owner = allSubscriptions.join(', ');
-              
+
               // Also update Subscription line in technical details if it exists
               var subLineIndex = -1;
               for (var k = 0; k < existingFinding.technical.length; k++) {
@@ -1475,7 +1484,7 @@ function _resolveItemCategory(item, qt) {
             // Extract all unique resource names
             var allResources = [];
             items.forEach(function(item) {
-              var resourceName = extractResourceName(item, wiziQueryType);
+              var resourceName = extractListedResourceName(item, wiziQueryType);
               if (resourceName && allResources.indexOf(resourceName) === -1) {
                 allResources.push(resourceName);
               }
@@ -1546,11 +1555,15 @@ function _resolveItemCategory(item, qt) {
                 var prefix = lastFinding.technical[entityLineIndex].split(':')[0];
                 // Capped to 5 + "ועוד N..." by capResourceLines() at the end of the import
                 lastFinding.technical[entityLineIndex] = prefix + ': ' + allResources.join(', ');
+                reconcileProjectLine(lastFinding);
               } else {
                 lastFinding.technical.unshift('Affected Resources: ' + allResources.join(', '));
               }
             }
             
+            // Pod namespaces of ALL consolidated nodes (the builder only wrote the first node's)
+            syncNamespaceLine(lastFinding, items, wiziQueryType, false);
+
             // If multiple subscriptions, also update Subscription line in technical details
             if (allSubscriptions.length > 1) {
               var subLineIndex = -1;
@@ -1995,7 +2008,7 @@ function _resolveItemCategory(item, qt) {
           var principal = item.principal || {};
           var ge = principal.graphEntity || {};
           var ca = principal.cloudAccount || {};
-          if (ge.name) lines.push('Principal: ' + ge.name);
+          principalTechLines(ge.name).forEach(function(l) { lines.push(l); });
           if (ge.type) lines.push('Principal Type: ' + ge.type);
           if (ca.name) lines.push('Account: ' + ca.name);
         }
@@ -2081,6 +2094,58 @@ function _resolveItemCategory(item, qt) {
           return entity.name || null;
         }
         return null;
+      }
+
+      // ── Change B (smart templates v4): service-account principal lines ──
+      // A GCP service account named "projects/<project>/serviceAccounts/<email>" is written as
+      //   Principal: <email>   +   Project: <project>   (the Project line only when the path carries one)
+      // A bare email gets no Project line (never guess). Groups, users and AWS roles are not touched.
+      function principalTechLines(name) {
+        if (!name) return [];
+        var sa = splitServiceAccountName(name);
+        if (!sa) return ['Principal: ' + name];
+        var lines = ['Principal: ' + sa.email];
+        if (sa.project) lines.push('Project: ' + sa.project);
+        return lines;
+      }
+
+      // Resource name as it appears in the finding's resource line. Same as extractResourceName except a
+      // service-account principal is listed by its email, so the full-path and the bare-email form of the
+      // SAME account merge as one entry. (extractResourceName itself is left alone: exclude rules match on it.)
+      function listedResourceName(name, qt) {
+        if (name && qt === 'excessiveAccessFindings') {
+          var sa = splitServiceAccountName(name);
+          if (sa) return sa.email;
+        }
+        return name;
+      }
+
+      function extractListedResourceName(item, qt) {
+        return listedResourceName(extractResourceName(item, qt), qt);
+      }
+
+      // Names already in an existing finding's resource line (older findings may still hold the full SA path)
+      function existingListedResources(finding, qt) {
+        var out = [];
+        getFullResources(finding).forEach(function(n) {
+          var l = listedResourceName(n, qt);
+          if (l && out.indexOf(l) === -1) out.push(l);
+        });
+        return out;
+      }
+
+      // After the Principal line of an EAPM finding lists several principals, a single "Project:" line
+      // would be wrong for some of them: drop it (never guess). One principal keeps its Project line.
+      function reconcileProjectLine(finding) {
+        if (!finding || !Array.isArray(finding.technical)) return;
+        var pi = -1;
+        for (var i = 0; i < finding.technical.length; i++) {
+          if (typeof finding.technical[i] === 'string' && finding.technical[i].startsWith('Principal:')) { pi = i; break; }
+        }
+        if (pi < 0) return;
+        var line = finding.technical[pi];
+        if (getFullResources(finding).length <= 1 && !/ועוד\s+\d+/.test(line)) return;
+        finding.technical = finding.technical.filter(function(l) { return !(typeof l === 'string' && /^Project:/.test(l)); });
       }
 
       // ── Helper: extract auto-fill data from Wizi results ──
@@ -2393,7 +2458,7 @@ function _resolveItemCategory(item, qt) {
       export function offerSmartTemplates(newFindings) {
         var plan = planTemplates(newFindings);
         if (!plan.length) return Promise.resolve();
-        return styledConfirm(tFormat('נמצאו {n} ממצאים (EAPM / SECR / CSPM / HSPM / EOLM) שאפשר לעדכן לפי התבניות החכמות. התיאור, ההשפעה וההמלצות יוחלפו בנוסח התבנית, והכותרת והפרטים הטכניים יישארו. להחיל?', { n: plan.length }), {
+        return styledConfirm(tFormat('נמצאו {n} ממצאים (EAPM / SECR / CSPM / HSPM / EOLM / VULN) שאפשר לעדכן לפי התבניות החכמות. התיאור, ההשפעה וההמלצות יוחלפו בנוסח התבנית, הכותרת תישאר, ולפרטים הטכניים עשויות להתווסף שורות Reference. להחיל?', { n: plan.length }), {
           icon: '🧩', title: t('החלת תבניות חכמות'), confirmText: t('כן'), cancelText: t('לא')
         }).then(function(yes) {
           if (!yes) return;
@@ -2530,6 +2595,7 @@ function _resolveItemCategory(item, qt) {
         if (entity.region) technical.push('Region: ' + entity.region);
         if (entity.name) technical.push('Entity: ' + entity.name);
         if (entity.nativeType) technical.push('Type: ' + entity.nativeType);
+        technical = withNamespaceLine(technical, [itemNamespace(issue, 'issues')]); // only when a namespace is known
         if (rule.description) {
           var ruleLines = rule.description.split(/\.\s+|\n/).map(function(s){return s.trim();}).filter(Boolean);
           if (ruleLines.length) technical.push('Rule: ' + ruleLines[0]);
@@ -2591,6 +2657,8 @@ function _resolveItemCategory(item, qt) {
         if (resource.region) technical.push('Region: ' + resource.region);
         if (resource.name) technical.push('Resource: ' + resource.name);
         if (resource.nativeType || resource.type) technical.push('Type: ' + (resource.nativeType || resource.type));
+        // Pod namespace (parsed from resource.providerId), only when known; right after the Type line
+        technical = withNamespaceLine(technical, [itemNamespace(item, 'configurationFindings')]);
         if (item.result) technical.push('Result: ' + item.result);
         if (rule.description) {
           var ruleLines = rule.description.split(/\.\s+|\n/).map(function(s){return s.trim();}).filter(Boolean);
@@ -2923,7 +2991,7 @@ function _resolveItemCategory(item, qt) {
         var technical = [];
         if (item.cloudPlatform) technical.push('Cloud: ' + item.cloudPlatform);
         if (ca.name) technical.push('Account: ' + ca.name);
-        if (ge.name) technical.push('Principal: ' + ge.name);
+        principalTechLines(ge.name).forEach(function(l) { technical.push(l); });
         if (ge.type) technical.push('Principal Type: ' + ge.type);
         if (item.remediationType) technical.push('Remediation Type: ' + item.remediationType);
         var policies = Array.isArray(item.involvedPolicies) ? item.involvedPolicies : [];
@@ -3677,21 +3745,23 @@ function _resolveItemCategory(item, qt) {
         });
 
         // Apply exclude rules filter
+        // Built-in filter first (unused Google default service accounts: not a DB rule, always on), then the user's rules.
         var _bulkActiveRules = getActiveExcludeRules();
-        if (_bulkActiveRules.length) {
-          var _bulkExcludedTotal = 0;
-          Object.keys(selectedByType).forEach(function(qt) {
-            var before = selectedByType[qt].length;
+        var _bulkExcludedTotal = 0;
+        Object.keys(selectedByType).forEach(function(qt) {
+          var before = selectedByType[qt].length;
+          selectedByType[qt] = selectedByType[qt].filter(function(item) { return !isBuiltInExcluded(item, qt); });
+          if (_bulkActiveRules.length) {
             selectedByType[qt] = selectedByType[qt].filter(function(item) {
               var _t = getWiziItemTitle(item, qt);
               var _c = _resolveItemCategory(item, qt);
-              return !isExcludedByRules(_t, _c, getWiziItemPaths(item), extractResourceName(item, qt));
+              return !isExcludedByRules(_t, _c, getWiziItemPaths(item), extractResourceName(item, qt), itemNamespace(item, qt));
             });
-            _bulkExcludedTotal += before - selectedByType[qt].length;
-          });
-          if (_bulkExcludedTotal > 0) {
-            showToast(tFormat('סוננו {n} ממצאים לפי כללי סינון', { n: _bulkExcludedTotal }), 'info');
           }
+          _bulkExcludedTotal += before - selectedByType[qt].length;
+        });
+        if (_bulkExcludedTotal > 0) {
+          showToast(tFormat('סוננו {n} ממצאים לפי כללי סינון', { n: _bulkExcludedTotal }), 'info');
         }
 
         // For secrets: merge any existing SECR state.findings that share a title into one
@@ -4117,7 +4187,7 @@ function _resolveItemCategory(item, qt) {
               // Extract all unique resource names from new items
               var newResources = [];
               ruleItems.forEach(function(item) {
-                var resourceName = extractResourceName(item, queryType);
+                var resourceName = extractListedResourceName(item, queryType);
                 if (resourceName && newResources.indexOf(resourceName) === -1) {
                   newResources.push(resourceName);
                 }
@@ -4149,7 +4219,7 @@ function _resolveItemCategory(item, qt) {
               }
 
               // Merge resources
-              existingResources = getFullResources(existingFinding);
+              existingResources = existingListedResources(existingFinding, queryType);
               var allResources = existingResources.slice();
               newResources.forEach(function(r) {
                 if (allResources.indexOf(r) === -1) allResources.push(r);
@@ -4170,11 +4240,15 @@ function _resolveItemCategory(item, qt) {
                   var prefix = existingFinding.technical[entityLineIndex].split(':')[0];
                   existingFinding.technical[entityLineIndex] = prefix + ': ' + allResources.join(', ');
                   capResourceLine(existingFinding, allResources);
+                  reconcileProjectLine(existingFinding);
                 } else if (allResources.length > 0) {
                   existingFinding.technical.unshift('Affected Resources: ' + allResources.join(', '));
                   capResourceLine(existingFinding, allResources);
                 }
               }
+
+              // Pod namespaces of the new nodes join the finding's Namespace line
+              syncNamespaceLine(existingFinding, ruleItems, queryType, true, existingResources.length > 0);
 
               // Update owner field if subscriptions changed
               if (allSubscriptions.length > existingSubscriptions.length) {
@@ -4241,7 +4315,7 @@ function _resolveItemCategory(item, qt) {
 
               var allResources = [];
               ruleItems.forEach(function(item) {
-                var resourceName = extractResourceName(item, queryType);
+                var resourceName = extractListedResourceName(item, queryType);
                 if (resourceName && allResources.indexOf(resourceName) === -1) {
                   allResources.push(resourceName);
                 }
@@ -4260,10 +4334,14 @@ function _resolveItemCategory(item, qt) {
                 if (entityLineIndex >= 0) {
                   var prefix = lastFinding.technical[entityLineIndex].split(':')[0];
                   lastFinding.technical[entityLineIndex] = prefix + ': ' + allResources.join(', ');
+                  reconcileProjectLine(lastFinding);
                 } else {
                   lastFinding.technical.unshift('Affected Resources: ' + allResources.join(', '));
                 }
               }
+
+              // Pod namespaces of ALL consolidated nodes (the builder only wrote the first node's)
+              syncNamespaceLine(lastFinding, ruleItems, queryType, false);
 
               if (allSubscriptions.length > 1) {
                 var subLineIndex = -1;

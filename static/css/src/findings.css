@@ -181,6 +181,32 @@
   line-height: 1.7;
   color: var(--text);
   unicode-bidi: plaintext;
+  /* Long unbreakable literal URLs (Wiz links in description/recommendations) must wrap inside the pane instead of
+     being cut off. `anywhere` (unlike `break-word`) also lowers the min-content size, so no min-width:0 is needed. */
+  overflow-wrap: anywhere;
+}
+
+/* Clickable URLs in read-only finding text (linkify.js emits <a class="finding-link" dir="ltr|rtl"
+   style="unicode-bidi:isolate">). Same tone pair as .finding-id-cell (BL-35): dark theme uses the lighter accent
+   tone for >= 4.5:1 on --bg-card, light theme uses var(--accent). Underline is the non-colour affordance (WCAG 1.4.1).
+   No physical sides; the inline dir/isolate keeps an LTR URL intact inside RTL text. */
+.findings-detail-body .finding-link {
+  color: oklch(0.66 0.18 260);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+  overflow-wrap: anywhere;
+  border-radius: 2px;
+  cursor: pointer;
+}
+[data-theme="light"] .findings-detail-body .finding-link { color: var(--accent); }
+.findings-detail-body .finding-link:hover {
+  text-decoration-thickness: 2px;
+  background: var(--accent-subtle);
+}
+.findings-detail-body .finding-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .findings-detail-footer {

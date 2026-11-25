@@ -12,10 +12,14 @@ Semantics (identical to the JS unless listed under "Differences"):
 * ``title`` / ``category`` rules test the item title / resolved category.
 * ``path`` (legacy) excludes the item when ANY of its paths matches.
 * ``title_path`` needs the title pattern AND any path to match; ``title_resource`` needs
-  title AND resource (an item with no resource never matches). Their two patterns are JSON
-  in ``pattern`` (``{"title":..., "resource"|"path":...}``, both non-empty strings); the
-  operator applies to both.
+  title AND resource (an item with no resource never matches); ``title_namespace`` needs title AND
+  the pod namespace (``item_namespace``; an item with no namespace never matches). Their two patterns
+  are JSON in ``pattern`` (``{"title":..., "resource"|"path"|"namespace":...}``, both non-empty
+  strings); the operator applies to both.
 * Rules run on RAW nodes, before consolidation, so excluded nodes never become findings.
+* Besides the DB rules, ``is_excluded`` applies the BUILT-IN filter ``is_built_in_excluded`` (unused
+  Google default service accounts, change A of smart templates v4). It is not a rule: it works even with
+  no rules and cannot be switched off. Browser twin: ``static/js/src/builtin-exclude.js``.
 
 Differences from the JS (all on the safe side, none change a valid rule's result):
 
@@ -53,7 +57,8 @@ import re
 _log = logging.getLogger(__name__)
 
 VALID_OPERATORS = frozenset({"startsWith", "contains", "regex"})
-PAIR_KEYS = {"title_resource": "resource", "title_path": "path"}
+# pair field -> key of its second pattern in the JSON ``pattern``. Also imported by backend/routes/wiz.py.
+PAIR_KEYS = {"title_resource": "resource", "title_path": "path", "title_namespace": "namespace"}
 VALID_FIELDS = frozenset({"title", "category", "path"}) | frozenset(PAIR_KEYS)
 MAX_PATTERN_LEN = 500       # same cap the exclude-rule API enforces
 MAX_MATCH_TEXT = 1024       # regex haystack cap (ReDoS bound; titles/resources/paths are far shorter)
@@ -181,10 +186,170 @@ def item_resource(item: dict, qt: str) -> str | None:
     return None
 
 
+# ── Pod namespace (Python twin of static/js/src/pod-namespace.js) ────────────────
+# A Wiz pod finding has no namespace field: it is embedded in resource.providerId, e.g.
+#   EKS  arn:aws:eks:<region>:<acct>:cluster/<cluster>/pod/<namespace>/<pod>
+#   GKE  https://container.googleapis.com/.../pod/<namespace>/<pod>
+# Verified live (3000 pod findings, EKS + GKE): the last two segments are always <namespace>/<pod> and
+# <pod> equals resource.name. Anything else yields None: a namespace is never invented.
+# The character class is the DNS-1123 label alphabet (plus "." and "_"), identical in both languages and
+# guaranteed free of "," and whitespace, so a namespace can never break the comma-separated list.
+_POD_PROVIDER_RE = re.compile(r"/pod/([A-Za-z0-9._-]+)/([^/]+)\Z")
+_NS_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
+NAMESPACE_LINE_PREFIX = "Namespace:"
+
+
+def pod_namespace(resource):
+    """Namespace of a POD resource (``{type, nativeType, name, providerId}``), else None."""
+    r = _d(resource)
+    if _s(r.get("type")).upper() != "POD" and _s(r.get("nativeType")).lower() != "pod":
+        return None
+    name, provider_id = _s(r.get("name")), _s(r.get("providerId"))
+    if not name or not provider_id:
+        return None
+    m = _POD_PROVIDER_RE.search(provider_id)
+    if m is None or m.group(2) != name:
+        return None
+    return m.group(1)
+
+
+def item_namespace(item: dict, qt: str):
+    """The namespace of a raw Wiz node, or None. Twin of ``itemNamespace`` in pod-namespace.js.
+
+    ``configurationFindings``: parsed from ``resource.providerId`` (pods only).
+    ``issues``: ``entitySnapshot.kubernetesNamespaceName`` when set, else the same pod parse on the entity.
+    An entity that IS a namespace gets None (a ``title_resource`` rule already covers it).
+    """
+    item = _d(item)
+    if qt == "configurationFindings":
+        return pod_namespace(item.get("resource"))
+    if qt == "issues":
+        ent = _d(item.get("entitySnapshot"))
+        if _s(ent.get("type")).lower() == "namespace" or _s(ent.get("nativeType")).lower() == "namespace":
+            return None
+        ns = _s(ent.get("kubernetesNamespaceName"))
+        if _NS_NAME_RE.fullmatch(ns):
+            return ns
+        return pod_namespace(ent)
+    return None
+
+
+def unique_namespaces(namespaces) -> list:
+    """De-duplicated (case-sensitive), order-preserving list of the non-empty namespace strings."""
+    out: list = []
+    for n in namespaces or []:
+        if isinstance(n, str) and n and n not in out:
+            out.append(n)
+    return out
+
+
+def namespace_tech_lines(namespaces) -> list:
+    """``["Namespace: a, b"]`` for the unique namespaces, ``[]`` when there is none. Twin of ``namespaceTechLines``.
+
+    Not capped on purpose (unlike the Resource line): the list is de-duplicated, so it is bounded by the number
+    of distinct namespaces, and a hidden namespace would defeat both the filter rule and the kubectl commands."""
+    ns = unique_namespaces(namespaces)
+    return [f"{NAMESPACE_LINE_PREFIX} {', '.join(ns)}"] if ns else []
+
+
+def with_namespace_line(technical, namespaces) -> list:
+    """Copy of ``technical`` carrying the Namespace line for ``namespaces`` (no namespaces: unchanged copy).
+
+    An existing ``Namespace:`` line is replaced in place; otherwise the line goes right after the ``Type:`` line,
+    else after the Resource/Entity line, else before ``Reference:`` (which stays last), else at the end.
+    Twin of ``withNamespaceLine`` in pod-namespace.js."""
+    out = list(technical or [])
+    new = namespace_tech_lines(namespaces)
+    if not new:
+        return out
+
+    def first(pred):
+        return next((i for i, l in enumerate(out) if isinstance(l, str) and pred(l)), -1)
+
+    i = first(lambda l: l.startswith(NAMESPACE_LINE_PREFIX))
+    if i >= 0:
+        out[i] = new[0]
+        return out
+    i = first(lambda l: l.startswith("Type:"))
+    if i < 0:
+        i = first(lambda l: l.startswith(("Resource:", "Entity:")))
+    if i >= 0:
+        out.insert(i + 1, new[0])
+        return out
+    i = first(lambda l: l.lower().startswith("reference:"))
+    out.insert(len(out) if i < 0 else i, new[0])
+    return out
+
+
 def item_paths(item: dict) -> list:
     """getWiziItemPaths(): secret path, host-config filePath, malware fileDetails.path."""
     return [p for p in (item.get("path"), item.get("filePath"), _d(item.get("fileDetails")).get("path"))
             if isinstance(p, str) and p]
+
+
+# ── Built-in filter: UNUSED Google default service accounts (not a DB rule) ─────
+# Twin of static/js/src/builtin-exclude.js + isGoogleDefaultSa / splitServiceAccountName in
+# template-fill.js. Defined ONCE per language; tests/test_builtin_exclude.py runs both on the same
+# vectors. A raw excessiveAccessFindings node is dropped when its remediation is DELETE_PRINCIPAL
+# ("the account is unused, delete it") AND the principal is one of Google's own default service
+# accounts. DETACH_POLICY / REPLACE_POLICY findings of default SAs and unused custom SAs are kept.
+
+GOOGLE_DEFAULT_SA_RE = re.compile(
+    r"(?:-compute@developer|@cloudservices|@cloudbuild|@appspot)\.gserviceaccount\.com\Z", re.IGNORECASE)
+_SA_PATH_RE = re.compile(r"^projects/([^/]+)/serviceAccounts/(.+)$", re.IGNORECASE)
+
+
+def is_google_default_sa(email) -> bool:
+    return isinstance(email, str) and GOOGLE_DEFAULT_SA_RE.search(email.strip()) is not None
+
+
+def split_service_account_name(name):
+    """Bare email or ``projects/<project>/serviceAccounts/<email>`` -> (email, project|None), else None."""
+    if not isinstance(name, str):
+        return None
+    # JS trim() also strips U+FEFF (BOM); str.strip() does not. Keep the two twins equal.
+    s = re.sub(r"^[\s\ufeff]+|[\s\ufeff]+$", "", name)
+    if not s:
+        return None
+    m = _SA_PATH_RE.match(s)
+    if m:
+        return m.group(2).strip(), (None if m.group(1) == "-" else m.group(1))
+    if "@" in s and not re.search(r"[\s/]", s):
+        return s, None
+    return None
+
+
+def principal_tech_lines(name) -> list:
+    """Technical lines for an EAPM principal. Python twin of principalTechLines (static/js/src/wizi.js).
+
+    A service account is written as ``Principal: <email>`` plus ``Project: <project>`` (only when the path
+    carries a real project). Any other principal (AWS role, group, user) is ``Principal: <name>`` unchanged.
+    """
+    if not name:
+        return []
+    sa = split_service_account_name(name)
+    if sa is None:
+        return [f"Principal: {name}"]
+    email, project = sa
+    lines = [f"Principal: {email}"]
+    if project:
+        lines.append(f"Project: {project}")
+    return lines
+
+
+def is_unused_google_default_sa_node(item: dict, qt: str) -> bool:
+    """True for a raw excessiveAccessFindings node of an unused Google default SA."""
+    if qt != "excessiveAccessFindings" or not isinstance(item, dict):
+        return False
+    if _s(item.get("remediationType")).strip().upper() != "DELETE_PRINCIPAL":
+        return False
+    sa = split_service_account_name(_s(_d(_d(item.get("principal")).get("graphEntity")).get("name")))
+    return sa is not None and is_google_default_sa(sa[0])
+
+
+def is_built_in_excluded(item: dict, qt: str) -> bool:
+    """Every built-in import filter in one call (mirror of isBuiltInExcluded in builtin-exclude.js)."""
+    return is_unused_google_default_sa_node(item, qt)
 
 
 # ── Rule compilation + matching ─────────────────────────────────────────────────
@@ -324,12 +489,13 @@ class _Compiled:
     def __init__(self, field, first, second=None):
         self.field, self.first, self.second = field, first, second
 
-    def matches(self, title: str, category: str, paths: list, resource) -> bool:
+    def matches(self, title: str, category: str, paths: list, resource, namespace=None) -> bool:
         lo = str.lower
-        if self.field == "title_resource":
-            return bool(resource) and self.first(lo(title)) and self.second(lo(resource))
-        if self.field == "title_path":
-            return self.first(lo(title)) and any(self.second(lo(p)) for p in paths)
+        if self.field in PAIR_KEYS:
+            # title AND any value of the second kind; an empty value (no resource / no namespace) never matches
+            second = {"title_resource": [resource], "title_path": paths,
+                      "title_namespace": [namespace]}[self.field]
+            return self.first(lo(title)) and any(self.second(lo(v)) for v in second if v)
         if self.field == "path":
             return any(self.first(lo(p)) for p in paths)
         return self.first(lo(title if self.field == "title" else category))
@@ -370,21 +536,24 @@ class ExcludeMatcher:
     def __len__(self) -> int:
         return len(self._rules)
 
-    def matches_values(self, title: str, category: str, paths=None, resource=None) -> bool:
-        """Python twin of ``isExcludedByRules(itemTitle, itemCategory, itemPaths, itemResource)``."""
+    def matches_values(self, title: str, category: str, paths=None, resource=None, namespace=None) -> bool:
+        """Python twin of ``isExcludedByRules(itemTitle, itemCategory, itemPaths, itemResource, itemNamespace)``."""
         paths = [p for p in (paths or []) if isinstance(p, str)]
         resource = resource if isinstance(resource, str) else None
+        namespace = namespace if isinstance(namespace, str) else None
         title = title if isinstance(title, str) else ""
         category = category if isinstance(category, str) else ""
-        return any(c.matches(title, category, paths, resource) for c in self._rules)
+        return any(c.matches(title, category, paths, resource, namespace) for c in self._rules)
 
     def is_excluded(self, item: dict) -> bool:
-        """True when a raw Wiz node (with ``queryType``) matches any active rule."""
+        """True when a raw Wiz node (with ``queryType``) matches the built-in filter or any active rule."""
+        qt = item.get("queryType") or ""
+        if is_built_in_excluded(item, qt):   # not a DB rule: applies even when no rule exists
+            return True
         if not self._rules:
             return False
-        qt = item.get("queryType") or ""
         return self.matches_values(item_title(item, qt), item_category(item, qt),
-                                   item_paths(item), item_resource(item, qt))
+                                   item_paths(item), item_resource(item, qt), item_namespace(item, qt))
 
 
 def load_active_matcher() -> ExcludeMatcher:

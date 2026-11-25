@@ -19,7 +19,8 @@ from backend.scan_state import scan_jobs as _scan_jobs, scan_jobs_lock as _lock
 from backend.services.audit_service import record_event
 from backend.services.auth_service import require_role
 from backend.services.exclude_matching import (
-    load_active_matcher, map_category_from_entity as _map_category_from_entity,
+    item_namespace, load_active_matcher, map_category_from_entity as _map_category_from_entity,
+    principal_tech_lines, with_namespace_line,
 )
 from backend.services.priority_defaults import default_priority_for_severity
 from backend.services.memory_matching import MemoryIndex, compute_unmatched, norm, rule_key_for
@@ -322,6 +323,7 @@ def _transform_finding(f: dict, cat_counters: dict) -> dict:
                             ("region", "Region"), ("name", "Entity"), ("nativeType", "Type")]:
             if entity.get(key):
                 technical.append(f"{label}: {entity[key]}")
+        technical = with_namespace_line(technical, [item_namespace(f, qtype)])  # pod namespace, only when known
         fs = _first_sentence(rule.get("description", ""))
         if fs:
             technical.append(f"Rule: {fs}")
@@ -356,6 +358,9 @@ def _transform_finding(f: dict, cat_counters: dict) -> dict:
         rtype = resource.get("nativeType") or resource.get("type") or ""
         if rtype:
             technical.append(f"Type: {rtype}")
+        # Pod namespace (parsed from resource.providerId), only when known; goes right after the Type line.
+        # Like the Resource line, it describes the ONE node kept per rule (the scan does not merge resources).
+        technical = with_namespace_line(technical, [item_namespace(f, qtype)])
         if f.get("result"):
             technical.append(f"Result: {f['result']}")
         fs = _first_sentence(rule.get("description", ""))
@@ -593,7 +598,7 @@ def _transform_finding(f: dict, cat_counters: dict) -> dict:
         if ca.get("name"):
             technical.append(f"Account: {ca['name']}")
         if ge.get("name"):
-            technical.append(f"Principal: {ge['name']}")
+            technical.extend(principal_tech_lines(ge["name"]))
         if ge.get("type"):
             technical.append(f"Principal Type: {ge['type']}")
         if f.get("remediationType"):
