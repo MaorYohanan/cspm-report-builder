@@ -88,6 +88,30 @@ def test_reference_added_only_when_capped():
     assert out["technical"] == ["Resource: a, b"] and "_wizRef" not in out
 
 
+def test_always_referenced_finding_gets_the_reference_at_any_resource_count():
+    """Aggregated VULN (round 4): the import marks _wizRefAlways, so the Wiz line is added even with 2 resources."""
+    f = {"technical": ["Total Vulnerabilities: 7", "Affected Resources: a, b", "Subscriptions: s1"],
+         "_wizRef": "https://app.wiz.io/findings/vulnerability-findings?x=1", "_wizRefAlways": True}
+    out = _ref("(m.capResourceLines([d]), d)", f)
+    assert out["technical"] == ["Total Vulnerabilities: 7", "Affected Resources: a, b", "Subscriptions: s1",
+                                "Reference: https://app.wiz.io/findings/vulnerability-findings?x=1"]
+    assert "_wizRef" not in out and "_wizRefAlways" not in out and "_resources" not in out     # import-only markers are gone
+    # the flag without a url adds nothing; the url without the flag keeps the "capped only" rule (every other query type)
+    assert _ref("(m.capResourceLines([d]), d)", {"technical": ["Resource: a"], "_wizRefAlways": True}) == {"technical": ["Resource: a"]}
+    assert _ref("(m.capResourceLines([d]), d)", {"technical": ["Resource: a"], "_wizRef": "https://app.wiz.io/x"}) == {"technical": ["Resource: a"]}
+
+
+def test_always_referenced_finding_keeps_other_reference_lines_and_replaces_only_a_wiz_portal_line():
+    f = {"technical": ["Affected Resources: a", "Reference: https://app.wiz.io/findings/vulnerability-findings?old=1",
+                       "Reference: https://example.com/advisory", "Subscriptions: s1"],
+         "_wizRef": "https://app.wiz.io/findings/vulnerability-findings?new=1", "_wizRefAlways": True}
+    out = _ref("(m.capResourceLines([d]), d)", f)["technical"]
+    assert [l for l in out if l.startswith("Reference:")] == ["Reference: https://example.com/advisory",
+                                                              "Reference: https://app.wiz.io/findings/vulnerability-findings?new=1"]
+    assert out[-1] == "Reference: https://app.wiz.io/findings/vulnerability-findings?new=1"      # the Wiz line stays last
+    assert out[:2] == ["Affected Resources: a", "Subscriptions: s1"]
+
+
 def test_reference_replaces_existing_wiz_reference_line():
     f = {"technical": ["Resource: " + ", ".join(_names(7)), "Reference: https://app.wiz.io/findings/old"], "_wizRef": "https://app.wiz.io/findings/new"}
     out = _ref("(m.capResourceLines([d]), d)", f)

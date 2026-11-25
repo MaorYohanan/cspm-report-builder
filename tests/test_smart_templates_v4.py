@@ -17,6 +17,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -686,6 +687,70 @@ def test_wizi_uses_the_new_helpers_in_both_merge_paths():
     assert wizi.count("reconcileProjectLine(") == 4 + 1                          # 4 call sites + the definition
     assert wizi.count("principalTechLines(") == 2 + 1                            # importExcessiveAccessFinding, extractResourceInfo + definition
     assert "if (ge.name) technical.push('Principal: '" not in wizi
+
+
+def _wiz_ref_helpers(body: str, subscriptions=None, picked=None):
+    """The REAL attachWizRef / externalIdsByName / eolReferenceLine of wizi.js with the module state stubbed."""
+    wizi = (SRC / "wizi.js").read_text(encoding="utf-8")
+    fns = "\n".join(_slice_function(wizi, n) for n in ("attachWizRef", "externalIdsByName", "eolReferenceLine"))
+    script = (f"import {{ buildWizReference }} from {json.dumps((SRC / 'wiz-reference.js').as_uri())};"
+              f"var wiziSubscriptions = {json.dumps(subscriptions or [])}; var selectedSubExternalId = {json.dumps(picked)};"
+              + fns + body)
+    return _node(script)
+
+
+SUBS = [{"label": "prod-a", "externalId": "111"}, {"label": "prod-b", "externalId": "222"},
+        {"label": "no-ext", "externalId": ""}, {"label": "dup", "externalId": "333"}, {"label": "dup", "externalId": "444"}]
+
+
+def _cloud_accounts(url):
+    return json.loads(urllib.parse.unquote(url.split("filters=")[1].split("&")[0]))["cloudAccount"]["equals"]
+
+
+def test_vuln_reference_ids_come_from_the_picked_subscription_else_from_the_subscription_names():
+    r = _wiz_ref_helpers("""
+const run = (names) => { const f = {title: 'T'}; attachWizRef(f, 'vulnerabilityFindings', [], {always: true, subscriptionNames: names}); return f; };
+console.log(JSON.stringify({
+  typed_one: run(['prod-a']), typed_two: run(['prod-a', 'prod-b', 'prod-a']), unknown: run(['nope']), no_ext: run(['no-ext']),
+  empty: run([]), dup: run(['dup']), mixed: run(['nope', 'prod-b'])
+}));""", SUBS)
+    assert _cloud_accounts(r["typed_one"]["_wizRef"]) == ["111"] and r["typed_one"]["_wizRefAlways"] is True
+    assert _cloud_accounts(r["typed_two"]["_wizRef"]) == ["111", "222"]                 # several names -> several ids, no repeats
+    assert _cloud_accounts(r["mixed"]["_wizRef"]) == ["222"]                            # an unknown name is skipped, the known one is used
+    assert _cloud_accounts(r["dup"]["_wizRef"]) == ["333"]                              # same rule as the EOL line: first match per name
+    for k in ("unknown", "no_ext", "empty"):                                            # no id found -> no link, nothing invented
+        assert "_wizRef" not in r[k] and "_wizRefAlways" not in r[k], k
+    # a picked id wins over the names (and is the only one used)
+    p = _wiz_ref_helpers("""
+const f = {title: 'T'}; attachWizRef(f, 'vulnerabilityFindings', [], {always: true, subscriptionNames: ['prod-a', 'prod-b']});
+console.log(JSON.stringify(f));""", SUBS, picked="999")
+    assert _cloud_accounts(p["_wizRef"]) == ["999"]
+
+
+def test_attach_wiz_ref_for_other_query_types_is_unchanged():
+    r = _wiz_ref_helpers("""
+const cfg = {title: 'T'}; attachWizRef(cfg, 'configurationFindings', [{rule: {id: 'r1'}, resource: {subscription: {id: 'acc1'}}}]);
+const vulnPlain = {title: 'T'}; attachWizRef(vulnPlain, 'vulnerabilityFindings', []);            // no opts: picked id only, as before
+const issues = {title: 'An issue'}; attachWizRef(issues, 'issues', []);
+console.log(JSON.stringify({cfg, vulnPlain, issues}));""", SUBS)
+    assert r["cfg"]["_wizRef"].startswith("https://app.wiz.io/findings/configuration-findings/cloud#") and "_wizRefAlways" not in r["cfg"]
+    assert "_wizRef" not in r["vulnPlain"]                                              # no picked id and no names given: still no link
+    assert r["issues"]["_wizRef"].startswith("https://app.wiz.io/issues?filters=") and "_wizRefAlways" not in r["issues"]
+
+
+def test_eol_reference_line_still_resolves_by_name_and_prefers_the_picked_id():
+    r = _wiz_ref_helpers("console.log(JSON.stringify({one: eolReferenceLine(['prod-a']), two: eolReferenceLine(['prod-a', 'prod-b']), none: eolReferenceLine(['nope'])}));", SUBS)
+    assert _cloud_accounts(r["one"].split("Reference: ")[1]) == ["111"] and _cloud_accounts(r["two"].split("Reference: ")[1]) == ["111", "222"]
+    assert r["none"] is None
+    p = _wiz_ref_helpers("console.log(JSON.stringify(eolReferenceLine(['prod-a', 'prod-b'])));", SUBS, picked="999")
+    assert _cloud_accounts(p.split("Reference: ")[1]) == ["999"]
+
+
+def test_aggregated_vuln_imports_mark_the_reference_and_the_early_return_branches_offer_templates():
+    wizi = (SRC / "wizi.js").read_text(encoding="utf-8")
+    assert wizi.count("{ always: true, subscriptionNames: subscriptionNames }") == 2             # single-query + bulk aggregated VULN only
+    assert wizi.count("offerSmartTemplates(") == 4 + 1                                           # main path, VULN + EOL early returns, bulk + definition
+    assert wizi.count("offerSmartTemplates(stampAndApplyMemory(beforeSet, subscription))") == 2
 
 
 def test_template_extraction_works_for_old_and_new_principal_lines():

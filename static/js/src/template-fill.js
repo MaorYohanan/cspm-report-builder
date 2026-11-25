@@ -172,6 +172,15 @@ function gcpRemediation(d) {
   return 'מומלץ לצמצם את ההרשאות לעקרון ה-Least Privilege.';
 }
 
+// gcp-user only: a single user must never hold permissions, so REPLACE_POLICY recommends moving them to a group
+// (user decision "Option A", 2026-11-26). DETACH_POLICY and the fallback use the shared gcpRemediation().
+function gcpUserRemediation(d) {
+  if (d.remediation === 'REPLACE_POLICY') {
+    return 'אין להקצות הרשאות למשתמש: הרשאות ניתנות רק לקבוצה או ל-Service account. מומלץ להסיר את ההרשאות מהמשתמש ולהקצות אותן לקבוצה (ראו המלצות).';
+  }
+  return gcpRemediation(d);
+}
+
 /**
  * Build the finding text for one EAPM template variant from extracted data.
  * variant: 'gcp-sa' | 'gcp-group' | 'aws-role'
@@ -235,7 +244,7 @@ export function buildEapmFinding(variant, data) {
       title: 'GCP excessive access for user ' + usr,
       description: 'למשתמש `' + usr + '`' + (d.displayName ? ' (' + d.displayName + ')' : '') + ' מוקצה ה-role `' + urole +
         '`. role זה כולל ' + unusedPhrase(d, missing) + ' ' + unusedNot(d) + ' בשימוש, המעידים על הרשאות עודפות (over-privilege) ועל חריגה מעקרון ה-Least Privilege. ' +
-        gcpRemediation(d) + '\n\nההמלצה מבוססת על ה-GCP IAM Recommender וכוללת הסרת הרשאות בהתאם להמלצות GCP.',
+        gcpUserRemediation(d) + '\n\nההמלצה מבוססת על ה-GCP IAM Recommender וכוללת הסרת הרשאות בהתאם להמלצות GCP.',
       impact: 'למשתמש הרשאות יתר מורחבות - תוקף שישיג שליטה על ההזדהות של המשתמש (כגון באמצעות Info stealer או Phishing) יקבל גישה נרחבת למשאבי הפרויקט.',
       recs: urecs.join('\n')
     };

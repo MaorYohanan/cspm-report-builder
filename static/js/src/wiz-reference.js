@@ -54,6 +54,30 @@ function externalIds(ctx) {
   return out;
 }
 
+// Secret instances: the Wiz name of the rule (same value the importer groups and titles by: item.name || rule.name)
+function secretName(items) {
+  for (var i = 0; i < (items || []).length; i++) {
+    var it = items[i] || {};
+    var n = String(it.name || (it.rule || {}).name || '').trim();
+    if (n) return n;
+  }
+  return '';
+}
+
+// Distinct resource ids of the secret instances, or null when the filter must be left out: no items, an item
+// without a resource id (a partial list would hide resources), or more than SECRET_ID_CAP ids (URL length).
+var SECRET_ID_CAP = 40;
+function secretResourceIds(items) {
+  if (!items || !items.length) return null;
+  var ids = [];
+  for (var i = 0; i < items.length; i++) {
+    var id = String((((items[i] || {}).resource) || {}).id || '').trim();
+    if (!id) return null;
+    if (ids.indexOf(id) === -1) ids.push(id);
+  }
+  return ids.length <= SECRET_ID_CAP ? ids : null;
+}
+
 export function buildWizReference(qt, items, ctx) {
   ctx = ctx || {};
   var accts = externalIds(ctx);
@@ -91,6 +115,20 @@ export function buildWizReference(qt, items, ctx) {
     return BASE + '/findings/host-configuration#' + encodeFragment(
       "~(filters~(status~(equals~(~'OPEN))~hostConfigurationRule~(equals~(~'" + risonId(hid) + '))' +
       (haccts ? '~cloudAccount~(equals~(' + haccts + '))' : '') + '))');
+  }
+  if (qt === 'secretInstances') {
+    // Aggregated SECR finding: the Wiz secret-findings view filtered to this finding's name, cloud account(s) and
+    // resources. Shape copied from a real portal link (key order included; '+' for spaces like the issues link).
+    // No account or no real Wiz name (a 'Secret Finding <id>' title is only our fallback) -> no link.
+    if (!acct) return null;
+    var sname = secretName(items);
+    if (!sname) return null;
+    var filters = { severity: { notEquals: ['INFORMATIONAL'] }, status: { equals: ['OPEN'] } };
+    var rids = secretResourceIds(items);
+    if (rids) filters.resourceId = { equals: rids };      // left out when unknown for any item or over the cap: the URL stays short
+    filters.cloudAccount = { equals: acct };
+    filters.name = { equals: [sname.toLowerCase()] };     // the portal link writes the rule name in lower case
+    return BASE + '/findings/secret-findings?filters=' + jsonFilters(filters).replace(/%20/g, '+');
   }
   if (qt === 'issues') {
     var title = ctx.title ? String(ctx.title).trim() : '';

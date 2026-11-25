@@ -167,6 +167,11 @@ def test_guard_covers_every_config_variant_and_the_v4_text(rendered):
     assert "Broccoli2Shell (CVE-2026-111497)" in text            # the known-vulnerability sentence was rendered and checked
     assert "gcloud iam service-accounts delete" in text            # the v4 unused service account bullets too
     assert "מדובר ב-SA ברירת המחדל של גוגל" in text
+    # round 4 (Option A): gcp-user REPLACE_POLICY sends the permissions to a group, never to a custom role
+    user_desc = [t for label, t in rendered if label == "gcp-user description"]
+    assert any("אין להקצות הרשאות למשתמש: הרשאות ניתנות רק לקבוצה או ל-Service account. "
+               "מומלץ להסיר את ההרשאות מהמשתמש ולהקצות אותן לקבוצה (ראו המלצות)." in t for t in user_desc)
+    assert user_desc and not any("custom role" in t for t in user_desc)
 
 
 # ── review round 3 (2026-11-25): no links in description / impact / recommendations of any smart template ──────────────

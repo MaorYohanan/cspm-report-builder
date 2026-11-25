@@ -6,7 +6,7 @@ import { autoSave } from './export.js';
 import { t, tFormat, carryForwardMessage } from './i18n.js';
 import { ProductsPanel } from './products.js';
 import { getActiveExcludeRules, isExcludedByRules, getWiziItemPaths } from './exclude_rules.js';
-import { capResourceLines, capResourceLine, getFullResources } from './resource-cap.js';
+import { capResourceLines, capResourceLine, getFullResources, mergeSecretReference } from './resource-cap.js';
 import { fillPriorityDefaults } from './priority-defaults.js';
 import { snapshotFindings, newFindingsSince } from './new-findings.js';
 import { buildWizReference } from './wiz-reference.js';
@@ -1192,7 +1192,7 @@ function _resolveItemCategory(item, qt) {
             owner: subscriptionNames.join(', '),
             evidence: []
           });
-          attachWizRef(state.findings[state.findings.length - 1], 'vulnerabilityFindings', selected);
+          attachWizRef(state.findings[state.findings.length - 1], 'vulnerabilityFindings', selected, { always: true, subscriptionNames: subscriptionNames });
 
           fillPriorityDefaults(newFindingsSince(beforeSet, state.findings)); // BL-39: new findings only; merged/updated ones keep their priority
           capResourceLines(newFindingsSince(beforeSet, state.findings));
@@ -1201,7 +1201,7 @@ function _resolveItemCategory(item, qt) {
           autoSave();
           switchToTab('tab-findings-list');
           showToast(tFormat('יובאו {n} פגיעויות כממצא מאוחד', { n: selected.length }), 'success');
-          stampAndApplyMemory(beforeSet, subscription);
+          offerSmartTemplates(stampAndApplyMemory(beforeSet, subscription)); // VULN-001 smart template
           return;
         }
 
@@ -1267,7 +1267,7 @@ function _resolveItemCategory(item, qt) {
           autoSave();
           switchToTab('tab-findings-list');
           showToast(tFormat('יובאו {n} ממצאות EOL כממצא מאוחד', { n: selected.length }), 'success');
-          stampAndApplyMemory(beforeSet, subscription);
+          offerSmartTemplates(stampAndApplyMemory(beforeSet, subscription)); // EOLM smart template
           return;
         }
 
@@ -1433,6 +1433,7 @@ function _resolveItemCategory(item, qt) {
                 if (item.path && mergedPaths.indexOf(item.path) === -1) mergedPaths.push(item.path);
               });
               if (mergedPaths.length > existingPaths.length) writeSecrPaths(existingFinding, mergedPaths);
+              mergeSecretWizRef(existingFinding, items, newSubscriptions);
             }
 
             updated++;
@@ -1479,7 +1480,8 @@ function _resolveItemCategory(item, qt) {
           // If multiple items with same rule, consolidate resources
           if (items.length > 1) {
             consolidated += items.length - 1;
-            attachWizRef(lastFinding, wiziQueryType, items);
+            // Aggregated SECR: always referenced (the link lists every resource of the finding), like the aggregated VULN
+            attachWizRef(lastFinding, wiziQueryType, items, wiziQueryType === 'secretInstances' ? { always: true, subscriptionNames: allSubscriptions } : undefined);
 
             // Extract all unique resource names
             var allResources = [];
@@ -3956,7 +3958,7 @@ function _resolveItemCategory(item, qt) {
               owner: subscriptionNames.join(', '),
               evidence: []
             });
-            attachWizRef(state.findings[state.findings.length - 1], 'vulnerabilityFindings', newItems);
+            attachWizRef(state.findings[state.findings.length - 1], 'vulnerabilityFindings', newItems, { always: true, subscriptionNames: subscriptionNames });
 
             // Tag with first item's source ID for duplicate detection
             if (newItems[0].id) {
@@ -4275,6 +4277,7 @@ function _resolveItemCategory(item, qt) {
                   if (item.path && mergedPaths.indexOf(item.path) === -1) mergedPaths.push(item.path);
                 });
                 if (mergedPaths.length > existingPaths.length) writeSecrPaths(existingFinding, mergedPaths);
+                mergeSecretWizRef(existingFinding, ruleItems, newSubscriptions);
               }
 
               updated++;
@@ -4311,7 +4314,7 @@ function _resolveItemCategory(item, qt) {
             // If multiple items with same rule, consolidate resources
             if (ruleItems.length > 1) {
               consolidated += ruleItems.length - 1;
-              attachWizRef(lastFinding, queryType, ruleItems);
+              attachWizRef(lastFinding, queryType, ruleItems, queryType === 'secretInstances' ? { always: true, subscriptionNames: allSubscriptions } : undefined);
 
               var allResources = [];
               ruleItems.forEach(function(item) {
@@ -4407,29 +4410,46 @@ function _resolveItemCategory(item, qt) {
 
       // BL-38: remember a Wiz portal link on a consolidated finding; capResourceLines() adds it as a
       // "Reference:" technical line only when the resource list ends up capped.
-      function attachWizRef(finding, qt, items) {
+      // opts.always (aggregated VULN only): the line is added at any resource count (the reader needs the CVE list).
+      // opts.subscriptionNames: when no subscription was picked from the autocomplete, the cloudAccount ids are
+      // resolved from the subscription list by these names. No id found -> no link (nothing is invented).
+      function attachWizRef(finding, qt, items, opts) {
         if (!finding) return;
-        var ref = buildWizReference(qt, items, {
-          subscriptionExternalId: selectedSubExternalId,
-          title: finding.title
+        opts = opts || {};
+        var ctx = { subscriptionExternalId: selectedSubExternalId, title: finding.title };
+        if (!selectedSubExternalId && opts.subscriptionNames) ctx.subscriptionExternalIds = externalIdsByName(opts.subscriptionNames);
+        var ref = buildWizReference(qt, items, ctx);
+        if (!ref) return;
+        finding._wizRef = ref;
+        if (opts.always) finding._wizRefAlways = true;
+      }
+
+      // Re-import into an existing aggregated SECR finding: extend its Wiz secret-findings Reference line with the new
+      // items' resource ids and cloud accounts (same account resolution as attachWizRef). No line -> nothing happens.
+      function mergeSecretWizRef(finding, items, subscriptionNames) {
+        var ids = selectedSubExternalId ? [selectedSubExternalId] : externalIdsByName(subscriptionNames);
+        mergeSecretReference(finding, items, ids);
+      }
+
+      // Subscription external ids from the loaded subscription list, by exact subscription name (first match per name).
+      function externalIdsByName(subscriptionNames) {
+        var ids = [];
+        (subscriptionNames || []).forEach(function(name) {
+          for (var i = 0; i < wiziSubscriptions.length; i++) {
+            if (wiziSubscriptions[i].label === name && wiziSubscriptions[i].externalId) {
+              if (ids.indexOf(wiziSubscriptions[i].externalId) === -1) ids.push(wiziSubscriptions[i].externalId);
+              break;
+            }
+          }
         });
-        if (ref) finding._wizRef = ref;
+        return ids;
       }
 
       // EOLM findings are always one aggregated finding, so unlike the capped-resource findings they
       // always get a "Reference:" line: the Wiz end-of-life view filtered to the imported subscription(s).
       // External ids come from the autocomplete pick, else from the subscription list by name.
       function eolReferenceLine(subscriptionNames) {
-        var ids = [];
-        if (selectedSubExternalId) ids.push(selectedSubExternalId);
-        else (subscriptionNames || []).forEach(function(name) {
-          for (var i = 0; i < wiziSubscriptions.length; i++) {
-            if (wiziSubscriptions[i].label === name && wiziSubscriptions[i].externalId) {
-              ids.push(wiziSubscriptions[i].externalId);
-              break;
-            }
-          }
-        });
+        var ids = selectedSubExternalId ? [selectedSubExternalId] : externalIdsByName(subscriptionNames);
         var url = buildWizReference('endOfLifeFindings', [], { subscriptionExternalIds: ids });
         return url ? 'Reference: ' + url : null;
       }
