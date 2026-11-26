@@ -9,7 +9,7 @@ import { getActiveExcludeRules, isExcludedByRules, getWiziItemPaths } from './ex
 import { capResourceLines, capResourceLine, getFullResources, mergeSecretReference } from './resource-cap.js';
 import { fillPriorityDefaults } from './priority-defaults.js';
 import { snapshotFindings, newFindingsSince } from './new-findings.js';
-import { buildWizReference } from './wiz-reference.js';
+import { buildWizReference, itemAccounts } from './wiz-reference.js';
 import { isBuiltInExcluded } from './builtin-exclude.js';
 import { itemNamespace, withNamespaceLine, syncNamespaceLine } from './pod-namespace.js';
 import { splitServiceAccountName } from './template-fill.js';
@@ -1237,7 +1237,7 @@ function _resolveItemCategory(item, qt) {
 
           var eolTechnical = eolTechLines.slice();
           if (eolSubscriptions.length) eolTechnical.push('Subscription: ' + eolSubscriptions.join(', '));
-          var eolRefLine = eolReferenceLine(eolSubscriptions);
+          var eolRefLine = eolReferenceLine(eolSubscriptions, selected);
           if (eolRefLine) eolTechnical.push(eolRefLine);
 
           state.findings.push({
@@ -2318,6 +2318,10 @@ function _resolveItemCategory(item, qt) {
 
         wiziQueryTypeSelect.value = p.queryType || 'issues';
         wiziQueryTypeSelect.dispatchEvent(new Event('change'));
+        // The fields are set without the autocomplete: a previous pick must not outlive the text it belonged to
+        selectedSubWizId = null;
+        selectedSubExternalId = null;
+        selectedSubName = null;
         wiziProjectInput.value = p.project || '';
         wiziProjectId.value = p.projectId || '';
         wiziSubInput.value = p.subscription || '';
@@ -3845,7 +3849,7 @@ function _resolveItemCategory(item, qt) {
 
           var eolTechnical = eolTechLines.slice();
           if (eolSubs.length) eolTechnical.push('Subscription: ' + eolSubs.join(', '));
-          var eolRefLineBulk = eolReferenceLine(eolSubs);
+          var eolRefLineBulk = eolReferenceLine(eolSubs, allEolItems.map(function(entry) { return entry.item; }));
           if (eolRefLineBulk) eolTechnical.push(eolRefLineBulk);
 
           var eolTitle = 'רכיבים בסוף חיים (End of Life)';
@@ -4411,13 +4415,14 @@ function _resolveItemCategory(item, qt) {
       // BL-38: remember a Wiz portal link on a consolidated finding; capResourceLines() adds it as a
       // "Reference:" technical line only when the resource list ends up capped.
       // opts.always (aggregated VULN only): the line is added at any resource count (the reader needs the CVE list).
-      // opts.subscriptionNames: when no subscription was picked from the autocomplete, the cloudAccount ids are
-      // resolved from the subscription list by these names. No id found -> no link (nothing is invented).
+      // opts.subscriptionNames: the finding's subscription names; the cloudAccount ids come from resolveAccountIds()
+      // (imported items first, then the subscription list by name, then a matching autocomplete pick).
+      // No id found -> no link (nothing is invented).
       function attachWizRef(finding, qt, items, opts) {
         if (!finding) return;
         opts = opts || {};
-        var ctx = { subscriptionExternalId: selectedSubExternalId, title: finding.title };
-        if (!selectedSubExternalId && opts.subscriptionNames) ctx.subscriptionExternalIds = externalIdsByName(opts.subscriptionNames);
+        var ctx = { title: finding.title };
+        if (opts.subscriptionNames) ctx.subscriptionExternalIds = resolveAccountIds(qt, items, opts.subscriptionNames);
         var ref = buildWizReference(qt, items, ctx);
         if (!ref) return;
         finding._wizRef = ref;
@@ -4427,8 +4432,29 @@ function _resolveItemCategory(item, qt) {
       // Re-import into an existing aggregated SECR finding: extend its Wiz secret-findings Reference line with the new
       // items' resource ids and cloud accounts (same account resolution as attachWizRef). No line -> nothing happens.
       function mergeSecretWizRef(finding, items, subscriptionNames) {
-        var ids = selectedSubExternalId ? [selectedSubExternalId] : externalIdsByName(subscriptionNames);
-        mergeSecretReference(finding, items, ids);
+        mergeSecretReference(finding, items, resolveAccountIds('secretInstances', items, subscriptionNames));
+      }
+
+      // Account (cloudAccount) external ids for a Wiz Reference link, per subscription name of the finding, in priority order:
+      //   1. the ids carried by the imported items themselves (the data the finding is built from), de-duplicated;
+      //   2. for a name no item gave an id for: the subscription list, by exact name;
+      //   3. for a name still unresolved: the autocomplete pick, but ONLY when the picked subscription IS that name
+      //      (a stale pick of another subscription can never attach to a differently named one).
+      // Nothing else is ever added: no id found -> no entry (the caller then builds no link).
+      function resolveAccountIds(qt, items, subscriptionNames) {
+        var ids = [];
+        var covered = {};
+        itemAccounts(qt, items).forEach(function(a) {
+          if (ids.indexOf(a.id) === -1) ids.push(a.id);
+          if (a.name) covered[a.name] = true;
+        });
+        (subscriptionNames || []).forEach(function(name) {
+          if (!name || covered[name]) return;
+          var id = externalIdsByName([name])[0];
+          if (!id && selectedSubExternalId && selectedSubName === name) id = selectedSubExternalId;
+          if (id && ids.indexOf(id) === -1) ids.push(id);
+        });
+        return ids;
       }
 
       // Subscription external ids from the loaded subscription list, by exact subscription name (first match per name).
@@ -4447,10 +4473,10 @@ function _resolveItemCategory(item, qt) {
 
       // EOLM findings are always one aggregated finding, so unlike the capped-resource findings they
       // always get a "Reference:" line: the Wiz end-of-life view filtered to the imported subscription(s).
-      // External ids come from the autocomplete pick, else from the subscription list by name.
-      function eolReferenceLine(subscriptionNames) {
-        var ids = selectedSubExternalId ? [selectedSubExternalId] : externalIdsByName(subscriptionNames);
-        var url = buildWizReference('endOfLifeFindings', [], { subscriptionExternalIds: ids });
+      // Account ids: resolveAccountIds() (imported items first, then the subscription list by name, then a matching pick).
+      function eolReferenceLine(subscriptionNames, items) {
+        var ids = resolveAccountIds('endOfLifeFindings', items, subscriptionNames);
+        var url = buildWizReference('endOfLifeFindings', items || [], { subscriptionExternalIds: ids });
         return url ? 'Reference: ' + url : null;
       }
 

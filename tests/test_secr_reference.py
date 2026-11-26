@@ -65,7 +65,8 @@ def _decode(url):
 # ── builder ──────────────────────────────────────────────────────────────────
 
 def test_url_is_byte_identical_to_the_users_portal_link():
-    items = [_node_item(0, ID1, "Private Key"), _node_item(1, ID2, "Private Key")]
+    # The user's first sample carries the name "private key": the builder writes the name EXACTLY as given (case preserved)
+    items = [_node_item(0, ID1, "private key"), _node_item(1, ID2, "private key")]
     assert _build(items) == USER_LINK
 
 
@@ -80,11 +81,25 @@ def test_decoded_filters_equal_the_users_structure_in_the_same_key_order():
     assert "%20" not in url and "+" in url                                # the space of the name is written as '+'
 
 
-def test_name_is_the_titles_string_lower_cased_and_rule_name_is_the_fallback():
+def test_name_is_the_titles_string_in_its_original_case_and_rule_name_is_the_fallback():
     item = {"id": "s", "rule": {"name": "GCP Service Account Key (ServiceAccount=a@b.iam)"}, "resource": {"id": ID1}}
-    assert _decode(_build([item]))[1]["name"] == {"equals": ["gcp service account key (serviceaccount=a@b.iam)"]}
+    assert _decode(_build([item]))[1]["name"] == {"equals": ["GCP Service Account Key (ServiceAccount=a@b.iam)"]}
     both = dict(item, name="Private Key")                                 # item.name wins over rule.name (same as the title)
-    assert _decode(_build([both]))[1]["name"] == {"equals": ["private key"]}
+    assert _decode(_build([both]))[1]["name"] == {"equals": ["Private Key"]}
+
+
+FULL_TITLE_LINK = (BASE + "%7B%22severity%22%3A%7B%22notEquals%22%3A%5B%22INFORMATIONAL%22%5D%7D%2C%22status%22%3A%7B%22equals%22"
+                   "%3A%5B%22OPEN%22%5D%7D%2C%22cloudAccount%22%3A%7B%22equals%22%3A%5B%22dgt-gcp-ssrv-t-flow%22%5D%7D%2C%22name"
+                   "%22%3A%7B%22equals%22%3A%5B%22Private+Key+in+Scripts+and+Code%22%5D%7D%7D")
+
+
+def test_the_full_finding_title_keeps_its_original_case_with_plus_for_spaces():
+    # Working portal links carry the FULL finding title in its ORIGINAL case, e.g. name equals ["Private Key in Scripts and Code"]
+    items = [_node_item(0, None, "Private Key in Scripts and Code"), _node_item(1, None, "Private Key in Scripts and Code")]
+    url = _build(items)
+    assert url == FULL_TITLE_LINK                                         # (no resourceId: the user's second link has none)
+    assert _decode(url)[1]["name"] == {"equals": ["Private Key in Scripts and Code"]}
+    assert "Private+Key+in+Scripts+and+Code" in url and "%20" not in url
 
 
 def test_resource_ids_are_deduplicated_and_cap_is_40():
@@ -97,7 +112,7 @@ def test_resource_ids_are_deduplicated_and_cap_is_40():
     p41 = keys(41)
     assert "resourceId" not in p41                                        # 41 drop it, the rest stays
     assert list(p41) == ["severity", "status", "cloudAccount", "name"]
-    assert p41["cloudAccount"] == {"equals": [ACCOUNT]} and p41["name"] == {"equals": ["private key"]}
+    assert p41["cloudAccount"] == {"equals": [ACCOUNT]} and p41["name"] == {"equals": ["Private Key"]}
     dup = keys(3, repeat=20)                                              # 60 items, 3 distinct resources
     assert dup["resourceId"] == {"equals": _ids(3)}
 
@@ -105,8 +120,8 @@ def test_resource_ids_are_deduplicated_and_cap_is_40():
 def test_a_node_without_resource_id_leaves_the_filter_out_instead_of_narrowing_the_link():
     items = [_node_item(0), _node_item(1, rid=None)]
     parsed = _decode(_build(items))[1]
-    assert "resourceId" not in parsed and parsed["name"] == {"equals": ["private key"]}
-    assert "resourceId" not in _decode(_build([_node_item(0, rid=None)]))[1]       # today's Wiz query returns no resource id
+    assert "resourceId" not in parsed and parsed["name"] == {"equals": ["Private Key"]}
+    assert "resourceId" not in _decode(_build([_node_item(0, rid=None)]))[1]       # a node without a resource id
 
 
 def test_several_accounts_are_all_listed():
@@ -129,6 +144,18 @@ def test_the_fallback_title_is_not_a_wiz_name():
     assert _build([item]) is None
     assert _node("ref.buildWizReference('secretInstances', d.items, {subscriptionExternalId: 'x', title: 'Secret Finding abc'})",
                  {"items": [item]}) is None
+
+
+def test_accounts_come_from_the_items_when_the_context_has_none():
+    items = [dict(_node_item(0), resource={"id": ID1, "name": "vm-0", "cloudAccount": {"name": "Flow", "externalId": "ext-A"}}),
+             dict(_node_item(1), resource={"id": ID2, "name": "vm-1", "cloudAccount": {"name": "Flow", "externalId": "ext-A"}}),
+             dict(_node_item(2), resource={"id": "r3", "name": "vm-2", "cloudAccount": {"name": "Other", "externalId": "ext-B"}}),
+             dict(_node_item(3), resource={"id": "r4", "name": "vm-3", "cloudAccount": None})]          # nullable: tolerated
+    assert _decode(_build(items, {}))[1]["cloudAccount"] == {"equals": ["ext-A", "ext-B"]}               # de-duplicated, item order
+    assert _decode(_build(items, {"subscriptionExternalId": "ctx"}))[1]["cloudAccount"] == {"equals": ["ctx"]}   # a caller's ids win
+    assert _build([dict(_node_item(0), resource={"id": ID1, "cloudAccount": None})], {}) is None            # nothing invented
+    assert _node("ref.itemAccounts('secretInstances', d)", items) == [
+        {"id": "ext-A", "name": "Flow"}, {"id": "ext-B", "name": "Other"}]
 
 
 def test_other_query_types_are_untouched():
@@ -180,7 +207,7 @@ def test_merge_with_an_item_without_id_drops_the_filter_and_adds_accounts():
     out = _merge(f, [_node_item(2, rid=None)], ["other-acct"])
     parsed = _decode(out["technical"][-1])[1]
     assert "resourceId" not in parsed and parsed["cloudAccount"] == {"equals": [ACCOUNT, "other-acct"]}
-    assert parsed["name"] == {"equals": ["private key"]}
+    assert parsed["name"] == {"equals": ["Private Key"]}
 
 
 def test_merge_does_nothing_without_a_wiz_secret_line():

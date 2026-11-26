@@ -689,12 +689,13 @@ def test_wizi_uses_the_new_helpers_in_both_merge_paths():
     assert "if (ge.name) technical.push('Principal: '" not in wizi
 
 
-def _wiz_ref_helpers(body: str, subscriptions=None, picked=None):
-    """The REAL attachWizRef / externalIdsByName / eolReferenceLine of wizi.js with the module state stubbed."""
+def _wiz_ref_helpers(body: str, subscriptions=None, picked=None, picked_name=None):
+    """The REAL attachWizRef / resolveAccountIds / externalIdsByName / eolReferenceLine of wizi.js with the module state stubbed."""
     wizi = (SRC / "wizi.js").read_text(encoding="utf-8")
-    fns = "\n".join(_slice_function(wizi, n) for n in ("attachWizRef", "externalIdsByName", "eolReferenceLine"))
-    script = (f"import {{ buildWizReference }} from {json.dumps((SRC / 'wiz-reference.js').as_uri())};"
+    fns = "\n".join(_slice_function(wizi, n) for n in ("attachWizRef", "resolveAccountIds", "externalIdsByName", "eolReferenceLine"))
+    script = (f"import {{ buildWizReference, itemAccounts }} from {json.dumps((SRC / 'wiz-reference.js').as_uri())};"
               f"var wiziSubscriptions = {json.dumps(subscriptions or [])}; var selectedSubExternalId = {json.dumps(picked)};"
+              f"var selectedSubName = {json.dumps(picked_name)};"
               + fns + body)
     return _node(script)
 
@@ -707,7 +708,7 @@ def _cloud_accounts(url):
     return json.loads(urllib.parse.unquote(url.split("filters=")[1].split("&")[0]))["cloudAccount"]["equals"]
 
 
-def test_vuln_reference_ids_come_from_the_picked_subscription_else_from_the_subscription_names():
+def test_vuln_reference_ids_come_from_the_items_then_the_subscription_names_then_a_matching_pick():
     r = _wiz_ref_helpers("""
 const run = (names) => { const f = {title: 'T'}; attachWizRef(f, 'vulnerabilityFindings', [], {always: true, subscriptionNames: names}); return f; };
 console.log(JSON.stringify({
@@ -720,11 +721,23 @@ console.log(JSON.stringify({
     assert _cloud_accounts(r["dup"]["_wizRef"]) == ["333"]                              # same rule as the EOL line: first match per name
     for k in ("unknown", "no_ext", "empty"):                                            # no id found -> no link, nothing invented
         assert "_wizRef" not in r[k] and "_wizRefAlways" not in r[k], k
-    # a picked id wins over the names (and is the only one used)
+    # the list resolves a name before the pick does; a stale pick (another name) adds nothing
     p = _wiz_ref_helpers("""
 const f = {title: 'T'}; attachWizRef(f, 'vulnerabilityFindings', [], {always: true, subscriptionNames: ['prod-a', 'prod-b']});
-console.log(JSON.stringify(f));""", SUBS, picked="999")
-    assert _cloud_accounts(p["_wizRef"]) == ["999"]
+console.log(JSON.stringify(f));""", SUBS, picked="999", picked_name="prod-a")
+    assert _cloud_accounts(p["_wizRef"]) == ["111", "222"]
+    # the pick is used only for the very name it belongs to (a name the list does not know), never for another one
+    q = _wiz_ref_helpers("""
+const run = (names) => { const f = {title: 'T'}; attachWizRef(f, 'vulnerabilityFindings', [], {always: true, subscriptionNames: names}); return f; };
+console.log(JSON.stringify({own: run(['ghost']), other: run(['nope']), mixed: run(['ghost', 'prod-b'])}));""", SUBS, picked="999", picked_name="ghost")
+    assert _cloud_accounts(q["own"]["_wizRef"]) == ["999"] and _cloud_accounts(q["mixed"]["_wizRef"]) == ["999", "222"]
+    assert "_wizRef" not in q["other"]
+    # ids carried by the items come first and cover their own subscription name
+    i = _wiz_ref_helpers("""
+const items = [{vulnerableAsset: {name: 'x', subscriptionName: 'prod-a', subscriptionExternalId: 'item-1'}}];
+const f = {title: 'T'}; attachWizRef(f, 'vulnerabilityFindings', items, {always: true, subscriptionNames: ['prod-a', 'prod-b']});
+console.log(JSON.stringify(f));""", SUBS, picked="999", picked_name="prod-b")
+    assert _cloud_accounts(i["_wizRef"]) == ["item-1", "222"]                           # prod-a: the item's id (not the list's 111); prod-b: the list
 
 
 def test_attach_wiz_ref_for_other_query_types_is_unchanged():
@@ -738,12 +751,16 @@ console.log(JSON.stringify({cfg, vulnPlain, issues}));""", SUBS)
     assert r["issues"]["_wizRef"].startswith("https://app.wiz.io/issues?filters=") and "_wizRefAlways" not in r["issues"]
 
 
-def test_eol_reference_line_still_resolves_by_name_and_prefers_the_picked_id():
+def test_eol_reference_line_resolves_items_then_names_then_a_matching_pick():
     r = _wiz_ref_helpers("console.log(JSON.stringify({one: eolReferenceLine(['prod-a']), two: eolReferenceLine(['prod-a', 'prod-b']), none: eolReferenceLine(['nope'])}));", SUBS)
     assert _cloud_accounts(r["one"].split("Reference: ")[1]) == ["111"] and _cloud_accounts(r["two"].split("Reference: ")[1]) == ["111", "222"]
     assert r["none"] is None
-    p = _wiz_ref_helpers("console.log(JSON.stringify(eolReferenceLine(['prod-a', 'prod-b'])));", SUBS, picked="999")
-    assert _cloud_accounts(p.split("Reference: ")[1]) == ["999"]
+    p = _wiz_ref_helpers("console.log(JSON.stringify(eolReferenceLine(['prod-a', 'prod-b'])));", SUBS, picked="999", picked_name="prod-a")
+    assert _cloud_accounts(p.split("Reference: ")[1]) == ["111", "222"]                 # a stale pick adds nothing
+    g = _wiz_ref_helpers("console.log(JSON.stringify(eolReferenceLine(['ghost'])));", SUBS, picked="999", picked_name="ghost")
+    assert _cloud_accounts(g.split("Reference: ")[1]) == ["999"]                        # the pick of that very name
+    it = _wiz_ref_helpers("console.log(JSON.stringify(eolReferenceLine(['ghost'], [{vulnerableAsset: {subscriptionName: 'ghost', subscriptionExternalId: 'item-1'}}])));", SUBS)
+    assert _cloud_accounts(it.split("Reference: ")[1]) == ["item-1"]
 
 
 def test_aggregated_vuln_imports_mark_the_reference_and_the_early_return_branches_offer_templates():

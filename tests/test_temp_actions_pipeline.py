@@ -125,10 +125,10 @@ def test_temp_entry_already_removed_by_other_worker_is_safe(app, monkeypatch):
     _mem("p1", "Open S3 bucket", "temp_excepted")
     real = pl._transform_finding
 
-    def _transform_and_steal(raw, counters):
+    def _transform_and_steal(raw, counters, *args):
         # Another worker consumes the entry after we loaded it, before we delete it.
         db.session.execute(db.text("DELETE FROM product_memory_entries"))
-        return real(raw, counters)
+        return real(raw, counters, *args)
 
     monkeypatch.setattr(pl, "_transform_finding", _transform_and_steal)
     risk, count = _store_findings_with_memory(sid, "p1", [_raw("Open S3 bucket")])

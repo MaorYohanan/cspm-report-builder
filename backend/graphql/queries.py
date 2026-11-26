@@ -67,17 +67,17 @@ query VulnFindings($first: Int, $after: String, $filterBy: VulnerabilityFindingF
       status
       projects { name }
       vulnerableAsset {
-        ... on VulnerableAssetVirtualMachine { name type subscriptionName }
-        ... on VulnerableAssetServerless { name type subscriptionName }
-        ... on VulnerableAssetContainerImage { name type subscriptionName }
-        ... on VulnerableAssetContainer { name type subscriptionName }
-        ... on VulnerableAssetRepositoryBranch { name type subscriptionName }
-        ... on VulnerableAssetIde { name type subscriptionName }
-        ... on VulnerableAssetEndpoint { name type subscriptionName }
-        ... on VulnerableAssetPaaSResource { name type subscriptionName }
-        ... on VulnerableAssetVirtualMachineImage { name type subscriptionName }
-        ... on VulnerableAssetCommon { name type subscriptionName }
-        ... on VulnerableAssetNetworkAddress { name type subscriptionName }
+        ... on VulnerableAssetVirtualMachine { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetServerless { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetContainerImage { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetContainer { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetRepositoryBranch { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetIde { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetEndpoint { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetPaaSResource { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetVirtualMachineImage { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetCommon { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetNetworkAddress { name type subscriptionName subscriptionExternalId }
       }
       firstDetectedAt lastDetectedAt
     }
@@ -125,7 +125,7 @@ query SecretInstances($first: Int, $after: String, $filterBy: SecretInstanceFilt
     nodes {
       id name severity status type path
       rule { name }
-      resource { name nativeType region cloudPlatform cloudAccount { name } }
+      resource { id name nativeType region cloudPlatform cloudAccount { name externalId } }
     }
   }
 }

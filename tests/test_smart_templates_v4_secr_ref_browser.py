@@ -7,7 +7,7 @@ instance/app.db, never port 8080).
 Covers, for the single-query AND the bulk import:
   * a consolidated SECR finding gets ONE "Reference: https://app.wiz.io/findings/secret-findings?filters=..." line, last,
     with the cloudAccount id resolved from the subscription list by the TYPED subscription name, the resource ids of the
-    nodes (deduplicated) and the lower-cased rule name; no URL in description / impact / recs, no import-only markers;
+    nodes (deduplicated) and the rule name in its original case; no URL in description / impact / recs, no import-only markers;
   * a single-resource SECR finding, and a consolidated one without a real Wiz name (fallback title), get no line;
   * the SECR smart template keeps the line last;
   * a re-import that adds a resource extends the ids of that one line (no duplicate, still last, template lines kept);
@@ -110,9 +110,9 @@ def _check_private_key(f, ids, template_applied=True):
     filters = _decode(wiz[0])
     assert list(filters) == ["severity", "status", "resourceId", "cloudAccount", "name"], list(filters)
     assert filters["cloudAccount"] == {"equals": [EXT_ID]}                            # resolved from the subscription list by NAME
-    assert filters["name"] == {"equals": ["private key"]}
+    assert filters["name"] == {"equals": ["Private Key"]}                              # original case, as in the title
     assert filters["resourceId"] == {"equals": ids}                                   # unique, in node order
-    assert " " not in wiz[0][len("Reference: "):] and "%20" not in wiz[0] and "private+key" in wiz[0]                                 # '+' for the space of the name
+    assert " " not in wiz[0][len("Reference: "):] and "%20" not in wiz[0] and "Private+Key" in wiz[0] and "private+key" not in wiz[0]                                 # '+' for the space of the name
     assert f["wizRef"] is None and f["wizRefAlways"] is None                          # import-only markers never stay
     for field in ("description", "recs"):
         assert "app.wiz.io" not in json.dumps(f[field], ensure_ascii=False), field   # the URL lives in the technical line only
@@ -180,7 +180,7 @@ def test_unknown_subscription_name_gives_no_link(page, server):
 
 
 def test_nodes_without_resource_id_give_a_link_without_the_resource_filter(page, server):
-    """Today's SECRET_INSTANCES_QUERY returns no resource id: the link then keeps severity / status / account / name."""
+    """A node without a resource id: the link then keeps severity / status / account / name."""
     nodes = [_secr(i, rid=None) for i in (1, 2, 3)]
     _mock(page, {"secretInstances": nodes})
     try:

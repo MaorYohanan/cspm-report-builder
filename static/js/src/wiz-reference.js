@@ -54,6 +54,31 @@ function externalIds(ctx) {
   return out;
 }
 
+// Cloud accounts carried by the imported items themselves (the data the finding is built from), as [{ id, name }]
+// de-duplicated by id in item order: the asset's subscriptionExternalId (vulnerability / end-of-life nodes) or the
+// resource's cloudAccount.externalId (secret instances, inventory-based end-of-life). Never invented: an item without
+// an external id contributes nothing.
+export function itemAccounts(qt, items) {
+  var out = [];
+  (items || []).forEach(function(it) {
+    it = it || {};
+    var id = '', name = '';
+    if (qt === 'vulnerabilityFindings' || qt === 'endOfLifeFindings') {
+      var asset = it.vulnerableAsset || {};
+      id = asset.subscriptionExternalId; name = asset.subscriptionName;
+    }
+    if (!id && (qt === 'secretInstances' || qt === 'endOfLifeFindings')) {
+      var ca = (it.resource || {}).cloudAccount || {};
+      id = ca.externalId; name = ca.name;
+    }
+    id = String(id || '').trim();
+    if (!id) return;
+    for (var i = 0; i < out.length; i++) if (out[i].id === id) return;
+    out.push({ id: id, name: String(name || '').trim() });
+  });
+  return out;
+}
+
 // Secret instances: the Wiz name of the rule (same value the importer groups and titles by: item.name || rule.name)
 function secretName(items) {
   for (var i = 0; i < (items || []).length; i++) {
@@ -81,6 +106,9 @@ function secretResourceIds(items) {
 export function buildWizReference(qt, items, ctx) {
   ctx = ctx || {};
   var accts = externalIds(ctx);
+  if (!accts.length && (qt === 'vulnerabilityFindings' || qt === 'endOfLifeFindings' || qt === 'secretInstances')) {
+    accts = itemAccounts(qt, items).map(function(a) { return a.id; });     // the imported items' own account ids
+  }
   var acct = accts.length ? accts : null;
 
   if (qt === 'vulnerabilityFindings') {
@@ -127,7 +155,7 @@ export function buildWizReference(qt, items, ctx) {
     var rids = secretResourceIds(items);
     if (rids) filters.resourceId = { equals: rids };      // left out when unknown for any item or over the cap: the URL stays short
     filters.cloudAccount = { equals: acct };
-    filters.name = { equals: [sname.toLowerCase()] };     // the portal link writes the rule name in lower case
+    filters.name = { equals: [sname] };                   // the full finding title in its original case, as in working portal links
     return BASE + '/findings/secret-findings?filters=' + jsonFilters(filters).replace(/%20/g, '+');
   }
   if (qt === 'issues') {
