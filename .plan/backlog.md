@@ -54,6 +54,19 @@ Items are organized into 4 tiers in execution order. Within each tier, the order
 | — | BL-41 | Pipeline Product Name Links to Product History | Low | ✅ **DONE 2026-11-20** (branch feature/bl-41-42-navigation) — pipeline product name is a button that opens the product timeline in the Products tab |
 | — | BL-42 | Return to Findings Page After Finding Edit | Low | ✅ **DONE 2026-11-20** (branch feature/bl-41-42-navigation) — edit save/cancel returns to the findings tab, scroll/filters/selection kept; add-new unchanged |
 | — | BL-43 | Filter / Sort in Interactive HTML Export | Medium | ✅ **DONE 2026-11-20** (branch feature/bl-43-html-export-filter-sort) — category chips + severity sort in the HTML export |
+| — | BL-44 | Smart Template Wording Fixes (review 2026-11-29) | Low | ⏳ **OPEN** — 5 clear wording defects + consistency (imperative style, exception line, "באמצעות הפקודה") found in the template review |
+| — | BL-45 | Plain-Language Pass on Smart Templates for Product Managers | Medium | ⏳ **OPEN** — rewrite the jargon-heavy descriptions (CSPM-001..004, Broccoli2Shell, access templates); native Hebrew editor + a PM test read |
+| — | BL-46 | Mask Credentials in Non-Linkified URLs in the Report | Low | ⏳ **OPEN (decision pending)** — URLs with `user:pw@` whose first character is not alphanumeric print verbatim in the PDF/HTML |
+| — | BL-47 | Linkify: No Anchor for an Empty-Host URL | Low | ⏳ **OPEN** — `https://user:pw@/x` currently yields a working href with the generic label |
+| — | BL-48 | Agnostic Security Review (incl. pipeline INFO log line) | Medium | ⏳ **OPEN (postponed by user)** — one broad review; first known item: the pipeline INFO log prints subscription names and external ids |
+| — | BL-49 | Verify EKS/GKE System Namespaces in the Namespace Exclude Rule | Low | ⏳ **OPEN** — `amazon-guardduty` is not confirmed in AWS docs; check on a real cluster, re-check the rest against current docs |
+| — | BL-50 | PDF: Header-Only and Near-Empty Pages Around Oversized Elements | Medium | ⏳ **OPEN** — pre-existing; touches `pdf_service.py` (ask first, run `qa` PDF geometry check) |
+| — | BL-51 | SECR Reference Gaps and Same-Title Folding Bug | Medium | ⏳ **OPEN** — single-resource SECR that grows on re-import never gets a link; old same-title folding drops/loses ids; `secrByTitle` index-0 falsy bug (pre-existing) |
+| — | BL-52 | Server-Scan (Pipeline) Parity Nits for Reference / Resource Lines | Low | ⏳ **OPEN** — EOLM link per node, VULN `Subscriptions:` shows only the first, SECR line shows only the first resource |
+| — | BL-53 | Test and Dev Hygiene (graphql-core, dead code, stale comments) | Low | ⏳ **OPEN** — graphql-core not in the repo env (2 tests skip), dead `END_OF_LIFE_QUERY` and single-query EOL branch |
+| — | BL-54 | Small UI / Report Nits (TOC pill, popup grammar, URL wrap in Notes tab, duplicate detection) | Low | ⏳ **OPEN** — cosmetic items found in QA, none blocking |
+| — | BL-55 | Safe Editing While the App Bind-Mounts the Working Tree | Low | ⏳ **OPEN** — two incidents where an agent edit broke the live app; decide on a worktree/atomic-swap rule |
+| — | BL-56 | Exclude-Rule Presets (e.g. system namespaces) in the Filter Panel | Medium | ⏳ **OPEN** — the long namespace regex lives only in one DB; a one-click preset makes it repeatable per environment |
 
 ### Tier 3 — Significant Features _(3 of 5 complete)_
 Heavier implementation, meaningful product depth.
@@ -439,3 +452,74 @@ Features implemented outside the prioritized backlog, added by direct user reque
 **Why:** (User priority) The interactive HTML export should let readers filter by category and sort by severity (high to low).
 **Effort:** Medium
 **Notes:** Edit `templates/interactive_export_template.html` (self-contained, inline JS/CSS, RTL). Must stay CSP-safe and keep acknowledged findings stripped. Not PDF path.
+
+## 2026-11-29 Session — Smart Templates v4 follow-ups
+
+_Source: the smart-templates v4 work (branch `feature/smart-templates-v4`, spec in `.plan/smart-templates-draft-text.md`), its QA rounds and the wording review of 2026-11-29. All items are unscheduled: do not start without scheduling._
+
+### BL-44 · Smart Template Wording Fixes (review 2026-11-29)
+**Why:** The review found wording defects and style inconsistencies that a product manager or a DevOps reader will notice.
+**Effort:** Low
+**Notes:** Files: `config-fill.js`, `template-fill.js`, `secret-fill.js`, `vpc-fill.js`; update `tests/test_template_spelling.py`. Show the final Hebrew to the user before editing.
+- Clear defects: (1) SECR private-key rec 1 is a run-on sentence with two verbs and rec 2 "במידה וכן… עם המלצה לבצע רוטציה" is unclear (these are the user's own lines: ask before changing); (2) CSPM-004: rec 2 says enforce, rec 3 says start with warn/audit; reorder to dry-run, warn+audit, then enforce; (3) HSPM kernel modules: the three modprobe lines are comma-joined on one line, put one per line; (4) CSPM-003 "מעלים (mount)" reads as "upload": use "מחברים (mount)"; (5) default-SA rec 2 "יש להחליף אותו במכונה (היא צריכה להיות כבויה)" is ambiguous about what is replaced.
+- Consistency: v4 templates use bare infinitives, older ones "יש ל…": pick one; the shared exception line mixes "יש לציין" with "ונשקול" and does not say where the request goes (suggested: "אם יש צורך עסקי, יש לתעד את הסיבה ולהגיש בקשת החרגה לצוות האבטחה."); some commands lack "באמצעות הפקודה:" (CUPS `apt remove`, VPC "הפרמטר").
+
+### BL-45 · Plain-Language Pass on Smart Templates for Product Managers
+**Why:** Descriptions and impacts are what product managers read; the v4 ones are the most jargon-heavy ("Validated in Runtime", "Initial Access", "node", "PSS", "privileged / hostPath / host network", "over-privilege", "Full access to all Cloud APIs").
+**Effort:** Medium
+**Notes:** Rule: one plain sentence first, the technical term in parentheses. Priority: CSPM-001 (first sentence is long; "לא בהכרח הרכיב הפגיע עצמו חשוף החוצה" is cryptic), the Broccoli2Shell paragraph (start with one plain sentence), CSPM-002/003/004, EAPM descriptions ("כלומר ההרשאות רחבות ממה שנדרש"), default-SA description. Optional: a short "decision needed from the business owner" line where the exception sentence appears. Needs a native Hebrew editor and one real product manager reading 2-3 findings; wording changes meaning slightly, so get the user's approval of the final Hebrew first.
+
+### BL-46 · Mask Credentials in Non-Linkified URLs in the Report
+**Why:** `linkifyText` strips `user:pw@` from every anchor, but a URL whose userinfo starts with a non-alphanumeric character (`https://__token__:pypi-…@upload.pypi.org/`, `https://-u:p@h/x`, `https://_u:p@h/x`) is not linkified and prints verbatim in the PDF/HTML export.
+**Effort:** Low
+**Notes:** Decision pending (user did not answer): recommended = mask the userinfo of such http(s) URLs in report mode only. Stored text, textareas and XLSX/CSV stay raw. Not a regression (the text was always printed raw). Tests in `tests/test_linkify.py`.
+
+### BL-47 · Linkify: No Anchor for an Empty-Host URL
+**Why:** `https://user:pw@/x` and `https://user@/evil.com` currently produce a working href (`https:///x`, which Chromium reads as host `x`) with the generic label.
+**Effort:** Low
+**Notes:** Treat an empty host as ambiguous or emit no anchor. Add vectors to `tests/test_linkify.py`.
+
+### BL-48 · Agnostic Security Review (incl. pipeline INFO log line)
+**Why:** User decision 2026-11-29: security is handled later as one broad, agnostic review.
+**Effort:** Medium
+**Notes:** Use the `security-reviewer` agent. Known items to include: the pipeline INFO log (`pipeline fetch: sub=… ids=… extIds=[…]`) prints subscription names and external account ids; linkify (href/title/label rules, userinfo, ambiguous hosts); `tests/db_copy.py` (temp copy of the real DB, cleanup); the Playwright browser install via `certs/netskope-ca.crt`; the bind-mounted working tree in `docker-compose.yml`; credentials handling in the read-only schema introspection script. Findings go to the user first.
+
+### BL-49 · Verify EKS/GKE System Namespaces in the Namespace Exclude Rule
+**Why:** The namespace rule (filter page, `title_resource` regex) lists `amazon-guardduty` but AWS docs read in the session only name the add-on `aws-guardduty-agent`, not its namespace (only a third-party guide says the namespace is created automatically).
+**Effort:** Low
+**Notes:** Check `kubectl get pods -n amazon-guardduty` on a real EKS cluster; re-check `aws-observability`, `amazon-cloudwatch` and the `gke-managed-*` prefix against current docs. The rule is harmless if a namespace does not exist. Rule text: `.plan/smart-templates-draft-text.md` (change C).
+
+### BL-50 · PDF: Header-Only and Near-Empty Pages Around Oversized Elements
+**Why:** Pre-existing: when a section title directly precedes an unsplittable oversized element (a giant description or impact paragraph) a header-only page (~96% blank) remains; a single `<li>` taller than 3 pages leaves a fully empty page after it. Identical before and after the 2026-11 packer change.
+**Effort:** Medium
+**Notes:** `backend/services/pdf_service.py` (the `afterHeader.forEach` packer) and the report print CSS. Ask the user before editing `pdf_service.py`; run the `qa` agent on real PDFs (Playwright browser is installed; use `NODE_EXTRA_CA_CERTS=certs/netskope-ca.crt` for any download). Mock-set method: compare pages, pages >=70% blank, text sequence and link annotations before/after.
+
+### BL-51 · SECR Reference Gaps and Same-Title Folding Bug
+**Why:** (a) A SECR finding imported as single-resource never gets a Reference link, even after re-imports grow it to 2+ resources (also true for findings imported before the Reference feature: their resource ids were never recorded); user accepted this for now. (b) The pre-merge step that folds older same-title SECR findings (`wizi.js`, single and bulk paths) does not combine Reference lines or ids. (c) Pre-existing: `if (!secrByTitle[tkey])` treats array index 0 as falsy, so duplicates are often not merged at all.
+**Effort:** Medium
+**Notes:** Add a link on growth; combine Reference lines/ids when folding; fix the falsy-index check with a test. Both import paths must change together.
+
+### BL-52 · Server-Scan (Pipeline) Parity Nits for Reference / Resource Lines
+**Why:** The pipeline writes one EOLM Reference per node (~230 chars each) where the browser writes one per aggregate; its VULN `Subscriptions:` line lists only the first subscription while the link covers every contributing account; the SECR resource line shows only the first node's resource. Also: VULN assets of type Repository / CI / Device may lack `subscriptionExternalId` (nullable), so their link relies on name lookup.
+**Effort:** Low
+**Notes:** `backend/routes/pipeline.py`, `backend/services/wiz_reference.py`; keep `tests/test_wiz_reference_parity.py` green.
+
+### BL-53 · Test and Dev Hygiene (graphql-core, dead code, stale comments)
+**Why:** `graphql-core` is not in the repo environment, so 2 tests skip (they pass with a copy on `PYTHONPATH`); `END_OF_LIFE_QUERY` is dead code (the tenant has no `endOfLifeFindings` root field; EOL goes through `vulnerabilityFindings`); the single-query EOL branch in `wizi.js` is unreachable from the page; a few comments are stale.
+**Effort:** Low
+**Notes:** Add `graphql-core` to the dev requirements (check `TESTING.md`), drop or keep the dead code on purpose, document `CSPM_DB_COPY`/`tests/db_copy.py` behaviour (already in `TESTING.md`).
+
+### BL-54 · Small UI / Report Nits
+**Why:** Cosmetic findings from QA: (a) in the PDF TOC a two-line finding title stretches the severity badge into a tall pill (CSPM-001, EAPM-001); (b) popup grammar "נמצאו 1 ממצאים"; (c) the findings Notes tab (`.detail-note-msg`) and the exception banner reason do not have the URL-wrap rule; (d) duplicate detection compares by first-item id only; (e) a Hebrew named link is two contiguous `/URI` annotations in the PDF (cosmetic); (f) the CSPM-003 command reads a `Namespace:` technical line that no import writes (dead path, `<NAMESPACE>` stays a placeholder).
+**Effort:** Low
+**Notes:** Template/CSS items need the `qa` agent; (a) touches the report template, ask first.
+
+### BL-55 · Safe Editing While the App Bind-Mounts the Working Tree
+**Why:** `docker-compose.yml` mounts `./backend`, `./static`, `./index.html`, `./templates` from the working tree, so every agent edit is live. Two incidents: `wiz_reference.py` left zero-byte when a run was stopped, and briefly syntactically broken by a patch script. The first one crashed the user's app on restart.
+**Effort:** Low
+**Notes:** Decide a rule: agents work in a git worktree and copy files over at the end, or use temp-file + atomic swap with `py_compile` / `node --check` after each edit; never stop a running agent mid-write (pause only between steps). Record it in `CLAUDE.md` (Team Workflow) once decided.
+
+### BL-56 · Exclude-Rule Presets (e.g. System Namespaces) in the Filter Panel
+**Why:** The namespace exclusion is a long regex the user typed into one DB (`title_resource`, Regex, two patterns). It does not exist in other environments (e.g. production) and is easy to mistype.
+**Effort:** Medium
+**Notes:** A "Presets" action in the exclude-rules panel that adds the rule(s) in one click (idempotent via `findDuplicateRule`), starting with "Kubernetes system namespaces (GKE/EKS)". Presets are code, rules stay user data. Same matcher in browser (`exclude_rules.js`) and server (`exclude_matching.py`); regex must pass `regex_error`.
