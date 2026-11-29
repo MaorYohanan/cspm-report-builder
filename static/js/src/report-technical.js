@@ -3,11 +3,14 @@
 //
 //  * the "Reference:" line(s) are NEVER cut by the 12-item cap: the first 12 other lines are shown, then the
 //    "... ועוד N פריטים נוספים" note, then every Reference line (they are always the last lines of a finding)
-//  * wherever the report says "see the full details", it shows the finding's Reference URL as a link:
-//    the Wiz portal link (app.wiz.io/findings/..., app.wiz.io/p/<project>/findings/... or the filtered app.wiz.io/issues?... view) when there is one, else the last Reference URL;
-//    only a finding without any Reference URL keeps the old wording "(לפירוט המלא יש להתחבר ל WIZ)"
+//  * a URL is printed ONCE per finding: the "full details" notes (the 12-item cap note and the cut-list note of a long
+//    resource blob) never repeat the Reference URL, they only point to the Reference line that carries the single link:
+//    "(לפירוט המלא: ראו שורת Reference)". A finding without any Reference URL keeps the old wording
+//    "(לפירוט המלא יש להתחבר ל WIZ)"
 //  * a long legacy resource blob (> 300 chars, comma separated) is cut at a ", " boundary; the item's own
 //    "ועוד N..." plus the names the cut hides are written as "ועוד M...". An item that holds a URL is never cut.
+//  * a long Reference line (a Wiz filter URL with many ids wraps over dozens of lines) gets the class "long-ref": the
+//    report CSS lets that one <li> break across pages (see the print rules in findings.js)
 // ═══════════════════════════════════════════
 import { linkifyText, findUrls } from './linkify.js';
 
@@ -21,24 +24,28 @@ export function isReferenceLine(item) {
 
 /**
  * A Wiz portal link: app.wiz.io/findings/..., app.wiz.io/p/<project>/findings/... or the filtered issues view
- * app.wiz.io/issues?... (the shapes wiz-reference.js builds). The ONE definition: the "full details" note below and
- * resource-cap.js (replacing the previous Wiz Reference line on a re-import) both use it.
+ * app.wiz.io/issues?... (the shapes wiz-reference.js builds). The ONE definition, used by resource-cap.js (replacing the
+ * previous Wiz Reference line on a re-import).
  */
 export function isWizPortalUrl(u) {
   return /^https?:\/\/app\.wiz\.io\/(?:p\/[^/]+\/)?(?:findings\/|issues(?:[?#\/]|$))/i.test(String(u == null ? '' : u).trim());
 }
 
-/** The URL the "full details" notes point to (Wiz portal link first, else the last Reference URL), or ''. */
-export function detailsUrlOf(technical) {
-  var urls = (technical || []).filter(isReferenceLine).map(function(l) { return findUrls(String(l))[0]; }).filter(Boolean);
-  var wiz = urls.filter(isWizPortalUrl);
-  return wiz.length ? wiz[wiz.length - 1] : (urls[urls.length - 1] || '');
+/** True when the technical list has a "Reference:" line that holds an http(s) URL (the one place a URL is printed). */
+export function hasReferenceUrl(technical) {
+  return (technical || []).some(function(l) { return isReferenceLine(l) && findUrls(String(l)).length > 0; });
 }
 
-/** "(לפירוט המלא: <link>)" or, without a Reference URL, the old wording. */
+/**
+ * The note that says where the full details are. With a Reference URL in the finding it only POINTS to the Reference
+ * line (the URL itself is never repeated in a note); without one, the old wording. The pointer mixes Hebrew with the
+ * Latin word Reference and sits in parentheses, so the whole note is an RTL isolate and the Latin word its own
+ * LTR isolate: the parentheses keep their orientation inside LTR list items and next to the "ועוד N..." text.
+ */
+export var REFERENCE_POINTER = '<span dir="rtl" style="unicode-bidi:isolate">(לפירוט המלא: ראו שורת <bdi dir="ltr">Reference</bdi>)</span>';
+
 export function fullDetailsHtml(technical) {
-  var url = detailsUrlOf(technical);
-  return url ? '(לפירוט המלא: ' + linkifyText(url, { mode: 'report' }) + ')' : OLD_FULL_DETAILS;
+  return hasReferenceUrl(technical) ? REFERENCE_POINTER : OLD_FULL_DETAILS;
 }
 
 /**
@@ -71,7 +78,8 @@ export function technicalListHtml(technical, opts) {
         html = linkifyText(plain.slice(0, cutoff), { mode: 'report' }) + ' ועוד ' + more + '... ' + details;
       }
     }
-    return '<li ' + liDir(plain) + '>' + html + '</li>';
+    var cls = isReferenceLine(item) && plain.length > TECH_TEXT_CAP ? ' class="long-ref"' : '';
+    return '<li ' + liDir(plain) + cls + '>' + html + '</li>';
   }
 
   return '<ul>' + others.slice(0, TECH_ITEM_CAP).map(itemHtml).join('') +

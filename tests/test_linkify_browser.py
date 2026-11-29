@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from tests.test_bl24_browser import server, page  # noqa: F401  (fixtures)
+from tests.test_linkify import POINTER, category_mocks, url_violations
 
 WIZ = ("https://app.wiz.io/findings/configuration-findings/cloud#%7E%28filters%7E%28status%7E%28equals%7E%28%7E%27OPEN"
        "%29%29%7Erule%7E%28equals%7E%28%7E%27b195549b-73f6%29%29%29%29")
@@ -79,7 +80,8 @@ def test_report_shows_every_reference_line_and_a_clickable_full_details_note(pag
     }""")
     assert [l for l in res["lis"] if l.startswith("Reference:")] == ["Reference: https://docs.example/advisory", "Reference: " + WIZ]   # were hidden by the cap
     assert res["lis"][-1].startswith("Reference: ")                                                   # still last
-    assert any(l.startswith("... ועוד 3 פריטים נוספים (לפירוט המלא: https://app.wiz.io/") for l in res["lis"])
+    # the cap note only POINTS to the Reference lines (the URL is printed once, in the Reference line)
+    assert [l for l in res["lis"] if "פריטים נוספים" in l] == ["... ועוד 3 פריטים נוספים (לפירוט המלא: ראו שורת Reference)"]
     assert res["old"] is False
     hrefs = [a["href"] for a in res["links"]]
     assert WIZ in hrefs and "https://docs.example/advisory" in hrefs and "https://app.wiz.io/boards/threat-center/a1" in hrefs
@@ -104,3 +106,84 @@ def test_template_dropdown_adds_the_reference_to_the_technical_textarea_and_keep
     assert res["tech"].split("\n") == ["Entity: api", "Type: Deployment", "Rule: x", "Reference: https://app.wiz.io/boards/threat-center/wiz-adv-1",
                                        "Reference: https://www.wiz.io/blog/cve-2026-111497-brotli-rce-node-js", "Reference: https://app.wiz.io/findings/x#abc"]
     assert page.page_errors == []
+
+
+def test_every_category_prints_each_url_once_per_card_in_the_report_and_the_detail_pane(page):
+    """The real buildReportHtml (category mode and severity mode; its output is also what the HTML download and the PDF render use)
+    over mock findings of EVERY category (capped resource list + Reference, >12 lines, both, no Reference, markdown links, the SECR
+    40-id Reference), after template-added Reference lines were applied twice. One finding card never prints a URL twice: the rule
+    is in tests/test_linkify.py::url_violations. The detail pane (raw lists) is checked per tab with the same rule."""
+    mocks = category_mocks()
+    res = page.evaluate("""async (mocks) => {
+      const { state } = await import('/static/js/src/state.js');
+      const f = await import('/static/js/src/findings.js');
+      const { applyPlan } = await import('/static/js/src/apply-templates.js');
+      state.findings.length = 0;
+      mocks.forEach(m => state.findings.push(m));
+      // template-added Reference lines (technicalAdd), applied TWICE, one of them equal to the finding's own Reference line
+      const plan = state.findings.filter(m => m.technical.some(l => l.startsWith('Reference:'))).map(m => ({finding: m, fields: {
+        description: m.description, impact: m.impact, recs: m.recs.join('\\n'),
+        technicalAdd: ['Reference: https://docs.example/tpl-' + m.id, m.technical.filter(l => l.startsWith('Reference:')).pop()]}}));
+      applyPlan(plan); applyPlan(plan);
+      f.renderFindingsTable();
+      const cards = h => [...new DOMParser().parseFromString(h, 'text/html').querySelectorAll('.finding-card')]
+        .map(c => ({id: c.querySelector('.finding-id').textContent.split(':').pop().trim(), html: c.outerHTML, text: c.textContent}));
+      const out = {category: cards(f.buildReportHtml({})), severity: cards(f.buildReportHtml({severitySort: true})), detail: [], tpl: {}};
+      state.findings.forEach(m => { out.tpl[m.id] = m.technical.filter(l => l.includes('/tpl-')).length; });
+      state.findings.forEach((m, i) => {
+        state.selectedFindingIndex = i;
+        for (const tab of ['description', 'impact', 'technical', 'recs']) {
+          state.activeDetailTab = tab;
+          f.renderDetailTab();
+          out.detail.push({id: m.id, tab, html: document.getElementById('findings-detail-body').innerHTML});
+        }
+      });
+      return out;
+    }""", mocks)
+    ids = [m["id"] for m in mocks]
+    for mode in ("category", "severity"):
+        cards = res[mode]
+        assert sorted(c["id"] for c in cards) == sorted(ids)                                   # every mock rendered as one card
+        for c in cards:
+            assert url_violations(c["html"]) == [], (mode, c["id"], url_violations(c["html"]))
+            m = next(x for x in mocks if x["id"] == c["id"])
+            has_ref = any(t.startswith("Reference:") for t in m["technical"])
+            if has_ref and not c["id"].endswith("40IDS"):
+                assert "(לפירוט המלא: ראו שורת Reference)" in c["text"], c["id"]            # the note points to the Reference line
+            if has_ref:
+                assert "להתחבר ל WIZ" not in c["text"], c["id"]
+            else:
+                assert "(לפירוט המלא יש להתחבר ל WIZ)" in c["text"], c["id"]
+    assert set(res["tpl"].values()) <= {0, 1} and sum(res["tpl"].values()) == sum(1 for m in mocks if any(t.startswith("Reference:") for t in m["technical"]))
+    for d in res["detail"]:
+        assert url_violations(d["html"]) == [], (d["id"], d["tab"], url_violations(d["html"]))
+    assert page.page_errors == []
+
+
+def test_long_reference_line_may_break_across_pages_in_print_but_other_items_may_not(page):
+    """Print CSS liveness (round 6): the PDF service injects `.finding-card li { break-inside: avoid !important }`; the report CSS lets only
+    the long Reference <li> (class long-ref, a Wiz filter URL that wraps over dozens of lines) break across pages. Without it Chromium pushed the
+    whole line to a fresh page and left the page before it mostly blank. Checked with getComputedStyle in print emulation, CLEAN_PRINT_CSS injected."""
+    from backend.services.pdf_service import PDFService
+    long_url = "https://app.wiz.io/findings/secret-findings?filters=" + "%22" + "0" * 400
+    page.evaluate(_SETUP, {"wiz": WIZ})
+    html = page.evaluate("""async (longUrl) => {
+      const { state } = await import('/static/js/src/state.js');
+      const { buildReportHtml } = await import('/static/js/src/findings.js');
+      state.findings[0].technical.push('Reference: ' + longUrl);
+      return buildReportHtml({});
+    }""", long_url)
+    pg = page.context.new_page()
+    try:
+        pg.set_content(html)
+        pg.emulate_media(media="print")
+        pg.add_style_tag(content=PDFService.CLEAN_PRINT_CSS)
+        res = pg.evaluate("""() => {
+          const bi = el => getComputedStyle(el).breakInside;
+          const lis = [...document.querySelectorAll('.finding-card .detail-box li')];
+          return {longRef: lis.filter(l => l.classList.contains('long-ref')).map(bi), other: [...new Set(lis.filter(l => !l.classList.contains('long-ref')).map(bi))],
+                  recs: [...document.querySelectorAll('.finding-card ul:not(.detail-box ul) li')].map(bi)};
+        }""")
+    finally:
+        pg.close()
+    assert res["longRef"] == ["auto"] and res["other"] == ["avoid"] and set(res["recs"]) == {"avoid"}

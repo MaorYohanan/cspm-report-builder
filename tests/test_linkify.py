@@ -225,6 +225,9 @@ def tech_html(items: list) -> str:
     return node(body)
 
 
+POINTER = ('<span dir="rtl" style="unicode-bidi:isolate">(לפירוט המלא: ראו שורת <bdi dir="ltr">Reference</bdi>)</span>')
+
+
 def lis(html: str) -> list:
     return re.findall(r"<li[^>]*>(.*?)</li>", html)
 
@@ -237,7 +240,8 @@ def test_reference_line_is_never_cut_by_the_twelve_item_cap():
     assert any(r.startswith("Reference: <a ") and WIZ in r for r in rows)                  # the Reference line is rendered (it was hidden before)
     assert rows[-1].startswith("Reference: ")                                              # and it is still the LAST line
     note = [r for r in rows if "פריטים נוספים" in r][0]
-    assert "ועוד 3 פריטים נוספים (לפירוט המלא: <a " in note and WIZ in note                  # note shows the clickable URL
+    assert note == "... ועוד 3 פריטים נוספים " + POINTER and "http" not in note             # the note only POINTS to the Reference line
+    assert h.count(WIZ) == 2 and len(anchors(h)) == 1                                        # the URL is printed once (href + its own text)
     assert "להתחבר ל WIZ" not in h
 
 
@@ -245,9 +249,9 @@ def test_two_reference_lines_both_render_and_the_note_prefers_the_wiz_portal_lin
     items = [f"Item {i}" for i in range(14)] + ["Reference: https://docs.example/advisory", f"Reference: {WIZ}"]
     rows = lis(tech_html(items))
     assert [r.split(" ")[0] for r in rows[-2:]] == ["Reference:", "Reference:"] and "docs.example" in rows[-2] and WIZ in rows[-1]
-    assert WIZ in [r for r in rows if "פריטים נוספים" in r][0]
+    assert "http" not in [r for r in rows if "פריטים נוספים" in r][0]                        # the note repeats no URL, whichever Reference there is
     only_other = lis(tech_html([f"Item {i}" for i in range(14)] + ["Reference: https://a.example/1", "Reference: https://b.example/2"]))
-    assert "https://b.example/2" in [r for r in only_other if "פריטים נוספים" in r][0]      # no Wiz link: the last Reference URL
+    assert "http" not in [r for r in only_other if "פריטים נוספים" in r][0] and len(anchors(" ".join(only_other))) == 2
 
 
 def test_old_wording_only_when_the_finding_has_no_reference_url():
@@ -271,7 +275,8 @@ def test_long_resource_blob_is_cut_at_a_name_boundary_and_keeps_its_own_more_suf
     shown = re.findall(r"image-(\d{3})", row)
     assert shown and shown == [f"{i:03d}" for i in range(len(shown))] and len(shown) < 12       # whole names only, no partial name
     hidden = 12 - len(shown)
-    assert f"ועוד {hidden + 7}... (לפירוט המלא: <a " in row and WIZ in row                       # hidden names + the item's own "ועוד 7"
+    assert row.endswith(f" ועוד {hidden + 7}... " + POINTER)                                    # hidden names + the item's own "ועוד 7"; pointer, no URL
+    assert "http" not in row and h.count(WIZ) == 2                                              # the URL appears once (the Reference line)
     assert "להתחבר ל WIZ" not in h
     # without a Reference URL: the old wording, same counts
     assert f"ועוד {hidden + 7}... (לפירוט המלא יש להתחבר ל WIZ)" in lis(tech_html([line]))[0]
@@ -283,8 +288,7 @@ def test_an_item_with_a_url_is_never_cut_and_a_cut_never_lands_inside_a_url():
     assert len(item) > 300
     row = lis(tech_html([item]))[0]
     assert anchors(row) == [(url, url)] and "ועוד" not in row                                   # exempt: whole item, whole URL
-    for s in re.findall(r'href="([^"]*)"', tech_html(["Affected Resources: " + ", ".join("n%d" % i for i in range(200)), f"Reference: {WIZ}"])):
-        assert s == WIZ
+    assert re.findall(r'href="([^"]*)"', tech_html(["Affected Resources: " + ", ".join("n%d" % i for i in range(200)), f"Reference: {WIZ}"])) == [WIZ]
 
 
 def test_markdown_is_stripped_but_links_survive_in_the_technical_list():
@@ -295,4 +299,232 @@ def test_markdown_is_stripped_but_links_survive_in_the_technical_list():
 def test_wiz_portal_link_with_a_project_prefix_is_also_the_preferred_details_link():
     proj = "https://app.wiz.io/p/aws-prod-m-cgov-mygov/findings/vulnerability-findings?filters=%7B%7D"
     rows = lis(tech_html([f"Item {i}" for i in range(14)] + ["Reference: https://docs.example/a", f"Reference: {proj}", "Reference: https://docs.example/z"]))
-    assert proj in [r for r in rows if "פריטים נוספים" in r][0].replace("&amp;", "&")
+    assert "http" not in [r for r in rows if "פריטים נוספים" in r][0]                       # no preferred link any more: the note carries no URL
+    assert [r.split(" ")[0] for r in rows[-3:]] == ["Reference:"] * 3 and proj in rows[-2]
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# One URL, once, per finding card (round 6): the "full details" notes used to repeat the Reference URL
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+from html.parser import HTMLParser  # noqa: E402
+
+CATEGORIES = ["CSPM", "KSPM", "DSPM", "VULN", "NEXP", "EAPM", "HSPM", "SECR", "EOLM"]      # the keys of categoryMap in findings.js
+# no re.I on the class: with IGNORECASE the range \u0080-\uFFFF also removes s, i, k (U+017F, U+0131, U+212A fold to them)
+_URL_IN_TEXT = re.compile(r"(?i:https?)://[^\s<>\"`\u0080-\uFFFF]+")
+
+
+def _norm_url(u: str) -> str:
+    """trim, strip trailing punctuation (and a ")" with no "("), "&amp;" = "&"."""
+    u = u.strip().replace("&amp;", "&")
+    while u:
+        if u[-1] in ".,;:!?'*":
+            u = u[:-1]
+        elif u[-1] == ")" and u.count(")") > u.count("("):
+            u = u[:-1]
+        else:
+            break
+    return u
+
+
+class _CardScan(HTMLParser):
+    """Visible text (tags stripped, entities decoded), the <a href> anchors and the <li> texts of one HTML fragment."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.text, self.anchors, self.lis = [], [], []
+        self._a = None
+        self._li = None
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self._skip += 1
+        if tag == "a":
+            self._a = {"href": dict(attrs).get("href") or "", "text": []}
+        if tag == "li":
+            self._li = []
+        if tag in ("li", "p", "div", "section", "ul", "br", "h1", "h2", "h3"):
+            self.text.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style"):
+            self._skip -= 1
+        if tag == "a" and self._a is not None:
+            self.anchors.append((self._a["href"], "".join(self._a["text"])))
+            self._a = None
+        if tag == "li" and self._li is not None:
+            self.lis.append("".join(self._li))
+            self._li = None
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        self.text.append(data)
+        if self._a is not None:
+            self._a["text"].append(data)
+        if self._li is not None:
+            self._li.append(data)
+
+
+def url_violations(card_html: str) -> list:
+    """Why ONE finding card (the HTML of one card from buildReportHtml, also what the HTML export writes) prints a URL twice.
+
+    Scope = one finding card. URLs are compared after normalising (trim, strip trailing punctuation, "&amp;" = "&").
+      1. visible-text occurrences of a URL (tags stripped, entities decoded) must be <= 1;
+      2. <a href> anchors: a bare URL linkified as an anchor (the URL is its text) is ONE text occurrence AND one anchor =
+         the single allowed instance; two anchors with the same href AND the same visible text fail. The allowed extra:
+         the same URL as the href of a markdown link whose visible text is NOT the URL (that anchor is an anchor, not
+         visible URL text), e.g. [Wiz](<the Reference URL>);
+      3. when the card has a Reference line with a URL, its notes (the 12-item cap note and the cut-list note, i.e. every
+         <li> that says "לפירוט המלא") hold no http(s) text at all: they only point to the Reference line.
+    A URL the user typed twice in plain technical lines is data and is not deduplicated by the report, so mocks avoid it.
+    """
+    scan = _CardScan()
+    scan.feed(card_html)
+    scan.close()
+    bad = []
+    seen: dict = {}
+    for m in _URL_IN_TEXT.findall("".join(scan.text)):
+        u = _norm_url(m)
+        seen[u] = seen.get(u, 0) + 1
+    bad += [f"URL printed {n}x as visible text: {u[:160]}" for u, n in seen.items() if n > 1]
+    groups: dict = {}
+    for href, text in scan.anchors:
+        key = (_norm_url(href), text.strip())
+        groups[key] = groups.get(key, 0) + 1
+    bad += [f"{n} anchors with the same href and text: {h[:80]} / {t[:40]}" for (h, t), n in groups.items() if n > 1]
+    if any(re.match(r"\s*Reference\s*:", t) and _URL_IN_TEXT.search(t) for t in scan.lis):
+        bad += [f"note repeats a URL: {t[:100]}" for t in scan.lis if "לפירוט המלא" in t and re.search(r"https?://", t)]
+    return bad
+
+
+def _urls(cat: str) -> dict:
+    slug = {"CSPM": "configuration-findings", "KSPM": "configuration-findings", "DSPM": "data-findings", "VULN": "vulnerability-findings",
+            "NEXP": "network-exposures", "EAPM": "excessive-access", "HSPM": "host-configuration-findings", "SECR": "secret-findings",
+            "EOLM": "vulnerability-findings"}[cat]
+    return {
+        "wiz": f"https://app.wiz.io/findings/{slug}?filters=%7B%22name%22%3A%7B%22equals%22%3A%5B%22{cat}%22%5D%7D%7D&groupBy=%5B%22RESOURCE%22%5D",
+        "doc": f"https://docs.example/{cat.lower()}/advisory?a=1&b=2",
+        "doc2": f"https://docs.example/{cat.lower()}/second",
+        "doc3": f"https://docs.example/{cat.lower()}/third",
+    }
+
+
+def secr40_url() -> str:
+    ids = "%2C".join(f"%22{i:08x}-0caa-55fb-9561-5cdce468703d%22" for i in range(40))
+    return ("https://app.wiz.io/findings/secret-findings?filters=%7B%22severity%22%3A%7B%22notEquals%22%3A%5B%22INFORMATIONAL%22%5D%7D%2C"
+            f"%22resourceId%22%3A%7B%22equals%22%3A%5B{ids}%5D%7D%2C%22name%22%3A%7B%22equals%22%3A%5B%22Private+Key%22%5D%7D%7D")
+
+
+def category_mocks() -> list:
+    """Per category: a capped resource list + Reference, >12 technical lines, both, a finding without a Reference, and markdown
+    links in the description / recs / technical lines (one of them with the Reference URL as target = the allowed case).
+    SECR also has the 40-resource-id Reference (~2200 chars)."""
+    out = []
+    for cat in CATEGORIES:
+        u = _urls(cat)
+        blob = "Affected Resources: " + ", ".join(f"registry.example/team/{cat.lower()}-image-{i:03d}@abcdef{i:02d}" for i in range(14)) + " ועוד 7..."
+        common = dict(category=cat, severity="high", policies=["ISO 27001"], priority="גבוהה (עד 30 ימים)", owner="", evidence=[], impact="השפעה")
+        md_desc = f"ראו [Advisory]({u['doc']}) לפרטים, או {u['doc2']} ועוד [הקישור]({u['wiz']})."
+        out.append(dict(common, id=f"{cat}-CUT", title=f"{cat} capped resource list", description=md_desc,
+                        recs=[f"לפי [Wiz]({u['wiz']}) ו-[Docs]({u['doc3']})."],
+                        technical=["Cloud: GCP", "Subscription: sub-a", blob, "Type: Pod", "Reference: " + u["wiz"]]))
+        out.append(dict(common, id=f"{cat}-OVER12", title=f"{cat} more than twelve lines", description="תיאור", recs=["המלצה"],
+                        technical=[f"Item {i}: x" for i in range(1, 16)] + [f"Details: [Advisory]({u['doc3']})", "Reference: " + u["doc"], "Reference: " + u["wiz"]]))
+        out.append(dict(common, id=f"{cat}-BOTH", title=f"{cat} cut list and more than twelve lines", description=f"ראו {u['doc2']}.", recs=["המלצה"],
+                        technical=[f"Item {i}: x" for i in range(1, 14)] + [blob, "Reference: " + u["wiz"]]))
+        out.append(dict(common, id=f"{cat}-NOREF", title=f"{cat} no reference", description="תיאור", recs=["המלצה"],
+                        technical=[f"Item {i}: x" for i in range(1, 14)] + [blob]))
+    out.append(dict(category="SECR", severity="high", policies=[], priority="", owner="", evidence=[], impact="השפעה", id="SECR-40IDS",
+                    title="Private Key in Scripts and Code", description="תיאור", recs=["המלצה"],
+                    technical=["Cloud: GCP", "Subscription: sub-a"] + [f"Item {i}: x" for i in range(1, 14)] + ["Reference: " + secr40_url()]))
+    return out
+
+
+# the card of buildReportHtml, rebuilt from the same pure pieces (the real buildReportHtml runs in tests/test_linkify_browser.py)
+_NODE_CARDS = r"""
+const mocks = %s;
+const cards = mocks.map(f => {
+  const li = (t) => '<li>' + L(t, {mode: 'report'}) + '</li>';
+  const list = (a) => Array.isArray(a) ? '<ul>' + a.map(li).join('') + '</ul>' : '<p>' + L(a, {mode: 'report'}) + '</p>';
+  return '<section class="page-section finding-page"><div class="finding-card"><div class="finding-title">' + f.title + '</div>' +
+    list(f.description) + list(f.impact) + '<div class="detail-box">' + rt.technicalListHtml(f.technical, {strip: s => s, liDir: () => '', empty: ''}) + '</div>' +
+    list(f.recs) + '</div></section>';
+});
+console.log(JSON.stringify(cards));
+"""
+
+
+def _node_cards(mocks: list) -> list:
+    return node(_NODE_CARDS % json.dumps(mocks))
+
+
+def test_checker_self_test_catches_duplicates_and_allows_the_markdown_label_case():
+    a = '<a href="https://x.example/p?a=1&amp;b=2" dir="ltr">https://x.example/p?a=1&amp;b=2</a>'
+    assert url_violations(f"<li>Reference: {a}</li>") == []
+    assert url_violations(f'<li>Reference: {a}</li><li>see <a href="https://x.example/p?a=1&amp;b=2">label</a></li>') == []    # markdown label case
+    assert url_violations(f"<li>Reference: {a}</li><li>again {a}</li>")                                                         # same URL text twice
+    assert url_violations("<li>x https://x.example/p?a=1&amp;b=2 and https://x.example/p?a=1&b=2.</li>")                       # bare text twice, &amp; = &
+    two = '<a href="https://y.example/">label</a>'
+    assert url_violations(f"<li>{two}</li><li>{two}</li>")                                                                      # identical anchors
+    assert url_violations(f"<li>Reference: {a}</li><li>... (לפירוט המלא: {a})</li>")                                            # the pre-fix note
+    assert url_violations("<li>... (לפירוט המלא: https://other.example/x)</li><li>Reference: https://x.example/y</li>")      # note with any URL
+    assert url_violations("<li>(לפירוט המלא יש להתחבר ל WIZ)</li>") == []
+
+
+def test_category_mocks_cover_every_category_and_the_secr_40_ids_case():
+    mocks = category_mocks()
+    assert {m["category"] for m in mocks} == set(CATEGORIES) and len(CATEGORIES) == 9
+    assert len(secr40_url()) > 2000 and sum(1 for m in mocks if m["id"] == "SECR-40IDS") == 1
+
+
+@pytest.mark.parametrize("cat", CATEGORIES)
+def test_no_url_is_printed_twice_in_one_card_for_every_category(cat):
+    """Per category: capped resource list + Reference, >12 lines, both, no Reference, markdown links; SECR also the 40-id case."""
+    mocks = [m for m in category_mocks() if m["category"] == cat]
+    for m, card in zip(mocks, _node_cards(mocks)):
+        assert url_violations(card) == [], (m["id"], url_violations(card))
+        has_ref = any(t.startswith("Reference:") for t in m["technical"])
+        if has_ref:
+            assert "להתחבר ל WIZ" not in card, m["id"]                          # the old wording only without a Reference
+            if not m["id"].endswith("40IDS"):
+                assert POINTER in card, m["id"]                                 # a cap / cut note exists and points to the Reference line
+        else:
+            assert "להתחבר ל WIZ" in card and POINTER not in card, m["id"]      # no Reference: the old wording, still without a URL
+
+
+def test_secr_40_ids_reference_is_one_anchor_and_notes_point_to_it():
+    m = [m for m in category_mocks() if m["id"] == "SECR-40IDS"][0]
+    card = _node_cards([m])[0]
+    ref = secr40_url()
+    assert url_violations(card) == [] and [h for h, _ in anchors(card)] == [ref] and card.count(ref) == 2    # href + text, nothing else
+    tech = re.search(r'<div class="detail-box">(.*?)</div>', card).group(1)
+    assert POINTER in card and lis(tech)[-1].startswith("Reference: ")
+    assert 'class="long-ref"' in card and card.count("long-ref") == 1                                          # only the long Reference line
+
+
+def test_pre_fix_note_is_detected_by_the_rule():
+    """The rule fails on what the code printed before the fix: the note repeated the Reference URL."""
+    pre_fix = ('<ul><li>Item 1</li><li class="muted" dir="rtl">... ועוד 3 פריטים נוספים (לפירוט המלא: '
+               f'<a class="finding-link" href="{WIZ}">{WIZ}</a>)</li><li>Reference: <a href="{WIZ}">{WIZ}</a></li></ul>')
+    assert url_violations(pre_fix)
+
+
+# ── mergeTechnicalLines: a template-added URL is never added twice ───────────────────────────────────────────────────
+def _merge(technical, add):
+    return node(f"import {{ mergeTechnicalLines as M }} from {json.dumps((SRC / 'config-fill.js').as_uri())};"
+                f"console.log(JSON.stringify(M({json.dumps(technical)}, {json.dumps(add)})));")
+
+
+def test_merge_technical_lines_never_duplicates_a_url():
+    base = ["Entity: api", "Type: Deployment", f"Reference: {WIZ}"]
+    add = ["Reference: https://docs.example/adv", "Reference: https://docs.example/second"]
+    once = _merge(base, add)
+    assert once == ["Entity: api", "Type: Deployment", *add, f"Reference: {WIZ}"]                 # new lines go before the Wiz Reference
+    assert _merge(once, add) == once                                                                # applying twice changes nothing
+    assert _merge(base, [f"Reference: {WIZ}"]) == base                                              # identical existing Reference line
+    assert _merge(base, ["Reference: HTTPS://APP.wiz.io" + WIZ[len("https://app.wiz.io"):] + "/"]) == base      # same URL: host case + trailing "/"
+    assert _merge(base, ["Reference: https://docs.example/adv", "Reference: https://docs.example/adv"])[2:3] == ["Reference: https://docs.example/adv"]
+    assert _merge(base, ["Reference: https://docs.example/adv", "Reference: https://docs.example/adv"]).count("Reference: https://docs.example/adv") == 1   # twice in `add`
+    assert _merge(["Docs: see https://docs.example/adv."], ["Reference: https://docs.example/adv"]) == ["Docs: see https://docs.example/adv."]   # already in a plain line
+    assert _merge("A\nB", ["Reference: https://x.example/1"]) == ["A", "B", "Reference: https://x.example/1"]      # textarea text

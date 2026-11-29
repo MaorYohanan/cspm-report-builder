@@ -3342,10 +3342,15 @@ function _resolveItemCategory(item, qt) {
           setProgress(stageIdx, stage.label, 'start');
 
           var bulkPayload = { subscription: sub, queryType: stage.qt };
-          // Include pre-resolved IDs if user selected from autocomplete, to bypass resolve_subscription()
-          if (selectedSubWizId) bulkPayload.subscriptionWizId = selectedSubWizId;
-          if (selectedSubExternalId) bulkPayload.subscriptionExternalId = selectedSubExternalId;
-          if (selectedSubName) bulkPayload.subscriptionName = selectedSubName;
+          // Include pre-resolved IDs if user selected from autocomplete, to bypass resolve_subscription().
+          // ONLY when the picked subscription IS the typed name (exact, case-sensitive): a stale pick of another
+          // subscription (picked in the project field, a different name typed here) must never attach to it;
+          // then only the typed name is sent and the server resolves it.
+          if (selectedSubName && selectedSubName === sub) {
+            if (selectedSubWizId) bulkPayload.subscriptionWizId = selectedSubWizId;
+            if (selectedSubExternalId) bulkPayload.subscriptionExternalId = selectedSubExternalId;
+            bulkPayload.subscriptionName = selectedSubName;
+          }
           fetch('/api/wizi/bulk-fetch-single', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

@@ -302,8 +302,12 @@ def _reference_line(qtype: str, items: list, names: list, ext_ids_by_name: dict 
 
     Account ids: the items' own (vulnerableAsset.subscriptionExternalId / resource.cloudAccount.externalId) first, else the
     scan's resolved ids of each contributing subscription name. Same builders as the browser import (wiz_reference.py)."""
-    ids = resolve_account_ids(qtype, items, names, ext_ids_by_name)
-    url = build_wiz_reference(qtype, items, {"subscriptionExternalIds": ids})
+    try:
+        ids = resolve_account_ids(qtype, items, names, ext_ids_by_name)
+        url = build_wiz_reference(qtype, items, {"subscriptionExternalIds": ids})
+    except Exception as exc:  # a Reference line is optional: odd data (e.g. a lone surrogate in a name) must never abort the scan
+        _log.warning("Wiz reference line skipped for %s (%s)", qtype, type(exc).__name__)  # no item data in the log
+        return None
     return f"Reference: {url}" if url else None
 
 

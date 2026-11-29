@@ -113,6 +113,19 @@ CASES = [
     ("secr blank name -> None", "secretInstances", [_secr(0, name="  "), _secr(1, name="\ufeff\u2028")], _ctx(ACCT)),
     ("secr only a type, no name -> None", "secretInstances", [{"id": "s", "type": "AWS_KEY", "resource": {"id": "r1"}}], _ctx(ACCT)),
     ("secr no items -> None", "secretInstances", [], _ctx(ACCT)),
+    # lone surrogates: well-formed JSON.stringify writes them as the six characters \udXXX; the backslash then becomes %5C
+    ("secr name with a lone high surrogate", "secretInstances", [_secr(0, name="Key \ud800 x"), _secr(1)], _ctx(ACCT)),
+    ("secr name with a lone low surrogate", "secretInstances", [_secr(0, name="Key \udc00 x"), _secr(1)], _ctx(ACCT)),
+    ("secr name with a valid pair (emoji)", "secretInstances", [_secr(0, name="Key \U0001F600 x"), _secr(1)], _ctx(ACCT)),
+    ("secr name with an adjacent high+low pair built from code units", "secretInstances", [_secr(0, name="Key \ud83d\ude00 x"), _secr(1)], _ctx(ACCT)),
+    ("secr name mixed: pair, lone high, lone low, reversed pair, text", "secretInstances",
+     [_secr(0, name="a\U0001F600b\ud800c\udc00d\ude00\ud83de"), _secr(1)], _ctx(ACCT)),
+    ("secr account id with lone surrogates", "secretInstances", [_secr(0), _secr(1)], _ctx("acct\ud800", "\udfffacct")),
+    ("secr account ids from the items with a lone surrogate", "secretInstances", [_secr(0, ext="ext\ud801"), _secr(1)], {}),
+    ("vuln account id with a lone high surrogate", "vulnerabilityFindings", [_vuln(0)], _ctx("acct\ud800")),
+    ("vuln account id with a lone low surrogate + emoji", "vulnerabilityFindings", [_vuln(0)], _ctx("\udc00\U0001F600")),
+    ("vuln accounts from the items with a lone surrogate", "vulnerabilityFindings", [_vuln(0, ext="e\ud800"), _vuln(1, ext="\U0001F600")], {}),
+    ("eol account id with a lone surrogate", "endOfLifeFindings", [], _ctx("a\udbff")),
     ("secr None items -> None", "secretInstances", None, _ctx(ACCT)),
 ]
 
@@ -224,3 +237,18 @@ def test_account_priority_items_then_the_scans_own_ids_by_name():
     assert wr.resolve_account_ids("vulnerabilityFindings", [_vuln(0)], ["Unknown"], by_name) == []        # never invented
     assert wr.resolve_account_ids("vulnerabilityFindings", [_vuln(0)], ["A"], None) == []
     assert wr.resolve_account_ids("secretInstances", [_secr(0, acct="Flow", ext="e1")], ["Flow", "X"], {"X": ["x1"]}) == ["e1", "x1"]
+
+
+def test_lone_surrogates_are_escaped_like_js_and_never_raise():
+    """JS JSON.stringify writes a lone surrogate as backslash-udXXX (lower case); encodeURIComponent turns the backslash into %5C."""
+    q, i, c = _by_label("secr name with a lone high surrogate")
+    url = wr.build_wiz_reference(q, i, c)
+    assert url and "%5Cud800" in url
+    assert _filters(url)["name"] == {"equals": ["Key \ud800 x"]}
+    assert "%5Cudc00" in wr.build_wiz_reference(*_by_label("secr name with a lone low surrogate"))
+    emoji = wr.build_wiz_reference(*_by_label("secr name with a valid pair (emoji)"))
+    assert "%F0%9F%98%80" in emoji and "%5Cud" not in emoji                    # a valid pair is the emoji, not escaped
+    pair = wr.build_wiz_reference(*_by_label("secr name with an adjacent high+low pair built from code units"))
+    assert pair == emoji                                                        # joined, exactly like JS
+    mixed = wr.build_wiz_reference(*_by_label("secr name mixed: pair, lone high, lone low, reversed pair, text"))
+    assert "%F0%9F%98%80b%5Cud800c%5Cudc00d%5Cude00%5Cud83de" in mixed

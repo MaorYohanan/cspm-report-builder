@@ -44,9 +44,28 @@ def _encode_uri_component(s: str) -> str:
     return quote(s, safe="-_.!~*'()")
 
 
+_SURROGATE_PAIR = re.compile(r"[\ud800-\udbff][\udc00-\udfff]")
+_LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
+
+
+def _join_pair(m: "re.Match") -> str:
+    hi, lo = m.group()
+    return chr(0x10000 + ((ord(hi) - 0xD800) << 10) + (ord(lo) - 0xDC00))
+
+
+def _js_json_text(obj: Any) -> str:
+    """JS ``JSON.stringify(obj)`` (compact, well-formed since ES2019): non-ASCII kept raw, and a LONE surrogate written as the
+    six characters backslash-u-d-X-X-X (lower-case hex), exactly like JS. An adjacent high+low pair is one code point (an
+    emoji) in JS, so it is joined first; plain ``json.dumps`` would leave a lone surrogate raw and ``quote()`` would raise."""
+    text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    text = _SURROGATE_PAIR.sub(_join_pair, text)
+    return _LONE_SURROGATE.sub(lambda m: "\\u%04x" % ord(m.group()), text)
+
+
 def _json_filters(obj: Any) -> str:
-    """JS ``encodeURIComponent(JSON.stringify(obj))``: compact separators, non-ASCII kept raw before the encoding."""
-    return _encode_uri_component(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
+    """JS ``encodeURIComponent(JSON.stringify(obj))``: compact separators, non-ASCII kept raw before the encoding, a lone
+    surrogate escaped as JS does (its backslash is then percent-encoded as %5C, in both languages)."""
+    return _encode_uri_component(_js_json_text(obj))
 
 
 def _external_ids(ctx: Mapping) -> list[str]:

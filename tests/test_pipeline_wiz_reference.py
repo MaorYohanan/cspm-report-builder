@@ -192,3 +192,44 @@ def test_single_secr_never_gets_a_link_and_nor_does_a_repeated_node(app, monkeyp
 def test_consolidated_secr_without_any_account_id_gets_no_reference(app, monkeypatch):
     f = _only(_rows(app, monkeypatch, {"secretInstances": [_secr(1), _secr(2)]}), lambda r: r["category"] == "SECR")
     assert _refs(f) == []
+
+
+# ── odd data never aborts the scan ───────────────────────────────────────────
+
+LONE_HIGH, LONE_LOW = chr(0xD800), chr(0xDC00)
+
+
+def test_secr_name_with_lone_surrogates_does_not_abort_the_scan_and_matches_the_js_escaping(app, monkeypatch, scan_ext_ids):
+    """A lone surrogate (valid in JSON as an escape) used to make quote() raise; JS writes it as backslash-udXXX (%5Cud800)."""
+    scan_ext_ids(["acct-scan-1"])
+    name = f"Key {LONE_HIGH} and {LONE_LOW} end"
+    rows = _rows(app, monkeypatch, {"secretInstances": [_secr(1, name=name), _secr(2, name=name)]})
+    f = _only(rows, lambda r: r["category"] == "SECR")
+    last = f["technical"][-1]
+    assert last.startswith("Reference: " + SECR_BASE) and len(_refs(f)) == 1
+    assert "%5Cud800" in last and "%5Cudc00" in last                       # same text as the browser's URL
+    last.encode("ascii")                                                   # a plain ASCII URL, nothing raw left
+
+
+def test_vuln_and_eol_with_lone_surrogate_account_ids_still_produce_findings(app, monkeypatch):
+    ext = "acct" + LONE_HIGH
+    rows = _rows(app, monkeypatch, {"vulnerabilityFindings": [_vuln(i, ext=ext) for i in range(3)], "endOfLifeFindings": [_eol(0, ext=ext)]})
+    assert {r["category"] for r in rows} == {"VULN", "EOLM"}
+    for r in rows:
+        assert len(_refs(r)) == 1 and "%5Cud800" in r["technical"][-1]
+
+
+def test_a_failing_reference_builder_is_swallowed_and_the_finding_is_still_written(app, monkeypatch, scan_ext_ids):
+    """_reference_line must never abort the scan: any exception -> no Reference line, the finding is kept."""
+    scan_ext_ids(["acct-scan-1"])
+
+    def boom(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(pl, "build_wiz_reference", boom)
+    assert pl._reference_line("vulnerabilityFindings", [_vuln(0)], [SUB], None) is None
+    rows = _rows(app, monkeypatch, {"vulnerabilityFindings": [_vuln(i) for i in range(3)],
+                                    "secretInstances": [_secr(1), _secr(2)], "endOfLifeFindings": [_eol(0)]})
+    assert {r["category"] for r in rows} == {"VULN", "SECR", "EOLM"}
+    for r in rows:
+        assert _refs(r) == []

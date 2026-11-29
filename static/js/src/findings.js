@@ -3857,6 +3857,15 @@ let priorityTouched = false;
       break-inside: avoid;
       page-break-inside: avoid;
     }
+
+    /* A long Reference line (report-technical.js marks it class="long-ref"; a Wiz filter URL with 40 resource ids wraps
+       over ~48 lines, taller than a page) may break across pages. With break-inside:avoid Chromium pushed the whole
+       line to a fresh page and left the page before it mostly blank. !important and the extra selector parts are
+       needed: the PDF service injects ".finding-card li { break-inside: avoid !important }" after this stylesheet. */
+    .finding-card .detail-box ul li.long-ref {
+      break-inside: auto !important;
+      page-break-inside: auto !important;
+    }
   }
 </style>
 ${draftWatermarkStyle}
