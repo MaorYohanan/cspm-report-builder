@@ -617,26 +617,68 @@ def test_lookalike_hosts_get_their_own_hostname_label(url, host):
         assert one(url, lang)[1] == host, (url, lang)
 
 
-def test_userinfo_never_in_label_or_title_but_href_is_as_typed():
+@pytest.mark.parametrize("mode", ["report", "app"])
+def test_userinfo_is_in_no_label_no_title_and_no_href(mode):
     cases = [
         ("https://user:pw@app.wiz.io/findings/x", "https://app.wiz.io/findings/x", OPEN_HE),
+        ("https://user:pw@host.example/p?q", "https://host.example/p?q", "host.example"),
         ("https://admin@docs.example/p?q=1", "https://docs.example/p?q=1", "docs.example"),
         ("https://a:b@c@evil.example/x", "https://evil.example/x", "evil.example"),
         ("https://app.wiz.io@evil.example/x", "https://evil.example/x", "evil.example"),         # the real host is evil.example
         ("https://user:p%40ss@wiz.io/blog/x", "https://wiz.io/blog/x", "Wiz Blog"),
+        ("https://x-access-token:ghp_abc123@github.com/org/repo.git", "https://github.com/org/repo.git", "github.com"),   # SECR git clone URL
+        ("https://u:---REDACTED---@github.com/o/r.git", "https://github.com/o/r.git", "github.com"),
+        ("https://ghp_abc123@github.com/org/repo.git", "https://github.com/org/repo.git", "github.com"),
     ]
-    for url, title, label in cases:
-        href, inner, t, _ = one(url)
-        assert href == url and t == title and inner == label, (url, href, t, inner)
-        assert "pw" not in inner and "user" not in inner and "admin" not in inner and "@" not in t
-    h = linkify("see [t](https://user:pw@docs.example/x)")                                # markdown: own text, title without userinfo
-    assert 'title="https://docs.example/x"' in h and 'href="https://user:pw@docs.example/x"' in h and ">t</a>" in h
+    for url, safe, label in cases:
+        href, inner, t, _ = one(url, mode=mode)
+        assert href == safe and t == safe and inner == label, (url, href, t, inner)
+        assert "pw" not in inner and "@" not in href and "@" not in t
+    for text in ("see [t](https://user:pw@docs.example/x)", "see [t](https://u:p@h/x)"):          # markdown with text: text kept, no userinfo
+        h = linkify_l(text, mode=mode)
+        safe = "https://docs.example/x" if "docs.example" in text else "https://h/x"
+        assert f'href="{safe}"' in h and f'title="{safe}"' in h and ">t</a>" in h and "@" not in h, h
+    h = linkify_l("[](https://u:p@h/x)", mode=mode)                                                # markdown without text: the name
+    assert 'href="https://h/x"' in h and "@" not in h and ">h</a>" in h, h
 
 
-def test_a_backslash_ends_the_authority_like_a_browser_reads_it():
-    url = "https://app.wiz.io" + chr(92) + "@evil.example/x"          # browsers read host = app.wiz.io, path = /@evil.example/x
-    href, inner, title, _ = one(url)
-    assert inner == OPEN_HE and href == url and title == url         # the label host is the host the browser opens
+@pytest.mark.parametrize("mode", ["report", "app"])
+@pytest.mark.parametrize("lang,generic", [("he", "קישור"), ("en", "link")])
+def test_ambiguous_urls_only_get_the_generic_label(mode, lang, generic):
+    bs = chr(92)
+    urls = [
+        "https://evil.com.wiz!.io/boards/threat-center",         # "!" would be dropped from the host -> a made-up wiz.io host
+        "https://app.w!iz.io/x",
+        "https://evil.com%40app.wiz.io/boards/threat-center",     # "%" dropped -> "evil.com40app.wiz.io"
+        "https://app.wiz.io" + bs + "@evil.com",                  # a browser reads host = app.wiz.io, others read userinfo app.wiz.io\ + host evil.com
+        "https://evil.com" + bs + "@app.wiz.io/x",
+        "https://kubernetes.io" + bs + "@evil.com/docs",
+        "https://app.wiz.io" + bs + "/x",
+        "https://app.wiz.io:abc/x",                               # not a port
+        "https://app.wiz.io" + chr(1) + "x.evil.com/x",          # control character in the authority
+        "https://app.wiz.io" + chr(0x7F) + "/x",
+    ]
+    for url in urls:
+        href, inner, title, d = one(url, lang, mode)
+        assert inner == generic, (url, lang, inner)
+        assert d == ("rtl" if lang == "he" else "ltr")
+        assert "Wiz" not in inner and "Kubernetes" not in inner
+        assert href == url and title == url                                        # no userinfo in any of these: href as typed
+
+
+def test_a_backslash_ends_the_authority_so_the_url_is_ambiguous_not_a_wiz_link():
+    url = "https://app.wiz.io" + chr(92) + "@evil.example/x"
+    assert one(url, "he")[1] == "קישור" and one(url, "en")[1] == "link"                # was "Open in Wiz": QA round 7
+    assert "Wiz" not in one(url, "en")[1]
+
+
+def test_legitimate_and_ordinary_hosts_keep_their_names_next_to_ambiguous_ones():
+    for lang, want in (("he", OPEN_HE), ("en", "Open in Wiz")):
+        for mode in ("report", "app"):
+            assert one("https://app.wiz.io/x", lang, mode)[1] == want
+    assert one("https://example.com/x")[1] == "example.com" and one("https://evilwiz.io/x")[1] == "evilwiz.io"
+    assert one("[](https://a.пример.рф/x)")[1] == "a.xn--e1afmkfd.xn--p1ai"            # non-ASCII markdown host: punycode, not ambiguous
+    assert one("[](https://a.пример.рф/x)", "en")[1] == "a.xn--e1afmkfd.xn--p1ai"
 
 
 def test_uppercase_port_trailing_dot_ipv6_and_punycode_hosts():

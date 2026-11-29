@@ -200,3 +200,37 @@ def test_named_links_wrap_and_the_pointer_note_is_nowrap_in_print(page):
     assert res["note"] == {"ws": "nowrap", "text": "(לפירוט המלא: ראו שורת Reference)"}
     assert res["links"] == ["normal"] and res["wrap"] == ["anywhere"] and res["longFits"] is True
     assert res["lis"] == ["avoid"]
+
+
+def test_hostile_authorities_get_the_generic_label_and_userinfo_is_never_in_an_href(page):
+    """Round 7 hardening in the real page (app mode, as the detail pane renders it) and in report mode."""
+    bs = chr(92)
+    urls = ["https://evil.com.wiz!.io/boards/threat-center", "https://app.w!iz.io/x", "https://evil.com%40app.wiz.io/boards/threat-center",
+            "https://app.wiz.io" + bs + "@evil.com"]
+    res = page.evaluate("""async (args) => {
+      const { linkifyText } = await import('/static/js/src/linkify.js');
+      const show = (text, mode, lang) => {
+        const d = document.createElement('div');
+        d.innerHTML = linkifyText(text, {mode, lang});
+        return [...d.querySelectorAll('a')].map(a => ({href: a.getAttribute('href'), title: a.getAttribute('title'), text: a.textContent}));
+      };
+      const out = {};
+      for (const mode of ['app', 'report']) for (const lang of ['he', 'en']) {
+        out[mode + lang] = {
+          bad: args.urls.map(u => show(u, mode, lang)),
+          userinfo: show('https://user:pw@host.example/p?q', mode, lang),
+          git: show('https://x-access-token:ghp_abc123@github.com/org/repo.git', mode, lang),
+          md: show('[txt](https://u:p@h/x)', mode, lang),
+          wiz: show('https://app.wiz.io/x', mode, lang)
+        };
+      }
+      return out;
+    }""", {"urls": urls})
+    for key, r in res.items():
+        generic = "קישור" if key.endswith("he") else "link"
+        assert [a[0]["text"] for a in r["bad"]] == [generic] * len(urls), (key, r["bad"])
+        assert r["userinfo"] == [{"href": "https://host.example/p?q", "title": "https://host.example/p?q", "text": "host.example"}], key
+        assert r["git"] == [{"href": "https://github.com/org/repo.git", "title": "https://github.com/org/repo.git", "text": "github.com"}], key
+        assert r["md"] == [{"href": "https://h/x", "title": "https://h/x", "text": "txt"}], key
+        assert r["wiz"][0]["text"] == ("פתיחה ב-Wiz" if key.endswith("he") else "Open in Wiz"), key
+    assert page.page_errors == []

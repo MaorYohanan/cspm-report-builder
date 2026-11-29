@@ -10,7 +10,9 @@
 //  * markdown [text](url) -> an anchor with that text (no "text (url)" duplicate); nested parentheses work
 //  * a bare URL, and the URL of a technical "Reference: <url>" line, is shown as a short NAME (round 7): "פתיחה ב-Wiz" /
 //    "Open in Wiz" (app.wiz.io), "Wiz Threat Center Advisory", "Wiz Blog", "Wiz Docs", "Kubernetes docs", else the hostname
-//    (never userinfo / port / path). href = the full URL as the finding has it; title = the full URL without userinfo.
+//    (never userinfo / port / path). href = title = the full URL WITHOUT userinfo (user:pw@ is never in an href, title or label;
+//    the stored text stays raw). An ambiguous URL (backslash after the host, control chars, characters dropped from the host)
+//    only gets the generic name ("קישור" / "link").
 //    The stored finding text is unchanged ("Reference: <full url>"); exports (XLSX / CSV / interactive) keep the raw text.
 //    Hosts are matched exactly (no lookalikes: evilwiz.io, wiz.io.evil.com, kubernetes.io.evil.com get their hostname).
 //  * a ")" "," "." ";" ":" "!" "?" that follows a URL is not part of it; a ")" belongs to the URL only when
@@ -155,8 +157,11 @@ var URL_PARTS = /^(https?:\/\/)([^\/?#\\]*)([\s\S]*)$/i;
 /** {host, rest, safeUrl}: lower-case hostname only (no userinfo, port, trailing dot), the part after the authority, and the URL without userinfo. */
 function parseUrl(url) {
   var m = URL_PARTS.exec(url);
-  if (!m) return { host: '', rest: '', safeUrl: url };
+  if (!m) return { host: '', rest: '', safeUrl: url, ambiguous: true };
   var auth = m[2];
+  // A backslash right after the authority, or a control character / white space in it, is read differently by different
+  // parsers ("https://app.wiz.io\@evil.com"): such a URL only ever gets the generic label.
+  var ambiguous = m[3].charAt(0) === '\\' || /[\x00-\x20\x7F-\x9F]/.test(auth);
   var hostport = auth.slice(auth.lastIndexOf('@') + 1);                  // lastIndexOf = -1 -> the whole authority
   var host = hostport.charAt(0) === '[' ? hostport.slice(0, hostport.indexOf(']') + 1 || hostport.length) : hostport.replace(/:\d*$/, '');
   host = host.toLowerCase();
@@ -166,7 +171,10 @@ function parseUrl(url) {
   if (/[^\x21-\x7E]/.test(host) && typeof URL === 'function') {          // non-ASCII (only possible via a markdown target): punycode
     try { host = new URL('http://' + host).hostname; } catch (err) { host = ''; }
   }
-  return { host: host.replace(/[^a-z0-9.\-_\[\]:]/g, ''), rest: m[3], safeUrl: m[1] + hostport + m[3] };
+  var clean = host.replace(/[^a-z0-9.\-_\[\]:]/g, '');
+  if (clean !== host) ambiguous = true;                                  // characters were deleted: the label host would be a made-up one
+  if (clean.charAt(0) !== '[' && clean.indexOf(':') > -1) ambiguous = true;   // a ":" outside an IPv6 literal is not a port
+  return { host: clean, rest: m[3], safeUrl: m[1] + hostport + m[3], ambiguous: ambiguous };
 }
 
 function pathIs(rest, prefix) {                                          // rest starts with prefix as a whole path segment
@@ -185,6 +193,7 @@ function labelFor(parsed, lang) {
   var he = lang !== 'en';
   var host = parsed.host;
   var rest = parsed.rest;
+  if (parsed.ambiguous) return he ? { html: 'קישור', rtl: true } : { html: 'link', rtl: false };   // never a Wiz / Kubernetes name, never a mangled host
   if (isWizHost(host) && pathIs(rest, '/boards/threat-center')) return { html: 'Wiz Threat Center Advisory', rtl: false };
   if (host === 'app.wiz.io') return he ? { html: NAME_HE_OPEN, rtl: true } : { html: 'Open in Wiz', rtl: false };
   if ((host === 'wiz.io' || host === 'www.wiz.io') && pathIs(rest, '/blog')) return { html: 'Wiz Blog', rtl: false };
@@ -195,13 +204,12 @@ function labelFor(parsed, lang) {
 }
 
 /**
- * <a> for `url`. innerHtml is the (already escaped) visible content; rtl the direction of that content.
- * title = the full URL without userinfo (credentials of a pasted URL are never shown in the tooltip); href stays as the
- * finding has it.
+ * <a> for `url` (always the userinfo-free URL, parsed.safeUrl). innerHtml is the (already escaped) visible content; rtl the
+ * direction of that content. href and title are both `url`: credentials of a pasted URL are in neither.
  */
-function anchor(url, innerHtml, rtl, app, titleUrl) {
+function anchor(url, innerHtml, rtl, app) {
   if (!/^https?:\/\//i.test(url)) return innerHtml;                      // defence in depth: never emit another scheme
-  return '<a class="finding-link" href="' + esc(url) + '" title="' + esc(titleUrl) + '"' +
+  return '<a class="finding-link" href="' + esc(url) + '" title="' + esc(url) + '"' +
     (app ? ' target="_blank" rel="noopener noreferrer"' : '') +
     ' dir="' + (rtl ? 'rtl' : 'ltr') + '" style="unicode-bidi:isolate">' + innerHtml + '</a>';
 }
@@ -225,8 +233,8 @@ export function linkifyText(text, opts) {
       var md = markdownLinkAt(text, s, ctx);
       if (!md) continue;
       parsed = parseUrl(md.url);
-      if (md.text) out += esc(text.slice(done, s)) + anchor(md.url, esc(md.text), /[֐-׿]/.test(md.text), app, parsed.safeUrl);
-      else { label = labelFor(parsed, lang); out += esc(text.slice(done, s)) + anchor(md.url, label.html, label.rtl, app, parsed.safeUrl); }
+      if (md.text) out += esc(text.slice(done, s)) + anchor(parsed.safeUrl, esc(md.text), /[֐-׿]/.test(md.text), app);
+      else { label = labelFor(parsed, lang); out += esc(text.slice(done, s)) + anchor(parsed.safeUrl, label.html, label.rtl, app); }
       done = re.lastIndex = md.end;
     } else {
       if (s < done) continue;
@@ -235,7 +243,7 @@ export function linkifyText(text, opts) {
       var url = text.slice(s, e);
       parsed = parseUrl(url);
       label = labelFor(parsed, lang);
-      out += esc(text.slice(done, s)) + anchor(url, label.html, label.rtl, app, parsed.safeUrl);
+      out += esc(text.slice(done, s)) + anchor(parsed.safeUrl, label.html, label.rtl, app);
       done = re.lastIndex = e;
     }
   }
