@@ -78,6 +78,11 @@ query VulnFindings($first: Int, $after: String, $filterBy: VulnerabilityFindingF
         ... on VulnerableAssetVirtualMachineImage { name type subscriptionName subscriptionExternalId }
         ... on VulnerableAssetCommon { name type subscriptionName subscriptionExternalId }
         ... on VulnerableAssetNetworkAddress { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetRepository { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetCIWorkflow { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetCIJob { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetDevice { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetArtifact { name type subscriptionName subscriptionExternalId }
       }
       firstDetectedAt lastDetectedAt
     }
