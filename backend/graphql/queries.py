@@ -54,6 +54,10 @@ query ConfigFindings($first: Int, $after: String, $filterBy: ConfigurationFindin
 }
 """
 
+# The 16 VulnerableAsset union members each have a fragment below. Verified against the live schema via read-only
+# introspection on 2026-11-29; see tests/fixtures/vulnerable_asset_schema.json (checked by tests/test_vuln_asset_fragments.py).
+# Residual caveat: subscriptionExternalId is nullable and may be empty at runtime for non-cloud asset types
+# (repositories, CI workflows, devices, ...), so callers must tolerate a missing value.
 VULN_FINDINGS_QUERY = """
 query VulnFindings($first: Int, $after: String, $filterBy: VulnerabilityFindingFilters) {
   vulnerabilityFindings(first: $first, after: $after, filterBy: $filterBy) {

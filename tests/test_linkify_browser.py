@@ -45,7 +45,7 @@ def test_detail_pane_links_are_clickable_and_safe(page):
         state.activeDetailTab = tab;
         renderDetailTab();
         const body = document.getElementById('findings-detail-body');
-        out[tab] = [...body.querySelectorAll('a')].map(a => ({href: a.getAttribute('href'), text: a.textContent, target: a.target, rel: a.rel, dir: a.dir}));
+        out[tab] = [...body.querySelectorAll('a')].map(a => ({href: a.getAttribute('href'), title: a.getAttribute('title'), text: a.textContent, target: a.target, rel: a.rel, dir: a.dir}));
         out[tab + '_text'] = body.textContent;
       }
       out.xss = window.__xss || 0;
@@ -54,10 +54,12 @@ def test_detail_pane_links_are_clickable_and_safe(page):
     }""")
     tech = res["technical"]
     assert [a["href"] for a in tech] == ["https://docs.example/advisory", WIZ]
-    assert [a["text"] for a in tech] == ["https://docs.example/advisory", WIZ]                # real, full URL as the link text
-    assert all(a["target"] == "_blank" and "noopener" in a["rel"] and a["dir"] == "ltr" for a in tech)
+    assert [a["text"] for a in tech] == ["docs.example", "פתיחה ב-Wiz"]                       # round 7: a NAME as the link text (UI language he)
+    assert [a["title"] for a in tech] == [a["href"] for a in tech]                             # title = the full URL
+    assert all(a["target"] == "_blank" and "noopener" in a["rel"] for a in tech) and [a["dir"] for a in tech] == ["ltr", "rtl"]
+    assert "http" not in res["technical_text"]                                                 # no URL text is visible
     desc = res["description"]
-    assert [(a["href"], a["text"]) for a in desc] == [("https://app.wiz.io/boards/threat-center/a1", "Advisory"), ("https://docs.example/x", "https://docs.example/x")]
+    assert [(a["href"], a["text"]) for a in desc] == [("https://app.wiz.io/boards/threat-center/a1", "Advisory"), ("https://docs.example/x", "docs.example")]
     assert res["description_text"].rstrip().endswith(".")                                       # the sentence-ending dot stays outside the link
     assert res["xss"] == 0 and res["scripts"] == 0 and "<script>" in res["impact_text"]         # shown as text, not executed
     assert [(a["href"], a["text"]) for a in res["recs"]] == [("https://app.wiz.io/x(y)", "Wiz")]   # nested parentheses
@@ -72,13 +74,13 @@ def test_report_shows_every_reference_line_and_a_clickable_full_details_note(pag
       const card = doc.querySelector('.finding-card');
       const lis = [...card.querySelectorAll('.detail-box li')].map(li => li.textContent);
       return {
-        lis, links: [...card.querySelectorAll('a.finding-link')].map(a => ({href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel'), dir: a.getAttribute('dir')})),
+        lis, links: [...card.querySelectorAll('a.finding-link')].map(a => ({href: a.getAttribute('href'), title: a.getAttribute('title'), target: a.getAttribute('target'), rel: a.getAttribute('rel'), dir: a.getAttribute('dir')})),
         old: card.textContent.includes('להתחבר ל WIZ'),
         desc: card.querySelector('.finding-section-title + p').innerHTML,
         xss: card.innerHTML.includes('<script>')
       };
     }""")
-    assert [l for l in res["lis"] if l.startswith("Reference:")] == ["Reference: https://docs.example/advisory", "Reference: " + WIZ]   # were hidden by the cap
+    assert [l for l in res["lis"] if l.startswith("Reference:")] == ["Reference: docs.example", "Reference: פתיחה ב-Wiz"]   # were hidden by the cap
     assert res["lis"][-1].startswith("Reference: ")                                                   # still last
     # the cap note only POINTS to the Reference lines (the URL is printed once, in the Reference line)
     assert [l for l in res["lis"] if "פריטים נוספים" in l] == ["... ועוד 3 פריטים נוספים (לפירוט המלא: ראו שורת Reference)"]
@@ -86,6 +88,7 @@ def test_report_shows_every_reference_line_and_a_clickable_full_details_note(pag
     hrefs = [a["href"] for a in res["links"]]
     assert WIZ in hrefs and "https://docs.example/advisory" in hrefs and "https://app.wiz.io/boards/threat-center/a1" in hrefs
     assert all(a["target"] is None and a["rel"] is None for a in res["links"])                       # report mode: plain links
+    assert all(a["title"] == a["href"] for a in res["links"])                                         # none of these URLs has userinfo
     assert 'dir="ltr"' in res["desc"] and "(https://app.wiz.io/boards" not in res["desc"]            # no "text (url)" duplicate
     assert res["xss"] is False
     assert page.page_errors == []
@@ -160,30 +163,40 @@ def test_every_category_prints_each_url_once_per_card_in_the_report_and_the_deta
     assert page.page_errors == []
 
 
-def test_long_reference_line_may_break_across_pages_in_print_but_other_items_may_not(page):
-    """Print CSS liveness (round 6): the PDF service injects `.finding-card li { break-inside: avoid !important }`; the report CSS lets only
-    the long Reference <li> (class long-ref, a Wiz filter URL that wraps over dozens of lines) break across pages. Without it Chromium pushed the
-    whole line to a fresh page and left the page before it mostly blank. Checked with getComputedStyle in print emulation, CLEAN_PRINT_CSS injected."""
+def test_named_links_wrap_and_the_pointer_note_is_nowrap_in_print(page):
+    """Print CSS liveness (round 7, getComputedStyle in print emulation, CLEAN_PRINT_CSS injected as the PDF service does): the pointer note
+    "(לפירוט המלא: ראו שורת Reference)" is white-space:nowrap, a link may wrap anywhere (a very long hostname must not overflow) and is not nowrap,
+    the long-ref class of round 6 is gone and every report <li> keeps break-inside:avoid."""
     from backend.services.pdf_service import PDFService
-    long_url = "https://app.wiz.io/findings/secret-findings?filters=" + "%22" + "0" * 400
+    long_host = "a" * 90 + "." + "b" * 90 + ".example"
     page.evaluate(_SETUP, {"wiz": WIZ})
-    html = page.evaluate("""async (longUrl) => {
+    html = page.evaluate("""async (longHost) => {
       const { state } = await import('/static/js/src/state.js');
       const { buildReportHtml } = await import('/static/js/src/findings.js');
-      state.findings[0].technical.push('Reference: ' + longUrl);
+      state.findings[0].technical.push('Reference: https://' + longHost + '/x');
       return buildReportHtml({});
-    }""", long_url)
+    }""", long_host)
+    assert "long-ref" not in html
     pg = page.context.new_page()
     try:
         pg.set_content(html)
         pg.emulate_media(media="print")
         pg.add_style_tag(content=PDFService.CLEAN_PRINT_CSS)
         res = pg.evaluate("""() => {
-          const bi = el => getComputedStyle(el).breakInside;
-          const lis = [...document.querySelectorAll('.finding-card .detail-box li')];
-          return {longRef: lis.filter(l => l.classList.contains('long-ref')).map(bi), other: [...new Set(lis.filter(l => !l.classList.contains('long-ref')).map(bi))],
-                  recs: [...document.querySelectorAll('.finding-card ul:not(.detail-box ul) li')].map(bi)};
+          const cs = el => getComputedStyle(el);
+          const card = document.querySelector('.finding-card');
+          const note = [...card.querySelectorAll('.detail-box li.muted span')][0];
+          const links = [...card.querySelectorAll('a.finding-link')];
+          const long = links.find(a => a.textContent.includes('bbbb'));
+          return {
+            note: note ? {ws: cs(note).whiteSpace, text: note.textContent} : null,
+            links: [...new Set(links.map(a => cs(a).whiteSpace))], wrap: [...new Set(links.map(a => cs(a).overflowWrap))],
+            longFits: long ? long.getBoundingClientRect().right <= card.getBoundingClientRect().right + 1 : null,
+            lis: [...new Set([...card.querySelectorAll('li')].map(li => cs(li).breakInside))]
+          };
         }""")
     finally:
         pg.close()
-    assert res["longRef"] == ["auto"] and res["other"] == ["avoid"] and set(res["recs"]) == {"avoid"}
+    assert res["note"] == {"ws": "nowrap", "text": "(לפירוט המלא: ראו שורת Reference)"}
+    assert res["links"] == ["normal"] and res["wrap"] == ["anywhere"] and res["longFits"] is True
+    assert res["lis"] == ["avoid"]

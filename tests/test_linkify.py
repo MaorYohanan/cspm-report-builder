@@ -36,6 +36,7 @@ def anchors(html: str) -> list:
     return re.findall(r'<a [^>]*href="([^"]*)"[^>]*>(.*?)</a>', html)
 
 
+OPEN_HE = 'פתיחה ב-<bdi dir="ltr">Wiz</bdi>'          # the label of an app.wiz.io link, Hebrew (default language)
 WIZ = ("https://app.wiz.io/findings/configuration-findings/cloud#%7E%28filters%7E%28status%7E%28equals%7E%28%7E%27OPEN%29%29%7Erule%7E%28equals%7E%28%7E%27b195549b"
        "-73f6%29%29%7EcloudAccount%7E%28equals%7E%28%7E%27a918dd49%29%29%29%29")
 
@@ -46,14 +47,14 @@ def test_script_injection_is_escaped_not_executed():
     h = linkify('<script>alert(1)</script> <img src=x onerror=alert(1)> https://a.example/x')
     assert "<script" not in h and "<img" not in h
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in h
-    assert anchors(h) == [("https://a.example/x", "https://a.example/x")]
+    assert anchors(h) == [("https://a.example/x", "a.example")]
 
 
 def test_markup_inside_a_url_or_link_text_cannot_break_out():
     h = linkify('[<b>x</b>](https://a.example/p?q="><script>alert(1)</script>)')
     assert "<script" not in h and "<b>" not in h
     h2 = linkify("https://a.example/x<script>alert(1)</script>")
-    assert "<script" not in h2 and anchors(h2) == [("https://a.example/x", "https://a.example/x")]
+    assert "<script" not in h2 and anchors(h2) == [("https://a.example/x", "a.example")]
 
 
 def test_quotes_in_urls_are_escaped_in_the_attribute_and_the_text():
@@ -63,7 +64,7 @@ def test_quotes_in_urls_are_escaped_in_the_attribute_and_the_text():
     assert not re.search(r'href="[^"]*"[^>]*"[^>]*onmouseover', h)
     # a double quote ends a bare URL: it cannot start a new attribute
     h3 = linkify('https://a.example/"onmouseover="alert(1)')
-    assert anchors(h3) == [("https://a.example/", "https://a.example/")] and "onmouseover=&quot;" in h3
+    assert anchors(h3) == [("https://a.example/", "a.example")] and "onmouseover=&quot;" in h3
 
 
 @pytest.mark.parametrize("text", [
@@ -79,7 +80,7 @@ def test_only_http_and_https_become_links(text):
 
 
 def test_scheme_check_is_case_insensitive_for_http_only():
-    assert anchors(linkify("HTTPS://A.EXAMPLE/x and Http://b.example/y")) == [("HTTPS://A.EXAMPLE/x", "HTTPS://A.EXAMPLE/x"), ("Http://b.example/y", "Http://b.example/y")]
+    assert anchors(linkify("HTTPS://A.EXAMPLE/x and Http://b.example/y")) == [("HTTPS://A.EXAMPLE/x", "a.example"), ("Http://b.example/y", "b.example")]
     assert "<a " not in linkify("xhttps://a.example")          # inside a word
     assert "<a " not in linkify("https:// nothing") and "<a " not in linkify("https://")
 
@@ -89,9 +90,10 @@ def test_scheme_check_is_case_insensitive_for_http_only():
 def test_markdown_link_becomes_an_anchor_with_its_text_and_no_duplicate_url():
     h = linkify("ראו [Threat Center Advisory](https://app.wiz.io/boards/threat-center/x) לפרטים")
     assert anchors(h) == [("https://app.wiz.io/boards/threat-center/x", "Threat Center Advisory")]
-    assert h.count("https://app.wiz.io/boards/threat-center/x") == 1               # no "text (url)"
+    assert h.count("https://app.wiz.io/boards/threat-center/x") == 2               # href + title; never "text (url)" in the visible text
+    assert "https://" not in re.sub(r"<[^>]*>", "", h)
     assert h.startswith("ראו <a ") and h.endswith("</a> לפרטים")
-    assert anchors(linkify("[](https://a.example)")) == [("https://a.example", "https://a.example")]      # empty text -> the URL
+    assert anchors(linkify("[](https://a.example)")) == [("https://a.example", "a.example")]      # empty text -> the link name
 
 
 def test_markdown_with_nested_parentheses():
@@ -100,7 +102,7 @@ def test_markdown_with_nested_parentheses():
     assert h.endswith(" is here (see " + anchors_html(h, 1) + ").")
     assert "<a " not in linkify("[x](http://")                                  # nothing after the scheme
     # a link whose target has a space is not markdown: the bare URL is still linked, the brackets stay as text
-    assert anchors(linkify("[x](https://a.example/x y)")) == [("https://a.example/x", "https://a.example/x")]
+    assert anchors(linkify("[x](https://a.example/x y)")) == [("https://a.example/x", "a.example")]
 
 
 def anchors_html(h: str, i: int) -> str:
@@ -135,7 +137,8 @@ def test_markdown_link_text_is_plain_hebrew_or_latin_with_a_direction():
 def test_trailing_punctuation_is_not_part_of_the_url(text, url):
     h = linkify(text)
     assert [a[0] for a in anchors(h)] == [url], h
-    assert [a[1] for a in anchors(h)] == [url]                                      # the link text is the real, full URL
+    assert [a[1] for a in anchors(h)] == ["a.example"]                              # the link text is the NAME (hostname), href the full URL
+    assert f'title="{url}"' in h
 
 
 def test_hebrew_text_next_to_a_url():
@@ -154,13 +157,13 @@ def findUrls_py(text: str) -> list:
 def test_long_wiz_fragment_url_with_percent_encoded_tilde_and_parens_stays_intact():
     line = "Reference: " + WIZ
     h = linkify(line)
-    assert anchors(h) == [(WIZ, WIZ)]                                               # href and visible text are the whole URL
-    assert h.startswith("Reference: <a ")
+    assert anchors(h) == [(WIZ, OPEN_HE)]                                           # href is the whole URL, the visible text its name
+    assert h.startswith("Reference: <a ") and "https://" not in re.sub(r"<[^>]*>", "", h)      # no URL text left
     assert "%7E" in h and "%28" in h and "%27" in h
-    assert anchors(linkify(f"(ראו {WIZ}).")) == [(WIZ, WIZ)]
+    assert anchors(linkify(f"(ראו {WIZ}).")) == [(WIZ, OPEN_HE)]
     assert anchors(linkify(f"[Wiz]({WIZ})")) == [(WIZ, "Wiz")]
     full = "https://app.wiz.io/findings/vulnerability-findings?filters=%7B%22severity%22%3A%7B%22equals%22%3A%5B%22HIGH%22%5D%7D%7D&groupBy=%5B%22VULNERABLE_ASSET%22%5D"
-    assert anchors(linkify("Reference: " + full)) == [(full.replace("&", "&amp;"), full.replace("&", "&amp;"))]
+    assert anchors(linkify("Reference: " + full)) == [(full.replace("&", "&amp;"), OPEN_HE)]
 
 
 # ── modes and direction ────────────────────────────────────────────────────────
@@ -209,11 +212,11 @@ def test_linkify_is_linear_for_many_urls_and_for_a_long_trailing_bracket_run():
 def test_linkify_large_inputs_give_the_same_output_as_small_ones():
     html = node("console.log(JSON.stringify(L(Array.from({length: 3}, (_, i) => 'see https://a.example/p' + i + ' ok').join('\\n'), {mode: 'report'})));")
     assert html == "\n".join(
-        f'see <a class="finding-link" href="https://a.example/p{i}" dir="ltr" style="unicode-bidi:isolate">https://a.example/p{i}</a> ok'
+        f'see <a class="finding-link" href="https://a.example/p{i}" title="https://a.example/p{i}" dir="ltr" style="unicode-bidi:isolate">a.example</a> ok'
         for i in range(3))
     # a long run of ")" after a URL: the URL keeps only its own balanced parentheses, the rest is plain text
     big = node("console.log(JSON.stringify(L('https://a.example/f(x)' + ')'.repeat(2000), {mode: 'report'})));")
-    assert anchors(big) == [("https://a.example/f(x)", "https://a.example/f(x)")] and big.endswith("</a>" + ")" * 2000)
+    assert anchors(big) == [("https://a.example/f(x)", "a.example")] and big.endswith("</a>" + ")" * 2000)
     assert node("console.log(JSON.stringify(findUrls(Array(3).fill('x https://a.example/(a(b))))').join(' '))));") == ["https://a.example/(a(b))"] * 3
 
 
@@ -225,7 +228,7 @@ def tech_html(items: list) -> str:
     return node(body)
 
 
-POINTER = ('<span dir="rtl" style="unicode-bidi:isolate">(לפירוט המלא: ראו שורת <bdi dir="ltr">Reference</bdi>)</span>')
+POINTER = ('<span dir="rtl" style="unicode-bidi:isolate;white-space:nowrap">(לפירוט המלא: ראו שורת <bdi dir="ltr">Reference</bdi>)</span>')
 
 
 def lis(html: str) -> list:
@@ -241,7 +244,7 @@ def test_reference_line_is_never_cut_by_the_twelve_item_cap():
     assert rows[-1].startswith("Reference: ")                                              # and it is still the LAST line
     note = [r for r in rows if "פריטים נוספים" in r][0]
     assert note == "... ועוד 3 פריטים נוספים " + POINTER and "http" not in note             # the note only POINTS to the Reference line
-    assert h.count(WIZ) == 2 and len(anchors(h)) == 1                                        # the URL is printed once (href + its own text)
+    assert h.count(WIZ) == 2 and len(anchors(h)) == 1                                        # one anchor: the URL is only its href + title
     assert "להתחבר ל WIZ" not in h
 
 
@@ -262,7 +265,7 @@ def test_old_wording_only_when_the_finding_has_no_reference_url():
 
 
 def test_few_items_and_empty():
-    assert lis(tech_html(["A: 1", "Reference: https://a.example/x"])) == ["A: 1", 'Reference: <a class="finding-link" href="https://a.example/x" dir="ltr" style="unicode-bidi:isolate">https://a.example/x</a>']
+    assert lis(tech_html(["A: 1", "Reference: https://a.example/x"])) == ["A: 1", 'Reference: <a class="finding-link" href="https://a.example/x" title="https://a.example/x" dir="ltr" style="unicode-bidi:isolate">a.example</a>']
     assert tech_html([]) == "EMPTY"
 
 
@@ -287,7 +290,7 @@ def test_an_item_with_a_url_is_never_cut_and_a_cut_never_lands_inside_a_url():
     item = "Note: " + ", ".join(["name-%d" % i for i in range(40)]) + ", see " + url
     assert len(item) > 300
     row = lis(tech_html([item]))[0]
-    assert anchors(row) == [(url, url)] and "ועוד" not in row                                   # exempt: whole item, whole URL
+    assert anchors(row) == [(url, OPEN_HE)] and "ועוד" not in row                               # exempt: whole item, whole URL
     assert re.findall(r'href="([^"]*)"', tech_html(["Affected Resources: " + ", ".join("n%d" % i for i in range(200)), f"Reference: {WIZ}"])) == [WIZ]
 
 
@@ -366,34 +369,43 @@ class _CardScan(HTMLParser):
             self._li.append(data)
 
 
-def url_violations(card_html: str) -> list:
-    """Why ONE finding card (the HTML of one card from buildReportHtml, also what the HTML export writes) prints a URL twice.
+_NAMES = {"פתיחה ב-Wiz", "Open in Wiz", "Wiz Threat Center Advisory", "Wiz Blog", "Wiz Docs", "Kubernetes docs", "קישור", "link"}
+_HOST = re.compile(r"^https?://(?:[^/?#@]*@)?([^/?#:]*)", re.I)
 
-    Scope = one finding card. URLs are compared after normalising (trim, strip trailing punctuation, "&amp;" = "&").
-      1. visible-text occurrences of a URL (tags stripped, entities decoded) must be <= 1;
-      2. <a href> anchors: a bare URL linkified as an anchor (the URL is its text) is ONE text occurrence AND one anchor =
-         the single allowed instance; two anchors with the same href AND the same visible text fail. The allowed extra:
-         the same URL as the href of a markdown link whose visible text is NOT the URL (that anchor is an anchor, not
-         visible URL text), e.g. [Wiz](<the Reference URL>);
-      3. when the card has a Reference line with a URL, its notes (the 12-item cap note and the cut-list note, i.e. every
-         <li> that says "לפירוט המלא") hold no http(s) text at all: they only point to the Reference line.
-    A URL the user typed twice in plain technical lines is data and is not deduplicated by the report, so mocks avoid it.
+
+def _is_named_anchor(href: str, html_text: str) -> bool:
+    """True when the anchor text is a generated link NAME (not a markdown label): a fixed name or the hostname of its href."""
+    text = html_text.strip()
+    if text in _NAMES:
+        return True
+    m = _HOST.match(href)
+    return bool(m) and text.lower() == m.group(1).lower().rstrip(".")
+
+
+def url_violations(card_html: str) -> list:
+    """Why ONE finding card (the HTML of one card from buildReportHtml, also what the HTML export writes) shows a URL as text or twice.
+
+    Round 7 (named links): a bare URL is an anchor whose visible text is a short NAME and whose href / title carry the URL, so:
+      1. NO visible http(s) text anywhere in the card (tags stripped, entities decoded; href / title attributes are not text);
+      2. within the card the same href appears as a NAMED anchor (text = generated name) at most once; a markdown-label anchor
+         (author-written text, e.g. [Wiz](<the Reference URL>)) may repeat an href;
+      3. when the card has a Reference line, its "full details" notes (every <li> that says "לפירוט המלא") hold no http(s) text
+         (implied by 1, kept as the explicit round-6 rule).
+    URLs are compared after normalising (trim, strip trailing punctuation, "&amp;" = "&").
     """
     scan = _CardScan()
     scan.feed(card_html)
     scan.close()
     bad = []
-    seen: dict = {}
-    for m in _URL_IN_TEXT.findall("".join(scan.text)):
-        u = _norm_url(m)
-        seen[u] = seen.get(u, 0) + 1
-    bad += [f"URL printed {n}x as visible text: {u[:160]}" for u, n in seen.items() if n > 1]
+    seen = _URL_IN_TEXT.findall("".join(scan.text))
+    bad += [f"visible URL text: {_norm_url(u)[:160]}" for u in seen]
     groups: dict = {}
     for href, text in scan.anchors:
-        key = (_norm_url(href), text.strip())
-        groups[key] = groups.get(key, 0) + 1
-    bad += [f"{n} anchors with the same href and text: {h[:80]} / {t[:40]}" for (h, t), n in groups.items() if n > 1]
-    if any(re.match(r"\s*Reference\s*:", t) and _URL_IN_TEXT.search(t) for t in scan.lis):
+        if _is_named_anchor(href, text):
+            key = _norm_url(href)
+            groups[key] = groups.get(key, 0) + 1
+    bad += [f"{n} named anchors with the same href: {h[:100]}" for h, n in groups.items() if n > 1]
+    if any(re.match(r"\s*Reference\s*:", t) for t in scan.lis):
         bad += [f"note repeats a URL: {t[:100]}" for t in scan.lis if "לפירוט המלא" in t and re.search(r"https?://", t)]
     return bad
 
@@ -460,15 +472,17 @@ def _node_cards(mocks: list) -> list:
 
 
 def test_checker_self_test_catches_duplicates_and_allows_the_markdown_label_case():
-    a = '<a href="https://x.example/p?a=1&amp;b=2" dir="ltr">https://x.example/p?a=1&amp;b=2</a>'
+    a = '<a href="https://x.example/p?a=1&amp;b=2" title="https://x.example/p?a=1&amp;b=2" dir="ltr">x.example</a>'
     assert url_violations(f"<li>Reference: {a}</li>") == []
-    assert url_violations(f'<li>Reference: {a}</li><li>see <a href="https://x.example/p?a=1&amp;b=2">label</a></li>') == []    # markdown label case
-    assert url_violations(f"<li>Reference: {a}</li><li>again {a}</li>")                                                         # same URL text twice
-    assert url_violations("<li>x https://x.example/p?a=1&amp;b=2 and https://x.example/p?a=1&b=2.</li>")                       # bare text twice, &amp; = &
-    two = '<a href="https://y.example/">label</a>'
-    assert url_violations(f"<li>{two}</li><li>{two}</li>")                                                                      # identical anchors
-    assert url_violations(f"<li>Reference: {a}</li><li>... (לפירוט המלא: {a})</li>")                                            # the pre-fix note
-    assert url_violations("<li>... (לפירוט המלא: https://other.example/x)</li><li>Reference: https://x.example/y</li>")      # note with any URL
+    assert url_violations(f'<li>Reference: {a}</li><li>see <a href="https://x.example/p?a=1&amp;b=2">label</a></li>') == []     # markdown label case
+    assert url_violations(f'<li>Reference: {a}</li><li>see <a href="https://x.example/p?a=1&amp;b=2">label</a> <a href="https://x.example/p?a=1&amp;b=2">label</a></li>') == []
+    assert url_violations(f"<li>Reference: {a}</li><li>again {a}</li>")                                                         # same href as a named anchor twice
+    w = f'<a href="{WIZ}">{OPEN_HE}</a>'
+    assert url_violations(f"<li>Reference: {w}</li><li>{w}</li>")                                                               # named anchor twice (Hebrew name)
+    assert url_violations("<li>x https://x.example/p?a=1&amp;b=2 and more</li>")                                                # visible bare URL text
+    assert url_violations(f'<li>Reference: <a href="https://x.example/">https://x.example/</a></li>')                           # URL as anchor text
+    assert url_violations(f"<li>Reference: {a}</li><li>... (לפירוט המלא: {a})</li>") == [f"{2} named anchors with the same href: https://x.example/p?a=1&b=2"]   # the pointer must not carry the link
+    assert url_violations("<li>... (לפירוט המלא: https://other.example/x)</li><li>Reference: <a href='https://x.example/y'>x.example</a></li>")   # note with any URL
     assert url_violations("<li>(לפירוט המלא יש להתחבר ל WIZ)</li>") == []
 
 
@@ -497,10 +511,10 @@ def test_secr_40_ids_reference_is_one_anchor_and_notes_point_to_it():
     m = [m for m in category_mocks() if m["id"] == "SECR-40IDS"][0]
     card = _node_cards([m])[0]
     ref = secr40_url()
-    assert url_violations(card) == [] and [h for h, _ in anchors(card)] == [ref] and card.count(ref) == 2    # href + text, nothing else
+    assert url_violations(card) == [] and [h for h, _ in anchors(card)] == [ref] and card.count(ref) == 2    # href + title, nothing else
     tech = re.search(r'<div class="detail-box">(.*?)</div>', card).group(1)
     assert POINTER in card and lis(tech)[-1].startswith("Reference: ")
-    assert 'class="long-ref"' in card and card.count("long-ref") == 1                                          # only the long Reference line
+    assert "long-ref" not in card and "http" not in re.sub(r"<[^>]*>", "", card)                              # round 7: no long-ref class, no URL text
 
 
 def test_pre_fix_note_is_detected_by_the_rule():
@@ -508,6 +522,7 @@ def test_pre_fix_note_is_detected_by_the_rule():
     pre_fix = ('<ul><li>Item 1</li><li class="muted" dir="rtl">... ועוד 3 פריטים נוספים (לפירוט המלא: '
                f'<a class="finding-link" href="{WIZ}">{WIZ}</a>)</li><li>Reference: <a href="{WIZ}">{WIZ}</a></li></ul>')
     assert url_violations(pre_fix)
+    assert url_violations(pre_fix.replace(f">{WIZ}</a>", f">{OPEN_HE}</a>"))     # even with names: the same Wiz href as a named anchor twice
 
 
 # ── mergeTechnicalLines: a template-added URL is never added twice ───────────────────────────────────────────────────
@@ -528,3 +543,174 @@ def test_merge_technical_lines_never_duplicates_a_url():
     assert _merge(base, ["Reference: https://docs.example/adv", "Reference: https://docs.example/adv"]).count("Reference: https://docs.example/adv") == 1   # twice in `add`
     assert _merge(["Docs: see https://docs.example/adv."], ["Reference: https://docs.example/adv"]) == ["Docs: see https://docs.example/adv."]   # already in a plain line
     assert _merge("A\nB", ["Reference: https://x.example/1"]) == ["A", "B", "Reference: https://x.example/1"]      # textarea text
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# Round 7: NAMED links. The visible text is a short name, href = the full URL, title = the full URL without userinfo
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+def linkify_l(text: str, lang: str = "he", mode: str = "report") -> str:
+    return node(f"console.log(JSON.stringify(L({json.dumps(text)}, {{mode: {json.dumps(mode)}, lang: {json.dumps(lang)}}})));")
+
+
+def one(text: str, lang: str = "he", mode: str = "report"):
+    """(href, visible html, title, dir) of the single anchor of linkify_l(text)."""
+    h = linkify_l(text, lang, mode)
+    a = re.findall(r'<a [^>]*href="([^"]*)"[^>]*title="([^"]*)"[^>]*dir="(rtl|ltr)"[^>]*>(.*?)</a>', h)
+    assert len(a) == 1, h
+    href, title, d, inner = a[0]
+    return href, inner, title, d
+
+
+PORTAL = "https://app.wiz.io/findings/vulnerability-findings?filters=%7B%7D"
+
+
+@pytest.mark.parametrize("url,he,en", [
+    (PORTAL, OPEN_HE, "Open in Wiz"),
+    ("https://app.wiz.io/issues?filters=x", OPEN_HE, "Open in Wiz"),
+    ("https://app.wiz.io/p/proj-1/findings/vulnerability-findings", OPEN_HE, "Open in Wiz"),
+    ("https://app.wiz.io/some/other/portal/path", OPEN_HE, "Open in Wiz"),          # any other portal path
+    ("https://app.wiz.io", OPEN_HE, "Open in Wiz"),
+    ("https://app.wiz.io/boards/threat-center/wiz-adv-1", "Wiz Threat Center Advisory", "Wiz Threat Center Advisory"),
+    ("https://app.wiz.io/boards/threat-center", "Wiz Threat Center Advisory", "Wiz Threat Center Advisory"),
+    ("https://wiz.io/boards/threat-center/x", "Wiz Threat Center Advisory", "Wiz Threat Center Advisory"),
+    ("https://wiz.io/blog/some-post", "Wiz Blog", "Wiz Blog"),
+    ("https://www.wiz.io/blog", "Wiz Blog", "Wiz Blog"),
+    ("https://docs.wiz.io/wiz-docs/docs/x", "Wiz Docs", "Wiz Docs"),
+    ("https://kubernetes.io/docs/concepts/security/pod-security-standards/", "Kubernetes docs", "Kubernetes docs"),
+    ("https://example.com/a/b?c=d#e", "example.com", "example.com"),
+    ("https://docs.example/advisory", "docs.example", "docs.example"),
+])
+def test_label_by_url_kind_in_he_and_en(url, he, en):
+    for lang, want in (("he", he), ("en", en)):
+        href, inner, title, d = one(url, lang)
+        assert inner == want, (url, lang, inner)
+        assert href == url and title == url                                          # the full URL, nothing cut
+        assert "http" not in re.sub(r"<[^>]*>", "", linkify_l(url, lang))            # no URL text is visible
+    assert one(url, "he")[3] == ("rtl" if he == OPEN_HE else "ltr")                  # only the Hebrew name is an RTL link
+    assert one(url, "en")[3] == "ltr"
+    assert linkify_l(url) == linkify_l(url, "he")                                     # lang defaults to he
+    assert one(url, "fr")[1] == he                                                    # unknown language -> he
+
+
+def test_hebrew_name_isolates_the_latin_word():
+    h = linkify_l(PORTAL, "he")
+    assert 'dir="rtl"' in h and "unicode-bidi:isolate" in h and ">פתיחה ב-<bdi dir=\"ltr\">Wiz</bdi></a>" in h
+
+
+@pytest.mark.parametrize("url,host", [
+    ("https://evilwiz.io/blog/x", "evilwiz.io"),
+    ("https://wiz.io.evil.com/blog/x", "wiz.io.evil.com"),
+    ("https://app.wiz.io.evil.com/findings/x", "app.wiz.io.evil.com"),
+    ("https://docs.wiz.io.evil.com/x", "docs.wiz.io.evil.com"),
+    ("https://evildocs.wiz.io.example/x", "evildocs.wiz.io.example"),
+    ("https://kubernetes.io.evil.com/docs", "kubernetes.io.evil.com"),
+    ("https://notkubernetes.io/docs", "notkubernetes.io"),
+    ("https://evil.example/app.wiz.io/findings/x", "evil.example"),                 # the Wiz name in the PATH
+    ("https://evil.example/?u=https://app.wiz.io/x", "evil.example"),
+    ("https://app-wiz.io/findings/x", "app-wiz.io"),
+    ("https://sub.app.wiz.io/findings/x", "sub.app.wiz.io"),                         # only app.wiz.io itself is the portal
+    ("https://xwiz.io/boards/threat-center/x", "xwiz.io"),
+    ("https://blog.wiz.io/blog", "blog.wiz.io"),
+])
+def test_lookalike_hosts_get_their_own_hostname_label(url, host):
+    for lang in ("he", "en"):
+        assert one(url, lang)[1] == host, (url, lang)
+
+
+def test_userinfo_never_in_label_or_title_but_href_is_as_typed():
+    cases = [
+        ("https://user:pw@app.wiz.io/findings/x", "https://app.wiz.io/findings/x", OPEN_HE),
+        ("https://admin@docs.example/p?q=1", "https://docs.example/p?q=1", "docs.example"),
+        ("https://a:b@c@evil.example/x", "https://evil.example/x", "evil.example"),
+        ("https://app.wiz.io@evil.example/x", "https://evil.example/x", "evil.example"),         # the real host is evil.example
+        ("https://user:p%40ss@wiz.io/blog/x", "https://wiz.io/blog/x", "Wiz Blog"),
+    ]
+    for url, title, label in cases:
+        href, inner, t, _ = one(url)
+        assert href == url and t == title and inner == label, (url, href, t, inner)
+        assert "pw" not in inner and "user" not in inner and "admin" not in inner and "@" not in t
+    h = linkify("see [t](https://user:pw@docs.example/x)")                                # markdown: own text, title without userinfo
+    assert 'title="https://docs.example/x"' in h and 'href="https://user:pw@docs.example/x"' in h and ">t</a>" in h
+
+
+def test_a_backslash_ends_the_authority_like_a_browser_reads_it():
+    url = "https://app.wiz.io" + chr(92) + "@evil.example/x"          # browsers read host = app.wiz.io, path = /@evil.example/x
+    href, inner, title, _ = one(url)
+    assert inner == OPEN_HE and href == url and title == url         # the label host is the host the browser opens
+
+
+def test_uppercase_port_trailing_dot_ipv6_and_punycode_hosts():
+    assert one("https://APP.WIZ.IO/findings/x")[1] == OPEN_HE and one("https://App.Wiz.Io/Boards/Threat-Center/x")[1] == "Wiz Threat Center Advisory"
+    assert one("HTTPS://DOCS.WIZ.IO/x")[1] == "Wiz Docs" and one("https://KUBERNETES.IO/docs")[1] == "Kubernetes docs"
+    assert one("https://Docs.EXAMPLE.com/x")[1] == "docs.example.com"                  # hostname is lower-cased
+    assert one("https://app.wiz.io:8443/issues")[1] == OPEN_HE and one("https://docs.example:8080/x")[1] == "docs.example"   # port is not part of the label
+    assert one("https://docs.example./x")[1] == "docs.example"                          # trailing dot
+    assert one("https://[::1]:8080/x")[1] == "[::1]"
+    assert one("https://xn--e1afmkfd.xn--p1ai/x")[1] == "xn--e1afmkfd.xn--p1ai"        # punycode is shown as is (safe against look-alike letters)
+    assert one("[](https://app.wiz.io/findings/x)")[1] == OPEN_HE                       # empty markdown text -> the name, never the URL
+
+
+def test_markdown_label_keeps_its_text_and_gets_a_title():
+    href, inner, title, d = one("ראו [Threat Center Advisory](https://app.wiz.io/boards/threat-center/x) לפרטים")
+    assert (href, inner, title, d) == ("https://app.wiz.io/boards/threat-center/x", "Threat Center Advisory",
+                                         "https://app.wiz.io/boards/threat-center/x", "ltr")
+    assert one("[פגיעות](https://a.example/x?y=1&z=2)") == ("https://a.example/x?y=1&amp;z=2", "פגיעות", "https://a.example/x?y=1&amp;z=2", "rtl")
+    assert one("[Wiz](https://app.wiz.io/findings/x)", "en")[1] == "Wiz"                # a markdown label is never renamed
+
+
+def test_title_attribute_equals_the_full_url_for_every_bare_url_after_trailing_punctuation():
+    for text, url in [("see https://a.example/x.", "https://a.example/x"), ("(https://a.example/Foo_(bar)).", "https://a.example/Foo_(bar)"),
+                      ("x " + WIZ + ",", WIZ)]:
+        href, inner, title, _ = one(text)
+        assert href == url and title == url, (text, href, title)
+
+
+def test_labels_and_titles_cannot_inject_markup_or_other_schemes():
+    for text in ['[](https://a.example"><script>alert(1)</script>)', "[](https://<img src=x onerror=alert(1)>.example/x)",
+                 "https://evil.example/x?a=\"onmouseover=\"alert(1)", "[x](https://a.example/p?q=\"><script>alert(1)</script>)",
+                 "[](https://a'.example/x)", "https://a.example/x<script>alert(1)</script>"]:
+        for mode in ("app", "report"):
+            h = linkify_l(text, "he", mode)
+            assert "<script" not in h and "<img" not in h and "onmouseover=\"" not in h.replace("&quot;", ""), h
+            for tag in re.findall(r"<a [^>]*>", h):
+                assert tag.count('"') % 2 == 0 and not re.search(r'"\s+on\w+=', tag), tag
+            assert all(re.match(r"https?://", href, re.I) for href, _ in anchors(h))
+    # non-http schemes still never become links, whatever the label logic does
+    assert "<a " not in linkify_l("[x](javascript:alert(1)) [y](data:text/html,x) ftp://a.example/x")
+    # a hostile host cannot put bidi controls or markup into the label: only ASCII [a-z0-9.-_:[]] survive
+    for host in ("a.example" + chr(0x202E) + "evil", "a" + chr(0x202E) + ".example", "ex" + chr(0x2066) + "ample.com"):
+        label = one("[](https://" + host + "/x)", "en")[1]
+        assert all(ord(c) < 128 for c in label) and "<" not in label, label
+
+
+def test_app_mode_and_report_mode_attributes_with_named_links():
+    for url in (PORTAL, "https://docs.example/x", "https://app.wiz.io/boards/threat-center/a"):
+        app_h = linkify_l(url, "en", "app")
+        rep_h = linkify_l(url, "en", "report")
+        assert 'target="_blank" rel="noopener noreferrer"' in app_h and "target" not in rep_h and "rel=" not in rep_h
+        assert 'title="' in app_h and 'title="' in rep_h and 'class="finding-link"' in rep_h
+        assert "white-space" not in app_h and "white-space" not in rep_h                 # long names must be able to wrap
+    assert linkify("https://a.example/x") == linkify_l("https://a.example/x", "he", "app")    # app is the default
+
+
+def test_perf_guard_still_linear_with_named_links():
+    many = _timed_ms("L(Array.from({length: 5000}, (_, i) => 'see https://u:p@docs' + i + '.example/p' + i + ' ok').join('\\n'), {mode: 'report', lang: 'en'})")
+    dots = _timed_ms("L('https://a' + '.'.repeat(100000) + 'b/x')")
+    longhost = _timed_ms("L('https://' + 'a'.repeat(200000) + '.example/x ' + 'https://app.wiz.io/x@'.repeat(5000))")
+    ats = _timed_ms("L('https://' + '@'.repeat(100000) + 'a.example/x')")
+    assert many < 2500 and longhost < 2500 and ats < 2500 and dots < 2500, (many, longhost, ats, dots)
+
+
+def test_technical_list_in_english_uses_english_names_and_notes():
+    body = ("console.log(JSON.stringify(rt.technicalListHtml(%s, {strip: s => s, liDir: () => '', empty: 'E', lang: 'en'})));"
+            % json.dumps([f"Item {i}" for i in range(14)] + ["Reference: " + PORTAL]))
+    h = node(body)
+    assert ">Open in Wiz</a>" in h and OPEN_HE not in h and "ועוד" not in h
+    assert '... and 2 more items <span dir="ltr" style="unicode-bidi:isolate;white-space:nowrap">(full details: see the <bdi dir="ltr">Reference</bdi> line)</span>' in h
+    h_he = tech_html([f"Item {i}" for i in range(14)] + ["Reference: " + PORTAL])
+    assert OPEN_HE in h_he and POINTER in h_he and "white-space:nowrap" in POINTER and 'class="long-ref"' not in h_he
+
+
+def test_long_reference_line_has_no_long_ref_class_any_more():
+    assert "long-ref" not in tech_html(["Reference: " + secr40_url()])
+    assert "long-ref" not in (SRC / "findings.js").read_text(encoding="utf-8")

@@ -2,16 +2,21 @@
 // Clickable links in READ-ONLY finding text (findings detail pane, HTML / PDF report).
 // Pure functions, no DOM, no imports: importable by Node tests.
 //
-//   linkifyText(text, {mode})  raw text -> HTML string. The text is HTML-escaped FIRST, links are added
+//   linkifyText(text, {mode, lang})  raw text -> HTML string. The text is HTML-escaped FIRST, links are added
 //                              around the escaped pieces, so no markup of the finding can get through.
 //
 // Rules
 //  * only http:// and https:// become links (never javascript:, data:, ...); anything else stays plain text
 //  * markdown [text](url) -> an anchor with that text (no "text (url)" duplicate); nested parentheses work
-//  * a bare URL, and the URL of a technical "Reference: <url>" line, is printed in full as the link text
+//  * a bare URL, and the URL of a technical "Reference: <url>" line, is shown as a short NAME (round 7): "פתיחה ב-Wiz" /
+//    "Open in Wiz" (app.wiz.io), "Wiz Threat Center Advisory", "Wiz Blog", "Wiz Docs", "Kubernetes docs", else the hostname
+//    (never userinfo / port / path). href = the full URL as the finding has it; title = the full URL without userinfo.
+//    The stored finding text is unchanged ("Reference: <full url>"); exports (XLSX / CSV / interactive) keep the raw text.
+//    Hosts are matched exactly (no lookalikes: evilwiz.io, wiz.io.evil.com, kubernetes.io.evil.com get their hostname).
 //  * a ")" "," "." ";" ":" "!" "?" that follows a URL is not part of it; a ")" belongs to the URL only when
 //    the URL has a matching "(" (so a URL that ends in "(x)" keeps it, "(see https://a.com)" does not)
-//  * the URL is LTR inside RTL text: dir attribute + unicode-bidi:isolate (inline), class "finding-link"
+//  * the link is its own bidi isolate (dir attribute + unicode-bidi:isolate, inline), class "finding-link"; the Hebrew name is RTL
+//    with the Latin word Wiz as an inner LTR isolate
 //  * mode 'app' (default): target="_blank" rel="noopener noreferrer"; mode 'report': plain <a href>
 // ═══════════════════════════════════════════
 
@@ -142,38 +147,95 @@ function markdownLinkAt(text, i, ctx) {
   return { end: j + 1, text: text.slice(i + 1, close), url: text.slice(start, j) };
 }
 
-function anchor(url, innerHtml, text, app) {
-  if (!/^https?:\/\//i.test(url)) return innerHtml;                      // defence in depth: never emit another scheme
-  var dir = /[\u0590-\u05FF]/.test(text) ? 'rtl' : 'ltr';
-  return '<a class="finding-link" href="' + esc(url) + '"' + (app ? ' target="_blank" rel="noopener noreferrer"' : '') +
-    ' dir="' + dir + '" style="unicode-bidi:isolate">' + innerHtml + '</a>';
+// ── link labels (round 7): the printed / shown text of a bare URL is a short NAME, the full URL stays in href + title ──
+// Authority = everything up to the first / ? # or backslash (a backslash ends it, exactly as a browser reads the URL, so the
+// host used for the label is the host the link really opens). userinfo = up to the LAST "@" of the authority.
+var URL_PARTS = /^(https?:\/\/)([^\/?#\\]*)([\s\S]*)$/i;
+
+/** {host, rest, safeUrl}: lower-case hostname only (no userinfo, port, trailing dot), the part after the authority, and the URL without userinfo. */
+function parseUrl(url) {
+  var m = URL_PARTS.exec(url);
+  if (!m) return { host: '', rest: '', safeUrl: url };
+  var auth = m[2];
+  var hostport = auth.slice(auth.lastIndexOf('@') + 1);                  // lastIndexOf = -1 -> the whole authority
+  var host = hostport.charAt(0) === '[' ? hostport.slice(0, hostport.indexOf(']') + 1 || hostport.length) : hostport.replace(/:\d*$/, '');
+  host = host.toLowerCase();
+  var hl = host.length;                                                  // trailing dots, by hand (/\.+$/ is quadratic on "a......b")
+  while (hl > 0 && host.charAt(hl - 1) === '.') hl--;
+  host = host.slice(0, hl);
+  if (/[^\x21-\x7E]/.test(host) && typeof URL === 'function') {          // non-ASCII (only possible via a markdown target): punycode
+    try { host = new URL('http://' + host).hostname; } catch (err) { host = ''; }
+  }
+  return { host: host.replace(/[^a-z0-9.\-_\[\]:]/g, ''), rest: m[3], safeUrl: m[1] + hostport + m[3] };
+}
+
+function pathIs(rest, prefix) {                                          // rest starts with prefix as a whole path segment
+  var r = rest.toLowerCase();
+  if (r.indexOf(prefix) !== 0) return false;
+  var c = r.charAt(prefix.length);
+  return c === '' || c === '/' || c === '?' || c === '#';
+}
+
+function isWizHost(host) { return host === 'wiz.io' || (host.length > 7 && host.slice(-7) === '.wiz.io'); }
+
+var NAME_HE_OPEN = 'פתיחה ב-<bdi dir="ltr">Wiz</bdi>';                    // Hebrew text, the Latin word its own LTR isolate
+
+/** {html, rtl}: the label of a bare URL. Host checks are exact / anchored: evilwiz.io, wiz.io.evil.com get their own hostname. */
+function labelFor(parsed, lang) {
+  var he = lang !== 'en';
+  var host = parsed.host;
+  var rest = parsed.rest;
+  if (isWizHost(host) && pathIs(rest, '/boards/threat-center')) return { html: 'Wiz Threat Center Advisory', rtl: false };
+  if (host === 'app.wiz.io') return he ? { html: NAME_HE_OPEN, rtl: true } : { html: 'Open in Wiz', rtl: false };
+  if ((host === 'wiz.io' || host === 'www.wiz.io') && pathIs(rest, '/blog')) return { html: 'Wiz Blog', rtl: false };
+  if (host === 'docs.wiz.io') return { html: 'Wiz Docs', rtl: false };
+  if (host === 'kubernetes.io' || host === 'www.kubernetes.io') return { html: 'Kubernetes docs', rtl: false };
+  if (host) return { html: esc(host), rtl: false };
+  return he ? { html: 'קישור', rtl: true } : { html: 'link', rtl: false };
 }
 
 /**
- * HTML for a piece of finding text with its links. opts.mode: 'app' (default) or 'report'.
- * Only links are interpreted here: other markdown (bold, code) is the caller's business.
+ * <a> for `url`. innerHtml is the (already escaped) visible content; rtl the direction of that content.
+ * title = the full URL without userinfo (credentials of a pasted URL are never shown in the tooltip); href stays as the
+ * finding has it.
+ */
+function anchor(url, innerHtml, rtl, app, titleUrl) {
+  if (!/^https?:\/\//i.test(url)) return innerHtml;                      // defence in depth: never emit another scheme
+  return '<a class="finding-link" href="' + esc(url) + '" title="' + esc(titleUrl) + '"' +
+    (app ? ' target="_blank" rel="noopener noreferrer"' : '') +
+    ' dir="' + (rtl ? 'rtl' : 'ltr') + '" style="unicode-bidi:isolate">' + innerHtml + '</a>';
+}
+
+/**
+ * HTML for a piece of finding text with its links. opts.mode: 'app' (default) or 'report'; opts.lang: 'he' (default) or 'en',
+ * the language of the link NAMES. Only links are interpreted here: other markdown (bold, code) is the caller's business.
  */
 export function linkifyText(text, opts) {
   text = text == null ? '' : String(text);
   var app = !opts || opts.mode !== 'report';
+  var lang = opts && opts.lang === 'en' ? 'en' : 'he';
   var out = '';
   var done = 0;                                                          // text before this index is already in `out`
   var ctx = {};                                                          // shared scan state of markdownLinkAt
   var re = /\[|https?:\/\//gi;
-  var m;
+  var m, parsed, label;
   while ((m = re.exec(text))) {
     var s = m.index;
     if (m[0] === '[') {
       var md = markdownLinkAt(text, s, ctx);
       if (!md) continue;
-      out += esc(text.slice(done, s)) + anchor(md.url, esc(md.text || md.url), md.text || md.url, app);
+      parsed = parseUrl(md.url);
+      if (md.text) out += esc(text.slice(done, s)) + anchor(md.url, esc(md.text), /[֐-׿]/.test(md.text), app, parsed.safeUrl);
+      else { label = labelFor(parsed, lang); out += esc(text.slice(done, s)) + anchor(md.url, label.html, label.rtl, app, parsed.safeUrl); }
       done = re.lastIndex = md.end;
     } else {
       if (s < done) continue;
       var e = bareUrlEnd(text, s, s + m[0].length);
       if (e < 0) continue;
       var url = text.slice(s, e);
-      out += esc(text.slice(done, s)) + anchor(url, esc(url), url, app);
+      parsed = parseUrl(url);
+      label = labelFor(parsed, lang);
+      out += esc(text.slice(done, s)) + anchor(url, label.html, label.rtl, app, parsed.safeUrl);
       done = re.lastIndex = e;
     }
   }

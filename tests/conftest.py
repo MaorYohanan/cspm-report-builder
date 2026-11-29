@@ -1,6 +1,8 @@
 """Shared pytest fixtures for the regression test suite."""
 from __future__ import annotations
 
+import shutil
+
 import pytest
 from flask import Flask
 
@@ -44,3 +46,23 @@ def client(app):
     """Flask test client with the products blueprint registered."""
     app.register_blueprint(products_bp)
     return app.test_client()
+
+
+@pytest.fixture(scope="session")
+def replay_db_copy():
+    """Path of a read-only copy of the app database for the real-data replay tests, or a skip with the reason.
+
+    Lazy: nothing is copied unless a test asks for this fixture. $CSPM_DB_COPY wins; otherwise a fresh copy of instance/app.db
+    (+ -wal, -shm) in a new temp dir OUTSIDE the repo, deleted at the end of the session (also after failures); otherwise the old
+    manual <tempdir>/dbcopy2/app.db; otherwise skip. The original is never opened: see tests/db_copy.py. With pytest-xdist every
+    worker makes (and removes) its own copy."""
+    from tests.db_copy import resolve_replay_db
+    path, note, work = resolve_replay_db()
+    try:
+        if path is None:
+            pytest.skip(note)
+        print(f"[replay db] {note}")
+        yield path
+    finally:
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)

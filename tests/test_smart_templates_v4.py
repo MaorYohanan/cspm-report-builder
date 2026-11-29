@@ -5,8 +5,9 @@ Change A (built-in filter for unused Google default service accounts) is tested 
 The wording is in .plan/smart-templates-draft-text.md ("Version 4"). Texts here are checked for structure and for
 "no invented data"; the Hebrew wording itself is guarded by tests/test_template_spelling.py.
 
-Replay tests read a READ-ONLY COPY of the app database (never instance/app.db): <tempdir>/dbcopy2/app.db, or the
-path in $CSPM_DB_COPY. They skip with a message when the copy does not exist.
+Replay tests read a READ-ONLY COPY of the app database (never instance/app.db), provided by the session fixture
+`replay_db_copy` (tests/conftest.py, tests/db_copy.py): $CSPM_DB_COPY, else a fresh temp copy of instance/app.db made and
+removed by the test session, else <tempdir>/dbcopy2/app.db. They skip with a message when none of them is available.
 """
 from __future__ import annotations
 
@@ -493,13 +494,9 @@ def test_the_checker_itself_catches_invented_data(pool):
 
 # ── real data replay (read-only DB copy) ───────────────────────────────────────
 
-DB_COPY = Path(os.environ.get("CSPM_DB_COPY") or Path(tempfile.gettempdir()) / "dbcopy2" / "app.db")
-needs_db = pytest.mark.skipif(not DB_COPY.exists(), reason=f"read-only DB copy not found at {DB_COPY}: copy instance/app.db (+ -wal, -shm) "
-                                                         "to a temp dir OUTSIDE the repo (as <tempdir>/dbcopy2/app.db) or set CSPM_DB_COPY")
 
-
-def _snapshots() -> dict:
-    con = sqlite3.connect(DB_COPY.as_uri() + "?mode=ro", uri=True)       # read-only: the copy is never modified
+def _snapshots(db_copy: Path) -> dict:
+    con = sqlite3.connect(Path(db_copy).as_uri() + "?mode=ro", uri=True)       # read-only: the copy is never modified
     try:
         out: dict = {}
         for pid, ver, data in con.execute("SELECT s.product_id, s.version, f.finding_data FROM report_snapshots s JOIN findings f ON f.snapshot_id = s.id ORDER BY s.id, f.id"):
@@ -510,8 +507,8 @@ def _snapshots() -> dict:
 
 
 @pytest.fixture(scope="module")
-def snapshots():
-    return _snapshots()
+def snapshots(replay_db_copy):
+    return _snapshots(replay_db_copy)
 
 
 def _plan_all(snapshots: dict) -> dict:
@@ -541,7 +538,6 @@ def _is_v4(f: dict) -> bool:
     return bool(V4_TITLE.search(f.get("title", ""))) or (f.get("category") == "EAPM" and "DELETE_PRINCIPAL" in tech and "SERVICE_ACCOUNT" in tech and "AWS" not in tech)
 
 
-@needs_db
 def test_replay_govextra_draft_is_fully_covered(snapshots, plans, capsys):
     if "govextra@2.0" not in snapshots:
         pytest.skip("govextra v2.0 is not in the DB copy")
@@ -552,7 +548,6 @@ def test_replay_govextra_draft_is_fully_covered(snapshots, plans, capsys):
     assert covered == {f["id"] for f in fs}, [f["id"] for f in fs if f["id"] not in covered]
 
 
-@needs_db
 def test_replay_other_products_v4_findings_and_no_invented_data(snapshots, plans, pool, capsys):
     total = planned = 0
     unplanned = []

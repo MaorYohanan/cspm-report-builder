@@ -263,10 +263,12 @@ def test_detail_pane_and_report_show_a_clickable_full_url_and_the_cap_does_not_h
         }""")
         url = res["url"]
         assert url.startswith(BASE) and len(url) > 200
-        assert res["pane"] == [{"href": url, "text": url, "target": "_blank", "dir": "ltr"}]       # full, real URL, not shortened
-        assert res["lis"][-1] == "Reference: " + url                                              # shown after the cap note, last
+        NAME = "פתיחה ב-Wiz"                                                                       # round 7: the visible text is a NAME, href the full URL
+        assert res["pane"] == [{"href": url, "text": NAME, "target": "_blank", "dir": "rtl"}]      # href = full, real URL, not shortened
+        assert res["lis"][-1] == "Reference: " + NAME                                             # shown after the cap note, last
+        assert not any("http" in l for l in res["lis"])                                           # no URL text in the card's technical list
         assert any(l.startswith("... ועוד") and "פריטים נוספים" in l for l in res["lis"])       # the 12-line cap did apply
-        assert {"href": url, "text": url} in res["links"]
+        assert {"href": url, "text": NAME} in res["links"]
         assert page.page_errors == []
     finally:
         _unmock(page)

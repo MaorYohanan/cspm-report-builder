@@ -46,6 +46,17 @@ The suite is ~830 tests / ~195s in full. Most of that is 31 real-browser tests (
 
 Browser tests need ports 8765/8766 free and Microsoft Edge; they skip themselves otherwise.
 
+### Real-data replay tests (the DB copy)
+
+The two replay tests in `tests/test_smart_templates_v4.py` read a copy of the app database. Nothing needs to be prepared: the session fixture `replay_db_copy` (`tests/conftest.py`, helper in `tests/db_copy.py`) resolves the copy in this order:
+
+1. `CSPM_DB_COPY=<path>` — explicit, always wins (a missing file skips the tests; there is no fallback).
+2. A fresh copy of `instance/app.db` (+ `-wal`, `-shm`) made for the session in a new temp dir outside the repo (`tempfile.mkdtemp` under the system temp dir). It is made lazily (only when a replay test runs), checked with `PRAGMA quick_check` **on the copy**, and deleted when the session ends (also after failures). The original is only read as a plain file, never opened with sqlite and never written. Copy order is `-wal`, `-shm`, then the db; if the original changed while copying, the copy is repeated once.
+3. The old manual copy `<tempdir>/dbcopy2/app.db`, if it exists (used when step 2 fails or there is no `instance/app.db`).
+4. Otherwise the replay tests skip with a message that names the reason (no DB, temp dir not writable, integrity check failed).
+
+Works the same through `python scripts/run_tests.py` and plain `pytest`; the variable is never set globally. With pytest-xdist each worker makes and removes its own copy. The copy holds real findings: keep it out of the repo and never commit it. If pytest's own temp dir is not writable on Windows (`pytest-of-<user>`), set `TEMP`/`TMP` to a writable folder before running.
+
 Optional speed-up: `pip install pytest-xdist` then add `-n 4` for the non-browser tests (not installed by default; do not combine with `-m browser` since those files share ports).
 
 ---

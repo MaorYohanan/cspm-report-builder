@@ -582,6 +582,20 @@ class PDFService:
                                         const relDelta = elBcr.bottom - chunkFirstBcr.top;
                                         const crossesCap = relDelta > MAX_PACK_HEIGHT_PX;
 
+                                        if (currentChunk.length === 0) {            // chunk right after an oversized element
+                                            currentChunk = [el];
+                                            chunkFirstBcr = elBcr;
+                                            return;
+                                        }
+                                        if (crossesCap && elBcr.height > MAX_PACK_HEIGHT_PX
+                                                && !currentChunk[currentChunk.length - 1].classList.contains('finding-section-title')) {
+                                            // oversized block: stays in the current chunk, Chromium fragments it in place
+                                            currentChunk.push(el);
+                                            chunks.push(currentChunk);
+                                            currentChunk = [];
+                                            return;
+                                        }
+
                                         if (crossesCap) {
                                             // Avoid orphaned section title at page bottom:
                                             // carry it forward to the next page.

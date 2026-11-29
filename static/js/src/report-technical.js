@@ -9,8 +9,9 @@
 //    "(לפירוט המלא יש להתחבר ל WIZ)"
 //  * a long legacy resource blob (> 300 chars, comma separated) is cut at a ", " boundary; the item's own
 //    "ועוד N..." plus the names the cut hides are written as "ועוד M...". An item that holds a URL is never cut.
-//  * a long Reference line (a Wiz filter URL with many ids wraps over dozens of lines) gets the class "long-ref": the
-//    report CSS lets that one <li> break across pages (see the print rules in findings.js)
+//  * (round 7) a URL is shown as a short link NAME (linkify.js), so a Reference line is always short: the round-6
+//    "long-ref" class (a long Reference <li> allowed to break across pages) was removed
+//  * opts.lang ('he' default / 'en'): the report language, for the link names and the notes
 // ═══════════════════════════════════════════
 import { linkifyText, findUrls } from './linkify.js';
 
@@ -42,15 +43,20 @@ export function hasReferenceUrl(technical) {
  * Latin word Reference and sits in parentheses, so the whole note is an RTL isolate and the Latin word its own
  * LTR isolate: the parentheses keep their orientation inside LTR list items and next to the "ועוד N..." text.
  */
-export var REFERENCE_POINTER = '<span dir="rtl" style="unicode-bidi:isolate">(לפירוט המלא: ראו שורת <bdi dir="ltr">Reference</bdi>)</span>';
+export var REFERENCE_POINTER = '<span dir="rtl" style="unicode-bidi:isolate;white-space:nowrap">(לפירוט המלא: ראו שורת <bdi dir="ltr">Reference</bdi>)</span>';
+export var REFERENCE_POINTER_EN = '<span dir="ltr" style="unicode-bidi:isolate;white-space:nowrap">(full details: see the <bdi dir="ltr">Reference</bdi> line)</span>';
+export var OLD_FULL_DETAILS_EN = '(for full details, log in to WIZ)';
 
-export function fullDetailsHtml(technical) {
-  return hasReferenceUrl(technical) ? REFERENCE_POINTER : OLD_FULL_DETAILS;
+/** The "full details" note of the cap / cut notes. lang: 'he' (default) or 'en' (the report language). */
+export function fullDetailsHtml(technical, lang) {
+  var en = lang === 'en';
+  return hasReferenceUrl(technical) ? (en ? REFERENCE_POINTER_EN : REFERENCE_POINTER) : (en ? OLD_FULL_DETAILS_EN : OLD_FULL_DETAILS);
 }
 
 /**
  * <ul> (or opts.empty when there are no items) for a finding's technical details.
- * opts.strip(text): the caller's markdown stripper that keeps [text](url) links; opts.liDir(text): dir attribute of an <li>.
+ * opts.strip(text): the caller's markdown stripper that keeps [text](url) links; opts.liDir(text): dir attribute of an <li>;
+ * opts.lang: 'he' (default) or 'en'.
  */
 export function technicalListHtml(technical, opts) {
   opts = opts || {};
@@ -60,30 +66,33 @@ export function technicalListHtml(technical, opts) {
   var liDir = opts.liDir || function() { return ''; };
   var refs = items.filter(isReferenceLine);
   var others = items.filter(function(i) { return !isReferenceLine(i); });
-  var details = fullDetailsHtml(items);
+  var lang = opts.lang === 'en' ? 'en' : 'he';                           // report language: link names, notes
+  var en = lang === 'en';
+  var lopts = { mode: 'report', lang: lang };
+  var details = fullDetailsHtml(items, lang);
 
   function itemHtml(item) {
     var plain = strip(String(item));
     var html;
     if (plain.length <= TECH_TEXT_CAP || plain.indexOf(', ') === -1 || findUrls(plain).length) {
-      html = linkifyText(plain, { mode: 'report' });
+      html = linkifyText(plain, lopts);
     } else {
       var cutoff = plain.lastIndexOf(', ', TECH_TEXT_CAP - 1);
       if (cutoff <= 0) {
-        html = linkifyText(plain, { mode: 'report' });
+        html = linkifyText(plain, lopts);
       } else {
         var more = 0;
         var tail = plain.slice(cutoff + 2).replace(/[\s,]*ועוד\s+(\d+)\.*\s*$/, function(_, n) { more = parseInt(n, 10); return ''; });
         more += tail.split(', ').filter(Boolean).length;
-        html = linkifyText(plain.slice(0, cutoff), { mode: 'report' }) + ' ועוד ' + more + '... ' + details;
+        html = linkifyText(plain.slice(0, cutoff), lopts) + (en ? ' and ' + more + ' more... ' : ' ועוד ' + more + '... ') + details;
       }
     }
-    var cls = isReferenceLine(item) && plain.length > TECH_TEXT_CAP ? ' class="long-ref"' : '';
-    return '<li ' + liDir(plain) + cls + '>' + html + '</li>';
+    return '<li ' + liDir(plain) + '>' + html + '</li>';
   }
 
   return '<ul>' + others.slice(0, TECH_ITEM_CAP).map(itemHtml).join('') +
     (others.length > TECH_ITEM_CAP
-      ? '<li class="muted" dir="rtl">... ועוד ' + (others.length - TECH_ITEM_CAP) + ' פריטים נוספים ' + details + '</li>' : '') +
+      ? (en ? '<li class="muted" dir="ltr">... and ' + (others.length - TECH_ITEM_CAP) + ' more items ' + details + '</li>'
+            : '<li class="muted" dir="rtl">... ועוד ' + (others.length - TECH_ITEM_CAP) + ' פריטים נוספים ' + details + '</li>') : '') +
     refs.map(itemHtml).join('') + '</ul>';
 }

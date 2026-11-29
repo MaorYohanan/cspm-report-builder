@@ -958,9 +958,14 @@ function _resolveItemCategory(item, qt) {
         // Send subscription filter (from either subscription field or project field)
         if (subscription) body.subscription = subscription;
         // Include pre-resolved IDs from the autocomplete selection to bypass resolve_subscription()
-        if (selectedSubWizId) body.subscriptionWizId = selectedSubWizId;
-        if (selectedSubExternalId) body.subscriptionExternalId = selectedSubExternalId;
-        if (selectedSubName) body.subscriptionName = selectedSubName;
+        // ONLY when the picked subscription IS the typed one (exact, case-sensitive; same guard as the bulk import): a
+        // stale pick of another subscription (picked earlier, a different name typed since) must never attach to it;
+        // then only the typed name is sent and the server resolves it.
+        if (selectedSubName && selectedSubName === subscription) {
+          if (selectedSubWizId) body.subscriptionWizId = selectedSubWizId;
+          if (selectedSubExternalId) body.subscriptionExternalId = selectedSubExternalId;
+          body.subscriptionName = selectedSubName;
+        }
         if (append && wiziEndCursor) body.after = wiziEndCursor;
 
         if (!append) { showWiziSkeletonRows(); }
@@ -3253,7 +3258,7 @@ function _resolveItemCategory(item, qt) {
         var bulkProgFill = document.getElementById('bulk-progress-fill');
         var bulkProgText = document.getElementById('bulk-progress-text');
 
-        // Ordered list of 9 query types with display labels (Hebrew + tag)
+        // Ordered list of 11 query types with display labels (Hebrew + tag)
         var stages = [
           { qt: 'issues',                           label: t('Issues (כללי)') },
           { qt: 'configurationFindings',            label: 'CSPM — Cloud Configuration' },

@@ -8,7 +8,7 @@ import { extractSecretData, buildSecretFinding } from './secret-fill.js';
 import { showToast, styledConfirm, isValidDataUrl, sanitizeDataUrl, escapeHtml } from './core.js';
 import { updateStepper, renderDashboard, pinSectionForTab } from './ui.js';
 import { autoSave } from './export.js';
-import { t, tFormat, countPhrase, LANG_CHANGE_EVENT } from './i18n.js';
+import { t, tFormat, countPhrase, LANG_CHANGE_EVENT, getLang } from './i18n.js';
 import { enrichFindingsWithAiSummaries } from './wizi.js';
 import { ProductsPanel } from './products.js';
 import { memorySubscriptionsForSave, memorySubscriptionsForRemove, snapshotMemoryEntries, rollbackMemoryWrites } from './memory-match.js';
@@ -310,7 +310,7 @@ let priorityTouched = false;
         }
 
         // Read-only view: escaped first, then http(s) URLs and markdown links become clickable (linkify.js)
-        bodyEl.innerHTML = '<div class="detail-content-block">' + linkifyText(content, { mode: 'app' }) + '</div>';
+        bodyEl.innerHTML = '<div class="detail-content-block">' + linkifyText(content, { mode: 'app', lang: getLang() }) + '</div>';
       }
 
       // Wire detail tabs — ARIA APG roving-tabindex pattern (RTL: ArrowLeft→next, ArrowRight→prev)
@@ -3046,7 +3046,7 @@ let priorityTouched = false;
           // Technical details: the Reference line(s) are never cut by the 12-item cap and the "full details" notes carry
           // the Reference URL as a link (report-technical.js)
           const technicalHtml = technicalListHtml(f.technical, {
-            strip: text => stripMarkdown(text, true), liDir, empty: `<p class="muted">${t.noTech}</p>`
+            strip: text => stripMarkdown(text, true), liDir, lang, empty: `<p class="muted">${t.noTech}</p>`
           });
 
           const policyHtml = f.policies.length
@@ -3054,7 +3054,7 @@ let priorityTouched = false;
             : `<p class="muted">${t.noPolicies}</p>`;
 
           const recHtml = f.recs.length
-            ? `<ul>${f.recs.map(r => `<li ${liDir(r)}>${linkifyText(stripMarkdown(r, true), { mode: 'report' })}</li>`).join('')}</ul>`
+            ? `<ul>${f.recs.map(r => `<li ${liDir(r)}>${linkifyText(stripMarkdown(r, true), { mode: 'report', lang })}</li>`).join('')}</ul>`
             : `<p class="muted">${t.noRecs}</p>`;
 
           const priorityHtml = f.priority
@@ -3095,13 +3095,13 @@ let priorityTouched = false;
 
         <div class="finding-section-title">${t.findingDesc}</div>
         ${Array.isArray(f.description)
-          ? (f.description.length ? '<ul>' + f.description.map(d => '<li>' + linkifyText(stripMarkdown(d, true), { mode: 'report' }) + '</li>').join('') + '</ul>' : '<p></p>')
-          : '<p>' + linkifyText(stripMarkdown(f.description, true), { mode: 'report' }) + '</p>'}
+          ? (f.description.length ? '<ul>' + f.description.map(d => '<li>' + linkifyText(stripMarkdown(d, true), { mode: 'report', lang }) + '</li>').join('') + '</ul>' : '<p></p>')
+          : '<p>' + linkifyText(stripMarkdown(f.description, true), { mode: 'report', lang }) + '</p>'}
 
         <div class="finding-section-title">${t.findingImpact}</div>
         ${Array.isArray(f.impact)
-          ? (f.impact.length ? '<ul>' + f.impact.map(d => '<li>' + linkifyText(stripMarkdown(d, true), { mode: 'report' }) + '</li>').join('') + '</ul>' : '<p></p>')
-          : '<p>' + linkifyText(stripMarkdown(f.impact, true), { mode: 'report' }) + '</p>'}
+          ? (f.impact.length ? '<ul>' + f.impact.map(d => '<li>' + linkifyText(stripMarkdown(d, true), { mode: 'report', lang }) + '</li>').join('') + '</ul>' : '<p></p>')
+          : '<p>' + linkifyText(stripMarkdown(f.impact, true), { mode: 'report', lang }) + '</p>'}
 
         <div class="detail-box">
           <div class="finding-section-title">${t.findingTech}</div>
@@ -3856,15 +3856,6 @@ let priorityTouched = false;
     .finding-card li {
       break-inside: avoid;
       page-break-inside: avoid;
-    }
-
-    /* A long Reference line (report-technical.js marks it class="long-ref"; a Wiz filter URL with 40 resource ids wraps
-       over ~48 lines, taller than a page) may break across pages. With break-inside:avoid Chromium pushed the whole
-       line to a fresh page and left the page before it mostly blank. !important and the extra selector parts are
-       needed: the PDF service injects ".finding-card li { break-inside: avoid !important }" after this stylesheet. */
-    .finding-card .detail-box ul li.long-ref {
-      break-inside: auto !important;
-      page-break-inside: auto !important;
     }
   }
 </style>
