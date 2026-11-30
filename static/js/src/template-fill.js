@@ -33,6 +33,31 @@ export function toText(v) {
   return Array.isArray(v) ? v.join('\n') : String(v || '');
 }
 
+// Google's built-in default service accounts (created by GCP itself, not by the team):
+//   <number>-compute@developer.gserviceaccount.com (Compute Engine), <number>@cloudservices.gserviceaccount.com,
+//   <number>@cloudbuild.gserviceaccount.com and <project>@appspot.gserviceaccount.com (App Engine).
+// ONE definition: the import filter for unused default SAs (builtin-exclude.js) and the "Google default SA"
+// note of the templates both use it, so they cannot drift. The Python twin is GOOGLE_DEFAULT_SA_RE in
+// backend/services/exclude_matching.py (a parity test keeps the two lists equal).
+export var GOOGLE_DEFAULT_SA_RE = /(?:-compute@developer|@cloudservices|@cloudbuild|@appspot)\.gserviceaccount\.com$/i;
+
+export function isGoogleDefaultSa(email) {
+  return GOOGLE_DEFAULT_SA_RE.test(String(email || '').trim());
+}
+
+/**
+ * Wiz names a GCP service account either by its bare email or by the full resource name
+ * "projects/<project>/serviceAccounts/<email>". Returns {email, project} (project is null when the name
+ * is a bare email or the project is the "-" wildcard: never guess), or null for anything else.
+ */
+export function splitServiceAccountName(name) {
+  var s = String(name == null ? '' : name).trim();
+  if (!s) return null;
+  var m = /^projects\/([^/]+)\/serviceAccounts\/(.+)$/i.exec(s);
+  if (m) return { email: m[2].trim(), project: m[1] === '-' ? null : m[1] };
+  return s.indexOf('@') > -1 && !/[\s/]/.test(s) ? { email: s, project: null } : null;
+}
+
 /**
  * Read the data a Wiz excessive-access finding carries.
  * src: {title, description, impact, technical, recs} (strings or arrays, as in the edit form).
@@ -50,12 +75,16 @@ export function extractEapmData(src) {
   out.remediation = (techValue(src.technical, 'Remediation Type') || '').toUpperCase() || null;
 
   // Principal: "Principal: projects/<project>/serviceAccounts/<email>" or just the name / email
+  // New imports write "Principal: <email>" plus "Project: <project>" (only when the path carried one);
+  // older findings keep the full path in the Principal line. Both are read here.
   var principal = techValue(src.technical, 'Principal');
   if (principal) {
     var pm = /^projects\/([^/]+)\/serviceAccounts\/(.+)$/i.exec(principal);
-    if (pm) { out.project = pm[1]; principal = pm[2]; }
+    if (pm) { if (pm[1] !== '-') out.project = pm[1]; principal = pm[2]; }
     out.principal = principal;
   }
+  var projectLine = techValue(src.technical, 'Project');
+  if (projectLine && !out.project) out.project = projectLine;
 
   // Names from the description / title when the technical line is missing
   out.serviceAccount = out.principal && out.principal.indexOf('@') > -1 ? out.principal : firstMatch(desc, [
@@ -130,7 +159,7 @@ function unusedNot(d) {
   return 'שאינם';
 }
 
-// Opening recommendations shared by the GCP service account and user templates
+// Opening recommendations of the GCP service account template (the user template does not use them)
 var GCP_ROLE_REVIEW_RECS = [
   'יש לבחון האם ההרשאה הנ"ל נדרשת או שניתן לצמצם הרשאות ל role יותר מתאים.',
   'במידה ונדרשות הרשאות מועטות יש לשקול ליצור custom role המכיל את ההרשאות הנדרשות בלבד.',
@@ -143,9 +172,13 @@ function gcpRemediation(d) {
   return 'מומלץ לצמצם את ההרשאות לעקרון ה-Least Privilege.';
 }
 
-function isGoogleDefaultSa(email) {
-  return /@(developer|cloudservices|cloudbuild)\.gserviceaccount\.com$|@appspot\.gserviceaccount\.com$|-compute@developer\.gserviceaccount\.com$/i
-    .test(email || '');
+// gcp-user only: a single user must never hold permissions, so REPLACE_POLICY recommends moving them to a group
+// (user decision "Option A", 2026-11-26). DETACH_POLICY and the fallback use the shared gcpRemediation().
+function gcpUserRemediation(d) {
+  if (d.remediation === 'REPLACE_POLICY') {
+    return 'אין להקצות הרשאות למשתמש: הרשאות ניתנות רק לקבוצה או ל-Service account. מומלץ להסיר את ההרשאות מהמשתמש ולהקצות אותן לקבוצה (ראו המלצות).';
+  }
+  return gcpRemediation(d);
 }
 
 /**
@@ -158,7 +191,26 @@ export function buildEapmFinding(variant, data) {
   var missing = [];
   var f;
 
-  if (variant === 'gcp-sa') {
+  if (variant === 'gcp-sa' && d.remediation === 'DELETE_PRINCIPAL') {
+    // Unused service account (v4): no role in the finding, the account itself can be deleted
+    var usa = pick(d.serviceAccount, 'SERVICE_ACCOUNT_EMAIL', missing);
+    var delRecs = [];
+    if (isGoogleDefaultSa(d.serviceAccount)) {
+      delRecs.push('מדובר ב-SA ברירת המחדל של גוגל - לא אמורים להשתמש בו אלא למטרות שאין ברירה');
+      delRecs.push('משאבים שנוצרו בלי service account מפורש עשויים להשתמש בו כברירת מחדל, ולכן יש לוודא זאת לפני השבתה.');
+    }
+    delRecs.push('לוודא שאין משאב שמוגדר איתו (מכונה, Cloud Run, Cloud Function, GKE node pool), ושאין עבודה תקופתית שרצה לעיתים רחוקות.');
+    delRecs.push('להשבית קודם, ולעקוב תקופה, באמצעות הפקודה: gcloud iam service-accounts disable ' + usa);
+    delRecs.push('אחרי תקופת המעקב, למחוק באמצעות הפקודה: gcloud iam service-accounts delete ' + usa);
+    delRecs.push('אפשר לשחזר חשבון שנמחק רק עד 30 יום.');
+    delRecs.push('אם ה-SA הוגדר ב-Terraform, למחוק אותו גם משם.');
+    f = {
+      title: 'GCP excessive access for service account ' + usa,
+      description: 'ה-service account `' + usa + '` אינו בשימוש לפי GCP IAM Recommender, ולכן ניתן למחוק אותו ללא פגיעה בפונקציונליות ובכך ליישם את עקרון ה-Least Privilege.',
+      impact: 'חשבון שירות שאינו בשימוש אינו מנוטר, ולכן שימוש בו על ידי תוקף (מפתח שדלף או התחזות) עלול לא להתגלות. הוא ממשיך להחזיק בהרשאות בפרויקט.',
+      recs: delRecs.join('\n')
+    };
+  } else if (variant === 'gcp-sa') {
     var sa = pick(d.serviceAccount, 'SERVICE_ACCOUNT_EMAIL', missing);
     var role = pick(d.role, 'ROLE', missing);
     var recs = GCP_ROLE_REVIEW_RECS.slice();
@@ -180,8 +232,10 @@ export function buildEapmFinding(variant, data) {
   } else if (variant === 'gcp-user') {
     var usr = pick(d.user, 'USER_EMAIL', missing);
     var urole = pick(d.role, 'ROLE', missing);
-    var urecs = GCP_ROLE_REVIEW_RECS.slice();
-    urecs.push('יש להעדיף מתן הרשאות באמצעות קבוצה ובאופן זמני (Just-in-Time) על פני הרשאות קבועות למשתמש');
+    // No generic role-review lines for a user (user decision 2026-11-25): the policy bullet leads
+    var urecs = [];
+    // Organisation policy: permissions are granted to a group or a service account, never to a single user
+    urecs.push('לפי מדיניות הארגון לא ניתן להקצות הרשאות למשתמש בודד: הרשאות ניתנות רק לקבוצה או ל-service account. יש להסיר את ההרשאות מהמשתמש ולהקצות אותן לקבוצה מתאימה, באופן זמני (Just-in-Time) ככל האפשר.');
     if (d.remediation !== 'REPLACE_POLICY') {
       urecs.push('gcloud projects remove-iam-policy-binding ' + pick(d.project, 'PROJECT_ID', missing) +
         ' --member="user:' + usr + '" --role="roles/' + pick(d.roleId, 'ROLE_ID', missing) + '"');
@@ -190,7 +244,7 @@ export function buildEapmFinding(variant, data) {
       title: 'GCP excessive access for user ' + usr,
       description: 'למשתמש `' + usr + '`' + (d.displayName ? ' (' + d.displayName + ')' : '') + ' מוקצה ה-role `' + urole +
         '`. role זה כולל ' + unusedPhrase(d, missing) + ' ' + unusedNot(d) + ' בשימוש, המעידים על הרשאות עודפות (over-privilege) ועל חריגה מעקרון ה-Least Privilege. ' +
-        gcpRemediation(d) + '\n\nההמלצה מבוססת על ה-GCP IAM Recommender וכוללת הסרת הרשאות בהתאם להמלצות GCP.',
+        gcpUserRemediation(d) + '\n\nההמלצה מבוססת על ה-GCP IAM Recommender וכוללת הסרת הרשאות בהתאם להמלצות GCP.',
       impact: 'למשתמש הרשאות יתר מורחבות - תוקף שישיג שליטה על ההזדהות של המשתמש (כגון באמצעות Info stealer או Phishing) יקבל גישה נרחבת למשאבי הפרויקט.',
       recs: urecs.join('\n')
     };

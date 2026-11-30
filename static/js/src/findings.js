@@ -1,12 +1,14 @@
 import { state } from './state.js';
 import { extractEapmData, buildEapmFinding } from './template-fill.js';
 import { VPC_MULTI, buildVpcFinding } from './vpc-fill.js';
-import { CONFIG_VARIANTS, configDropdownEntries, extractConfigData, buildConfigFinding } from './config-fill.js';
+import { CONFIG_VARIANTS, configDropdownEntries, extractConfigData, buildConfigFinding, mergeTechnicalLines } from './config-fill.js';
+import { linkifyText } from './linkify.js';
+import { technicalListHtml } from './report-technical.js';
 import { extractSecretData, buildSecretFinding } from './secret-fill.js';
 import { showToast, styledConfirm, isValidDataUrl, sanitizeDataUrl, escapeHtml } from './core.js';
 import { updateStepper, renderDashboard, pinSectionForTab } from './ui.js';
 import { autoSave } from './export.js';
-import { t, tFormat, countPhrase, LANG_CHANGE_EVENT } from './i18n.js';
+import { t, tFormat, countPhrase, LANG_CHANGE_EVENT, getLang } from './i18n.js';
 import { enrichFindingsWithAiSummaries } from './wizi.js';
 import { ProductsPanel } from './products.js';
 import { memorySubscriptionsForSave, memorySubscriptionsForRemove, snapshotMemoryEntries, rollbackMemoryWrites } from './memory-match.js';
@@ -307,7 +309,8 @@ let priorityTouched = false;
           return;
         }
 
-        bodyEl.innerHTML = '<div class="detail-content-block">' + escapeHtml(content) + '</div>';
+        // Read-only view: escaped first, then http(s) URLs and markdown links become clickable (linkify.js)
+        bodyEl.innerHTML = '<div class="detail-content-block">' + linkifyText(content, { mode: 'app', lang: getLang() }) + '</div>';
       }
 
       // Wire detail tabs — ARIA APG roving-tabindex pattern (RTL: ArrowLeft→next, ArrowRight→prev)
@@ -975,6 +978,10 @@ let priorityTouched = false;
           if (descEl) descEl.value = built.fields.description;
           if (impactEl) impactEl.value = built.fields.impact;
           if (recsEl) recsEl.value = built.fields.recs;
+          // Reference URLs live only in the technical details: add the ones the template found, keep every existing line
+          if (techEl && built.fields.technicalAdd && built.fields.technicalAdd.length) {
+            techEl.value = mergeTechnicalLines(techEl.value.split('\n').filter(function(l) { return l.trim(); }), built.fields.technicalAdd).join('\n');
+          }
           if (severityEl && state.editingIndex === null) severityEl.value = t.severity || 'high';
           applyPriorityDefaultFromSeverity(); // BL-39: programmatic severity set fires no 'change'
           this.value = '';
@@ -2890,11 +2897,12 @@ let priorityTouched = false;
       // Strips common Markdown syntax from a string, producing plain text safe
       // for escapeHtml() and PDF rendering.  No HTML tags are emitted — only
       // plain characters — so this must run BEFORE escapeHtml().
-      function stripMarkdown(text) {
+      // keepLinks: leave [text](url) for linkifyText() (the clickable read-only renders); otherwise → "text (url)".
+      function stripMarkdown(text, keepLinks) {
         if (typeof text !== 'string') return text;
-        return text
+        return (keepLinks ? text : text
           // [link text](url) → link text (url)
-          .replace(/\[([^\]]*)\]\(([^)]*)\)/g, function(_, linkText, url) { return linkText + ' (' + url + ')'; })
+          .replace(/\[([^\]]*)\]\(([^)]*)\)/g, function(_, linkText, url) { return linkText + ' (' + url + ')'; }))
           // **bold** → bold (process before single * to avoid partial match)
           .replace(/\*\*([^*]+)\*\*/g, '$1')
           // *italic* → italic
@@ -3035,26 +3043,18 @@ let priorityTouched = false;
 
           const liDir = text => /^[a-zA-Z]/.test((text || '').replace(/^[^a-zA-Z֐-׿]+/, '')) ? 'dir="ltr" style="text-align:left;"' : '';
 
-          // Safety net for legacy state: a single comma-separated resource blob longer than
-          // 300 chars (created before the wizi.js cap was applied) is truncated here so it
-          // does not span multiple PDF pages (Issue 2).
-          function capTechnicalItem(item) {
-            if (item.length <= 300 || item.indexOf(', ') === -1) return item;
-            var cutoff = item.lastIndexOf(', ', 299);
-            if (cutoff === -1) cutoff = 299;
-            return item.slice(0, cutoff) + ' ... (לפירוט המלא יש להתחבר ל WIZ)';
-          }
-          const technicalItems = f.technical.slice(0, 12);
-          const technicalHtml = f.technical.length
-            ? `<ul>${technicalItems.map(item => { var safe = stripMarkdown(capTechnicalItem(item)); return `<li ${liDir(safe)}>${escapeHtml(safe)}</li>`; }).join('')}${f.technical.length > 12 ? `<li class="muted" dir="rtl">... ועוד ${f.technical.length - 12} פריטים נוספים (לפירוט המלא יש להתחבר ל WIZ)</li>` : ''}</ul>`
-            : `<p class="muted">${t.noTech}</p>`;
+          // Technical details: the Reference line(s) are never cut by the 12-item cap and the "full details" notes carry
+          // the Reference URL as a link (report-technical.js)
+          const technicalHtml = technicalListHtml(f.technical, {
+            strip: text => stripMarkdown(text, true), liDir, lang, empty: `<p class="muted">${t.noTech}</p>`
+          });
 
           const policyHtml = f.policies.length
             ? `<ul class="tag-list">${f.policies.slice(0, 4).map(p => `<li>${escapeHtml(p)}</li>`).join('')}</ul>`
             : `<p class="muted">${t.noPolicies}</p>`;
 
           const recHtml = f.recs.length
-            ? `<ul>${f.recs.map(r => `<li ${liDir(r)}>${escapeHtml(stripMarkdown(r))}</li>`).join('')}</ul>`
+            ? `<ul>${f.recs.map(r => `<li ${liDir(r)}>${linkifyText(stripMarkdown(r, true), { mode: 'report', lang })}</li>`).join('')}</ul>`
             : `<p class="muted">${t.noRecs}</p>`;
 
           const priorityHtml = f.priority
@@ -3095,13 +3095,13 @@ let priorityTouched = false;
 
         <div class="finding-section-title">${t.findingDesc}</div>
         ${Array.isArray(f.description)
-          ? (f.description.length ? '<ul>' + f.description.map(d => '<li>' + escapeHtml(stripMarkdown(d)) + '</li>').join('') + '</ul>' : '<p></p>')
-          : '<p>' + escapeHtml(stripMarkdown(f.description)) + '</p>'}
+          ? (f.description.length ? '<ul>' + f.description.map(d => '<li>' + linkifyText(stripMarkdown(d, true), { mode: 'report', lang }) + '</li>').join('') + '</ul>' : '<p></p>')
+          : '<p>' + linkifyText(stripMarkdown(f.description, true), { mode: 'report', lang }) + '</p>'}
 
         <div class="finding-section-title">${t.findingImpact}</div>
         ${Array.isArray(f.impact)
-          ? (f.impact.length ? '<ul>' + f.impact.map(d => '<li>' + escapeHtml(stripMarkdown(d)) + '</li>').join('') + '</ul>' : '<p></p>')
-          : '<p>' + escapeHtml(stripMarkdown(f.impact)) + '</p>'}
+          ? (f.impact.length ? '<ul>' + f.impact.map(d => '<li>' + linkifyText(stripMarkdown(d, true), { mode: 'report', lang }) + '</li>').join('') + '</ul>' : '<p></p>')
+          : '<p>' + linkifyText(stripMarkdown(f.impact, true), { mode: 'report', lang }) + '</p>'}
 
         <div class="detail-box">
           <div class="finding-section-title">${t.findingTech}</div>
@@ -3376,6 +3376,16 @@ let priorityTouched = false;
   .muted {
     color: #6b7280;
     font-size: 12px;
+  }
+
+  /* Clickable URLs in finding text (linkify.js). Dark blue + underline: legible in grey print and still a
+     real <a href> in the PDF. Long URLs wrap instead of clipping; isolate keeps the LTR URL intact in RTL. */
+  a.finding-link {
+    color: #1d4ed8;
+    text-decoration: underline;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    unicode-bidi: isolate;
   }
 
   .section-divider {

@@ -115,7 +115,7 @@ class ProductMemoryEntry(db.Model):
 class ExcludeRule(db.Model):
     __tablename__ = 'exclude_rules'
     id         = db.Column(db.Integer, primary_key=True)
-    field      = db.Column(db.String(20),  nullable=False)   # 'title' | 'category' | 'path'
+    field      = db.Column(db.String(20),  nullable=False)   # 'title' | 'category' | 'path' | 'title_resource' | 'title_path' | 'title_namespace' (max 20 chars)
     operator   = db.Column(db.String(20),  nullable=False)   # 'startsWith' | 'contains' | 'regex'
     pattern    = db.Column(db.String(500), nullable=False)
     active     = db.Column(db.Boolean, default=True, nullable=False)

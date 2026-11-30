@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════
 // "Add filter rule" shortcut for the selected finding (footer "עוד" menu)
-// Opens a small dialog pre-filled from the finding (title / category / path / title + resource)
+// Opens a small dialog pre-filled from the finding (title / category / title + path / + resource / + namespace)
 // and creates an exclude rule (רשימת סינון) through exclude_rules.js. The rule only affects
 // FUTURE imports — it does not remove the finding that is currently open.
 // ═══════════════════════════════════════════
@@ -11,6 +11,7 @@ import { removeFinding } from './findings.js';
 import { t } from './i18n.js';
 import { addExcludeRule, enableExcludeRule } from './exclude_rules.js';
 import { getFullResources } from './resource-cap.js';
+import { findingNamespaces } from './pod-namespace.js';
 
 // Paths shown in the finding's technical lines: "Path: x", "File Path: x", "Affected Paths (n): a, b"
 export function getFindingPaths(finding) {
@@ -44,10 +45,22 @@ function labelled(labelText, control) {
 function openDialog(finding) {
   var paths = getFindingPaths(finding);
   var resources = getFullResources(finding);
+  var namespaces = findingNamespaces(finding);   // only pod findings carry a "Namespace:" technical line
 
   var fields = [{ value: 'title', label: t('כותרת') }, { value: 'category', label: t('קטגוריה') }];
   if (paths.length) fields.push({ value: 'title_path', label: t('כותרת + נתיב') });
   if (resources.length) fields.push({ value: 'title_resource', label: t('כותרת + משאב') });
+  if (namespaces.length) fields.push({ value: 'title_namespace', label: t('כותרת + Namespace') });
+  // The "title + <second>" rule types: suggestions for the second pattern, its label, the missing-input message and
+  // its key in the stored JSON pattern ({"title": ..., "<key>": ...})
+  var pairInfo = {
+    title_path:      { values: paths,      listId: 'rule-dialog-paths',      key: 'path',
+                       label: t('נתיב (Path)'), missing: t('יש להזין תבנית לנתיב') },
+    title_resource:  { values: resources,  listId: 'rule-dialog-resources',  key: 'resource',
+                       label: t('משאב'),        missing: t('יש להזין תבנית למשאב') },
+    title_namespace: { values: namespaces, listId: 'rule-dialog-namespaces', key: 'namespace',
+                       label: 'Namespace',      missing: t('יש להזין תבנית ל-Namespace') }
+  };
 
   var overlay = el('div', 'confirm-overlay');
   var dialog = el('div', 'confirm-dialog rule-dialog');
@@ -80,12 +93,12 @@ function openDialog(finding) {
   resourceInput.maxLength = 500;
 
   // Suggestions for path / resource (the value stays editable, e.g. to cut a generated suffix)
-  var pathList = el('datalist');
-  pathList.id = 'rule-dialog-paths';
-  paths.forEach(function(p) { var o = el('option'); o.value = p; pathList.appendChild(o); });
-  var resList = el('datalist');
-  resList.id = 'rule-dialog-resources';
-  resources.forEach(function(r) { var o = el('option'); o.value = r; resList.appendChild(o); });
+  var dataLists = Object.keys(pairInfo).map(function(f) {
+    var list = el('datalist');
+    list.id = pairInfo[f].listId;
+    pairInfo[f].values.forEach(function(v) { var o = el('option'); o.value = v; list.appendChild(o); });
+    return list;
+  });
 
   var patternRow = labelled('', patternInput);
   var resourceRow = labelled('', resourceInput);
@@ -96,8 +109,8 @@ function openDialog(finding) {
     var f = fieldSel.value;
     patternInput.removeAttribute('list');
     resourceInput.removeAttribute('list');
-    var isPair = f === 'title_resource' || f === 'title_path';
-    resourceRow.hidden = !isPair;
+    var info = pairInfo[f];
+    resourceRow.hidden = !info;
     var labelEl = patternRow.querySelector('.rule-dialog-label');
     if (f === 'title') {
       patternInput.value = finding.title || '';
@@ -105,18 +118,12 @@ function openDialog(finding) {
     } else if (f === 'category') {
       patternInput.value = finding.category || '';
       labelEl.textContent = t('קטגוריה');
-    } else if (f === 'title_path') {
-      patternInput.value = finding.title || '';
-      labelEl.textContent = t('כותרת');
-      resourceInput.value = paths[0] || '';
-      resourceInput.setAttribute('list', pathList.id);
-      resourceRow.querySelector('.rule-dialog-label').textContent = t('נתיב (Path)');
     } else {
       patternInput.value = finding.title || '';
       labelEl.textContent = t('כותרת');
-      resourceInput.value = resources[0] || '';
-      resourceInput.setAttribute('list', resList.id);
-      resourceRow.querySelector('.rule-dialog-label').textContent = t('משאב');
+      resourceInput.value = info.values[0] || '';
+      resourceInput.setAttribute('list', info.listId);
+      resourceRow.querySelector('.rule-dialog-label').textContent = info.label;
     }
   }
   fieldSel.addEventListener('change', syncFields);
@@ -125,8 +132,7 @@ function openDialog(finding) {
   dialog.appendChild(labelled(t('אופרטור'), opSel));
   dialog.appendChild(patternRow);
   dialog.appendChild(resourceRow);
-  dialog.appendChild(pathList);
-  dialog.appendChild(resList);
+  dataLists.forEach(function(list) { dialog.appendChild(list); });
   dialog.appendChild(hint);
 
   var actions = el('div', 'confirm-dialog-actions');
@@ -154,15 +160,15 @@ function openDialog(finding) {
     var field = fieldSel.value;
     var pattern = patternInput.value.trim();
     if (!pattern) { showToast(t('יש להזין תבנית'), 'warning'); patternInput.focus(); return; }
-    if (field === 'title_resource' || field === 'title_path') {
+    if (pairInfo[field]) {
       var second = resourceInput.value.trim();
       if (!second) {
-        showToast(t(field === 'title_path' ? 'יש להזין תבנית לנתיב' : 'יש להזין תבנית למשאב'), 'warning');
+        showToast(pairInfo[field].missing, 'warning');
         resourceInput.focus();
         return;
       }
       var pairObj = { title: pattern };
-      pairObj[field === 'title_path' ? 'path' : 'resource'] = second;
+      pairObj[pairInfo[field].key] = second;
       pattern = JSON.stringify(pairObj);
     }
     var operator = opSel.value;

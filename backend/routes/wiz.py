@@ -874,16 +874,18 @@ def api_wizi_find_by_id():
 
 
 # 'path' is legacy (plain path rules created before title_path existed); the UI now offers title_path
-_VALID_FIELDS    = {'title', 'category', 'path', 'title_resource', 'title_path'}
-_PAIR_KEYS       = {'title_resource': 'resource', 'title_path': 'path'}
+# 'title_namespace' (pod findings: the namespace is embedded in resource.providerId) is the third pair field.
+# Pair fields and their second-pattern key are defined ONCE, in exclude_matching.PAIR_KEYS (the pipeline matcher).
+from backend.services.exclude_matching import PAIR_KEYS as _PAIR_KEYS  # noqa: E402
+_VALID_FIELDS    = {'title', 'category', 'path'} | set(_PAIR_KEYS)
 _VALID_OPERATORS = {'startsWith', 'contains', 'regex'}
 
 
 def _pattern_error(field: str, pattern: str, operator: str = None):
     """Return an error message for an invalid field/pattern combination, else None.
 
-    A 'title_resource' / 'title_path' rule stores its two patterns as JSON in the single pattern
-    column: {"title": "...", "resource": "..."} / {"title": "...", "path": "..."} — both must be
+    A 'title_resource' / 'title_path' / 'title_namespace' rule stores its two patterns as JSON in the
+    single pattern column: {"title": "...", "resource"|"path"|"namespace": "..."} — both must be
     non-empty strings (no schema change).
 
     BL-37: for the 'regex' operator every pattern (both parts of a pair rule) must pass the

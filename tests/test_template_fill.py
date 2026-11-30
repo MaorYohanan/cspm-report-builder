@@ -141,8 +141,58 @@ def test_gcp_user_replace_policy_with_display_name_and_project_from_wiz_gcloud()
         ("user1@example.com", "Test User One", "Compute Instance Admin (v1)", 1, 373, "dgt-gcp-cgov-p-govextra")
     assert f["title"] == "GCP excessive access for user user1@example.com"
     assert "`user1@example.com` (Test User One)" in f["description"] and "שירות אחד ו-373 הרשאות" in f["description"]
-    assert "custom role" in f["recs"] and "gcloud" not in f["recs"]        # replace: no remove-binding command
+    assert "לפי מדיניות הארגון" in f["recs"] and "gcloud" not in f["recs"]   # replace: no remove-binding command
     assert r["built"]["missing"] == []
+    # round 4, Option A: the closing sentence sends the permissions to a group instead of a custom role
+    assert GCP_USER_REPLACE_SENTENCE in f["description"]
+    assert "custom role" not in f["description"]
+    assert f["description"].startswith("למשתמש `user1@example.com` (Test User One) מוקצה ה-role `Compute Instance Admin (v1)`. role זה כולל ")
+    assert f["description"].endswith("\n\n" + IAM_RECOMMENDER_PARAGRAPH)
+
+
+GCP_USER_REPLACE_SENTENCE = ("אין להקצות הרשאות למשתמש: הרשאות ניתנות רק לקבוצה או ל-Service account. "
+                             "מומלץ להסיר את ההרשאות מהמשתמש ולהקצות אותן לקבוצה (ראו המלצות).")
+IAM_RECOMMENDER_PARAGRAPH = "ההמלצה מבוססת על ה-GCP IAM Recommender וכוללת הסרת הרשאות בהתאם להמלצות GCP."
+CUSTOM_ROLE_SENTENCE = "מומלץ להחליף את ה-role ב-custom role המכיל רק את ההרשאות הנדרשות."
+DETACH_SENTENCE = "ניתן להסיר את ה-role במלואו ללא פגיעה בפונקציונליות."
+LEAST_PRIVILEGE_SENTENCE = "מומלץ לצמצם את ההרשאות לעקרון ה-Least Privilege."
+
+
+def _user(remediation):
+    technical = ["Principal Type: USER_ACCOUNT"] + ([f"Remediation Type: {remediation}"] if remediation else [])
+    return _run("gcp-user", {
+        "title": "GCP excessive access for user a@b.gov.il",
+        "description": "The user `a@b.gov.il` is currently assigned the `Editor` role, but it has `2` unused services and `5` unused permissions.",
+        "technical": technical, "recs": "",
+    })["built"]["fields"]
+
+
+def test_gcp_user_detach_policy_description_is_unchanged():
+    d = _user("DETACH_POLICY")["description"]
+    assert d.endswith(DETACH_SENTENCE + "\n\n" + IAM_RECOMMENDER_PARAGRAPH)
+    assert GCP_USER_REPLACE_SENTENCE not in d and "custom role" not in d
+
+
+def test_gcp_user_fallback_keeps_least_privilege_sentence():
+    d = _user(None)["description"]
+    assert d.endswith(LEAST_PRIVILEGE_SENTENCE + "\n\n" + IAM_RECOMMENDER_PARAGRAPH)
+    assert GCP_USER_REPLACE_SENTENCE not in d and "custom role" not in d
+
+
+def test_other_variants_keep_their_remediation_sentences():
+    sa = {**GCP_SA_EN, "technical": ["Principal Type: SERVICE_ACCOUNT", "Remediation Type: REPLACE_POLICY"]}
+    d = _run("gcp-sa", sa)["built"]["fields"]["description"]
+    assert CUSTOM_ROLE_SENTENCE in d and GCP_USER_REPLACE_SENTENCE not in d
+    d = _run("gcp-sa", {**sa, "technical": ["Principal Type: SERVICE_ACCOUNT", "Remediation Type: DETACH_POLICY"]})["built"]["fields"]["description"]
+    assert DETACH_SENTENCE in d and GCP_USER_REPLACE_SENTENCE not in d
+    grp = {"title": "GCP excessive access for group g", "description": "x",
+           "technical": ["Principal: g", "Principal Type: GROUP", "Remediation Type: REPLACE_POLICY"]}
+    d = _run("gcp-group", grp)["built"]["fields"]["description"]
+    assert "מותאם אישית (custom role)" in d and GCP_USER_REPLACE_SENTENCE not in d
+    aws = {"title": "AWS excessive access for role r", "description": "policy `P` role `r` 2 permissions",
+           "technical": ["Cloud: AWS", "Principal: r", "Remediation Type: REPLACE_POLICY"]}
+    d = _run("aws-role", aws)["built"]["fields"]["description"]
+    assert "custom policy" in d and GCP_USER_REPLACE_SENTENCE not in d
 
 
 def test_gcp_user_detach_policy_builds_gcloud_with_user_member():
@@ -169,15 +219,47 @@ OLD_RECS = ["(כפי שמפורט בממצא ב-Wiz) ולהחליף בו את ה
 
 
 @pytest.mark.parametrize("remediation", ["REPLACE_POLICY", "DETACH_POLICY"])
-def test_service_account_and_user_recs_start_with_the_new_three_lines(remediation):
+def test_service_account_recs_start_with_the_three_lines_and_user_recs_do_not_have_them(remediation):
     sa = _run("gcp-sa", {**GCP_SA_EN, "technical": ["Principal Type: SERVICE_ACCOUNT", f"Remediation Type: {remediation}"]})
     usr = _run("gcp-user", {
         "title": "GCP excessive access for user a@b.gov.il",
         "description": "The user `a@b.gov.il` is currently assigned the `Editor` role, but it has `2` unused services and `5` unused permissions.",
         "technical": [f"Remediation Type: {remediation}"], "recs": "",
     })
-    for built in (sa["built"], usr["built"]):
-        lines = built["fields"]["recs"].split("\n")
-        assert lines[:3] == NEW_RECS
-        for old in OLD_RECS:
-            assert old not in built["fields"]["recs"]
+    sa_lines = sa["built"]["fields"]["recs"].split("\n")
+    assert sa_lines[:3] == NEW_RECS
+    for old in OLD_RECS:
+        assert old not in sa["built"]["fields"]["recs"] and old not in usr["built"]["fields"]["recs"]
+    # the user template drops the three generic role-review lines (user decision 2026-11-25)
+    for line in NEW_RECS:
+        assert line not in usr["built"]["fields"]["recs"]
+
+
+GCP_USER_POLICY = ("לפי מדיניות הארגון לא ניתן להקצות הרשאות למשתמש בודד: הרשאות ניתנות רק לקבוצה או ל-service account. "
+                   "יש להסיר את ההרשאות מהמשתמש ולהקצות אותן לקבוצה מתאימה, באופן זמני (Just-in-Time) ככל האפשר.")
+GCP_USER_OLD_BULLET = "יש להעדיף מתן הרשאות באמצעות קבוצה ובאופן זמני (Just-in-Time) על פני הרשאות קבועות למשתמש"
+
+
+@pytest.mark.parametrize("remediation", ["REPLACE_POLICY", "DETACH_POLICY"])
+def test_gcp_user_policy_bullet_is_first_and_precedes_the_gcloud_command(remediation):
+    usr = _run("gcp-user", {
+        "title": "GCP excessive access for user a@b.gov.il",
+        "description": "The user `a@b.gov.il` is currently assigned the `Editor` role, but it has `2` unused services and `5` unused permissions.",
+        "technical": ["Principal: Some Person", "Principal Type: USER_ACCOUNT", f"Remediation Type: {remediation}"],
+        "recs": 'gcloud projects remove-iam-policy-binding p1 --member="user:a@b.gov.il" --role="roles/editor"',
+    })
+    lines = usr["built"]["fields"]["recs"].split("\n")
+    assert lines[0] == GCP_USER_POLICY                 # the policy bullet is the first line
+    assert not any(line in lines for line in NEW_RECS)  # the three generic role-review lines are gone
+    assert GCP_USER_OLD_BULLET not in usr["built"]["fields"]["recs"]
+    if remediation == "DETACH_POLICY":
+        assert len(lines) == 2 and lines[1].startswith("gcloud projects remove-iam-policy-binding p1 ")      # command after the bullet
+    else:
+        assert len(lines) == 1
+    # a person's name (here the Wiz display name) never goes into the recommendations
+    assert "Some Person" not in usr["built"]["fields"]["recs"]
+
+
+def test_service_account_variant_has_no_user_policy_bullet():
+    sa = _run("gcp-sa", {**GCP_SA_EN, "technical": ["Principal Type: SERVICE_ACCOUNT", "Remediation Type: DETACH_POLICY"]})
+    assert "מדיניות הארגון" not in sa["built"]["fields"]["recs"]

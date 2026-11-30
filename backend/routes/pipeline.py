@@ -19,11 +19,15 @@ from backend.scan_state import scan_jobs as _scan_jobs, scan_jobs_lock as _lock
 from backend.services.audit_service import record_event
 from backend.services.auth_service import require_role
 from backend.services.exclude_matching import (
-    load_active_matcher, map_category_from_entity as _map_category_from_entity,
+    item_namespace, load_active_matcher, map_category_from_entity as _map_category_from_entity,
+    principal_tech_lines, with_namespace_line,
 )
 from backend.services.priority_defaults import default_priority_for_severity
 from backend.services.memory_matching import MemoryIndex, compute_unmatched, norm, rule_key_for
 from backend.graphql.queries import QUERY_TYPE_MAP
+from backend.services.wiz_reference import (
+    RESOURCE_CAP, build_wiz_reference, format_resource_value, resolve_account_ids,
+)
 from backend.services.wiz_service import WizService, build_bulk_filter
 
 pipeline_bp = Blueprint("pipeline", __name__)
@@ -293,12 +297,29 @@ def _contributing_subscriptions(f: dict) -> list:
     return out
 
 
-def _transform_finding(f: dict, cat_counters: dict) -> dict:
+def _reference_line(qtype: str, items: list, names: list, ext_ids_by_name: dict | None) -> str | None:
+    """Wiz portal "Reference: <url>" technical line for an aggregated finding, or None (never invented).
+
+    Account ids: the items' own (vulnerableAsset.subscriptionExternalId / resource.cloudAccount.externalId) first, else the
+    scan's resolved ids of each contributing subscription name. Same builders as the browser import (wiz_reference.py)."""
+    try:
+        ids = resolve_account_ids(qtype, items, names, ext_ids_by_name)
+        url = build_wiz_reference(qtype, items, {"subscriptionExternalIds": ids})
+    except Exception as exc:  # a Reference line is optional: odd data (e.g. a lone surrogate in a name) must never abort the scan
+        _log.warning("Wiz reference line skipped for %s (%s)", qtype, type(exc).__name__)  # no item data in the log
+        return None
+    return f"Reference: {url}" if url else None
+
+
+def _transform_finding(f: dict, cat_counters: dict, ext_ids_by_name: dict | None = None) -> dict:
     """Transform a raw Wiz API node into the enriched finding format.
 
     Mirrors importIssueFinding / importConfigFinding / … from wizi.js so that
     pipeline-scan findings are stored in the same shape as Wizi-bulk-import
     findings and the report editor can render them without special-casing.
+
+    ``ext_ids_by_name``: the scan's resolved Wiz account external ids per subscription name, used for the EOLM / SECR
+    "Reference:" line when the nodes themselves carry no account id.
     """
     qtype = f.get("queryType", "")
     subs = f.get("_subscriptions") or []
@@ -322,6 +343,7 @@ def _transform_finding(f: dict, cat_counters: dict) -> dict:
                             ("region", "Region"), ("name", "Entity"), ("nativeType", "Type")]:
             if entity.get(key):
                 technical.append(f"{label}: {entity[key]}")
+        technical = with_namespace_line(technical, [item_namespace(f, qtype)])  # pod namespace, only when known
         fs = _first_sentence(rule.get("description", ""))
         if fs:
             technical.append(f"Rule: {fs}")
@@ -356,6 +378,9 @@ def _transform_finding(f: dict, cat_counters: dict) -> dict:
         rtype = resource.get("nativeType") or resource.get("type") or ""
         if rtype:
             technical.append(f"Type: {rtype}")
+        # Pod namespace (parsed from resource.providerId), only when known; goes right after the Type line.
+        # Like the Resource line, it describes the ONE node kept per rule (the scan does not merge resources).
+        technical = with_namespace_line(technical, [item_namespace(f, qtype)])
         if f.get("result"):
             technical.append(f"Result: {f['result']}")
         fs = _first_sentence(rule.get("description", ""))
@@ -567,6 +592,13 @@ def _transform_finding(f: dict, cat_counters: dict) -> dict:
             technical.append(f"Secret Type: {f['type']}")
         if f.get("path"):
             technical.append(f"Path: {f['path']}")
+        # Consolidated SECR (several nodes of one name were merged by the scan): the Wiz link lists them all. A single
+        # resource never gets a link. Always the last technical line.
+        secr_items = f.get("_refItems") or [f]
+        if len(secr_items) > 1:
+            ref = _reference_line("secretInstances", secr_items, _contributing_subscriptions(f), ext_ids_by_name)
+            if ref:
+                technical.append(ref)
         recs = ["לבצע רוטציה מיידית של הסוד החשוף", "להעביר סודות ל-Secrets Manager / Key Vault"]
         policies = []
         if not owner:
@@ -593,7 +625,7 @@ def _transform_finding(f: dict, cat_counters: dict) -> dict:
         if ca.get("name"):
             technical.append(f"Account: {ca['name']}")
         if ge.get("name"):
-            technical.append(f"Principal: {ge['name']}")
+            technical.extend(principal_tech_lines(ge["name"]))
         if ge.get("type"):
             technical.append(f"Principal Type: {ge['type']}")
         if f.get("remediationType"):
@@ -720,6 +752,10 @@ def _transform_finding(f: dict, cat_counters: dict) -> dict:
         if f.get("hasFix"):
             fv = f.get("fixedVersion") or ""
             technical.append(f"Fix Available: Yes{(' (' + fv + ')') if fv else ''}")
+        # EOLM always gets the Wiz end-of-life view of its account(s), last
+        ref = _reference_line("endOfLifeFindings", [f], _contributing_subscriptions(f), ext_ids_by_name)
+        if ref:
+            technical.append(ref)
         recs = [
             f"לשדרג את {tech_label} לגרסה נתמכת בהקדם",
             "לתכנן מיגרציה בהתאם ללוח הזמנים של הספק",
@@ -825,19 +861,39 @@ def _fetch_qtype(wiz, qtype: str, sub_name: str, sub_ids: list, sub_ext_ids: lis
     return qtype, nodes
 
 
+def _add_ref_item(target: dict, node: dict) -> None:
+    """Remember the minimal identity of a secret node merged into ``target`` (one per distinct node id) for the Wiz link:
+    name, resource id and cloud account. ``target["_refItems"]`` has more than one entry only when several nodes of the
+    same secret name were consolidated."""
+    items = target.setdefault("_refItems", [])
+    nid = node.get("id")
+    if nid and any(i.get("id") == nid for i in items):
+        return
+    res = node.get("resource") or {}
+    ca = res.get("cloudAccount") or {}
+    items.append({
+        "id": nid, "name": node.get("name"), "rule": {"name": (node.get("rule") or {}).get("name")},
+        "resource": {"id": res.get("id"), "cloudAccount": {"name": ca.get("name"), "externalId": ca.get("externalId")}},
+    })
+
+
 VULN_AGG_TITLE = "Multiple vulnerabilities with high and above severity"
 
 
-def _aggregate_vulns(vuln_nodes: list) -> dict:
+def _aggregate_vulns(vuln_nodes: list, ext_ids_by_name: dict | None = None) -> dict:
     """Combine all vulnerability findings into a single summary finding.
 
     Mirrors the wizi.js >5-vuln special-case aggregation so pipeline scans
     produce one tidy VULN finding instead of hundreds of individual CVE rows.
+    The resource list is capped like the browser (RESOURCE_CAP names + "ועוד N...", full list kept in ``_resources``)
+    and the finding always ends with the Wiz "Reference:" line (when an account id is known; never invented).
+    ``ext_ids_by_name``: the scan's resolved account external ids per subscription name (used when the nodes carry none).
     """
     crit_count = high_count = 0
     highest_sev = "low"
     resource_names: list = []
     subscription_names: list = []
+    contributing: list = []  # every subscription behind the aggregated nodes (for the account ids of the link)
 
     for item in vuln_nodes:
         sev = _map_severity(item.get("severity", ""))
@@ -857,6 +913,9 @@ def _aggregate_vulns(vuln_nodes: list) -> dict:
         sub_name = (item.get("_sourceSubscription") or "")
         if sub_name and sub_name not in subscription_names:
             subscription_names.append(sub_name)
+        for c in _contributing_subscriptions(item):
+            if c not in contributing:
+                contributing.append(c)
 
     total = len(vuln_nodes)
     technical: list = [f"Total Vulnerabilities: {total}"]
@@ -865,11 +924,16 @@ def _aggregate_vulns(vuln_nodes: list) -> dict:
     if high_count:
         technical.append(f"High: {high_count}")
     if resource_names:
-        technical.append(f"Affected Resources: {', '.join(resource_names)}")
+        technical.append(f"Affected Resources: {format_resource_value(resource_names)}")
     if subscription_names:
         technical.append(f"Subscriptions: {', '.join(subscription_names)}")
+    ref = _reference_line("vulnerabilityFindings", vuln_nodes, contributing, ext_ids_by_name) if vuln_nodes else None
+    if ref:
+        technical.append(ref)
 
     agg_extra = {"_pipelineScan": True} if subscription_names else {}
+    if len(resource_names) > RESOURCE_CAP:
+        agg_extra["_resources"] = list(resource_names)  # full list, as the browser keeps it when the line is capped
     if len(subscription_names) > 1:
         agg_extra["_sourceSubscriptions"] = list(subscription_names)
     return {
@@ -899,7 +963,7 @@ def _aggregate_vulns(vuln_nodes: list) -> dict:
 def _store_findings_with_memory(snapshot_id: int, product_id: str, findings_to_store: list,
                                 scope_subs: list | None = None, unmatched_out: list | None = None,
                                 failed_types: set | None = None, consumed_out: list | None = None,
-                                rule_excluded: list | None = None):
+                                rule_excluded: list | None = None, ext_ids_by_name: dict | None = None):
     """Add Finding rows for a snapshot, applying Product Memory. Does NOT commit.
 
     BL-24 matching: a stable rule key (``_ruleKey``, derived from the raw node)
@@ -944,7 +1008,7 @@ def _store_findings_with_memory(snapshot_id: int, product_id: str, findings_to_s
             enriched = dict(raw)
             enriched.pop("_subscriptions", None)
         else:
-            enriched = _transform_finding(raw, cat_counters)
+            enriched = _transform_finding(raw, cat_counters, ext_ids_by_name)
         sev = enriched.get("severity") or ""
         title = enriched.get("title", "")
 
@@ -1114,6 +1178,7 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
             skipped_rules = list(excluder.skipped_ids)
             rule_excluded: list = []
             _probe_seen: set = set()
+            ext_ids_by_name: dict = {}  # subscription name -> its resolved Wiz account external ids (Reference links)
             with _lock:
                 if snapshot_id in _scan_jobs:
                     _scan_jobs[snapshot_id].update(
@@ -1130,6 +1195,7 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
                 sub_ids = resolved["ids"]
                 sub_ext_ids = resolved["externalIds"]
                 sub_names = resolved.get("names", [])
+                ext_ids_by_name[sub_name] = [e for e in sub_ext_ids if e]
                 _log.info(
                     "pipeline fetch: sub=%r ids=%s extIds=%s",
                     sub_name, sub_ids, sub_ext_ids,
@@ -1164,8 +1230,12 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
                                     subs = aggregated[key]["_subscriptions"]
                                     if sub_name not in subs:
                                         subs.append(sub_name)
+                                    if qtype == "secretInstances":
+                                        _add_ref_item(aggregated[key], n)
                                 else:
                                     n["_subscriptions"] = [sub_name]
+                                    if qtype == "secretInstances":
+                                        _add_ref_item(n, n)
                                     aggregated[key] = n
                         except Exception as exc:
                             failed_types.add(qtype)
@@ -1189,7 +1259,7 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
             # tidy VULN finding instead of hundreds of individual CVE rows.
             vuln_raw = [f for f in raw_findings if f.get("queryType") == "vulnerabilityFindings"]
             other_raw = [f for f in raw_findings if f.get("queryType") != "vulnerabilityFindings"]
-            findings_to_store = other_raw + ([_aggregate_vulns(vuln_raw)] if vuln_raw else [])
+            findings_to_store = other_raw + ([_aggregate_vulns(vuln_raw, ext_ids_by_name)] if vuln_raw else [])
 
             snap = db.session.get(ReportSnapshot, snapshot_id)
             # DEV-CRIT-3: abort if snapshot was published while we were fetching
@@ -1212,7 +1282,7 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
                 snapshot_id, snap.product_id, findings_to_store,
                 scope_subs=list(selected_subs), unmatched_out=unmatched_memory,
                 failed_types=failed_types, consumed_out=consumed_temp,
-                rule_excluded=rule_excluded,
+                rule_excluded=rule_excluded, ext_ids_by_name=ext_ids_by_name,
             )
 
             # Final commit + update snapshot metadata

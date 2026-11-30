@@ -26,6 +26,7 @@ query IssuesTable($first: Int, $after: String, $filterBy: IssueFilters) {
       entitySnapshot {
         name type cloudPlatform region
         subscriptionName subscriptionExternalId nativeType tags
+        providerId kubernetesNamespaceName
       }
       notes { text }
       createdAt updatedAt
@@ -43,7 +44,7 @@ query ConfigFindings($first: Int, $after: String, $filterBy: ConfigurationFindin
       id name severity result status
       rule { id name shortId description remediationInstructions }
       resource {
-        name type region nativeType
+        name type region nativeType providerId
         subscription { id name cloudProvider externalId }
       }
       securitySubCategories { title category { name } }
@@ -53,6 +54,10 @@ query ConfigFindings($first: Int, $after: String, $filterBy: ConfigurationFindin
 }
 """
 
+# The 16 VulnerableAsset union members each have a fragment below. Verified against the live schema via read-only
+# introspection on 2026-11-29; see tests/fixtures/vulnerable_asset_schema.json (checked by tests/test_vuln_asset_fragments.py).
+# Residual caveat: subscriptionExternalId is nullable and may be empty at runtime for non-cloud asset types
+# (repositories, CI workflows, devices, ...), so callers must tolerate a missing value.
 VULN_FINDINGS_QUERY = """
 query VulnFindings($first: Int, $after: String, $filterBy: VulnerabilityFindingFilters) {
   vulnerabilityFindings(first: $first, after: $after, filterBy: $filterBy) {
@@ -66,17 +71,22 @@ query VulnFindings($first: Int, $after: String, $filterBy: VulnerabilityFindingF
       status
       projects { name }
       vulnerableAsset {
-        ... on VulnerableAssetVirtualMachine { name type subscriptionName }
-        ... on VulnerableAssetServerless { name type subscriptionName }
-        ... on VulnerableAssetContainerImage { name type subscriptionName }
-        ... on VulnerableAssetContainer { name type subscriptionName }
-        ... on VulnerableAssetRepositoryBranch { name type subscriptionName }
-        ... on VulnerableAssetIde { name type subscriptionName }
-        ... on VulnerableAssetEndpoint { name type subscriptionName }
-        ... on VulnerableAssetPaaSResource { name type subscriptionName }
-        ... on VulnerableAssetVirtualMachineImage { name type subscriptionName }
-        ... on VulnerableAssetCommon { name type subscriptionName }
-        ... on VulnerableAssetNetworkAddress { name type subscriptionName }
+        ... on VulnerableAssetVirtualMachine { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetServerless { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetContainerImage { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetContainer { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetRepositoryBranch { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetIde { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetEndpoint { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetPaaSResource { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetVirtualMachineImage { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetCommon { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetNetworkAddress { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetRepository { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetCIWorkflow { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetCIJob { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetDevice { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetArtifact { name type subscriptionName subscriptionExternalId }
       }
       firstDetectedAt lastDetectedAt
     }
@@ -124,7 +134,7 @@ query SecretInstances($first: Int, $after: String, $filterBy: SecretInstanceFilt
     nodes {
       id name severity status type path
       rule { name }
-      resource { name nativeType region cloudPlatform cloudAccount { name } }
+      resource { id name nativeType region cloudPlatform cloudAccount { name externalId } }
     }
   }
 }

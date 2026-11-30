@@ -38,19 +38,22 @@ export function getActiveExcludeRules() {
 //                'path' rule excludes the item when ANY of its paths matches
 // itemResource — (optional) the item's resource name (extractResourceName() in wizi.js);
 //                a 'title_resource' rule needs BOTH its title and resource patterns to match
+// itemNamespace — (optional) the pod namespace of the item (itemNamespace() in pod-namespace.js);
+//                a 'title_namespace' rule needs BOTH its title and namespace patterns to match, and an
+//                item with no namespace never matches
 //
 // Callers run this on RAW Wiz items, before they are consolidated into findings, so a rule
-// removes individual items (and their resources / paths) from the aggregation.
-export function isExcludedByRules(itemTitle, itemCategory, itemPaths, itemResource) {
+// removes individual items (and their resources / paths / namespaces) from the aggregation.
+export function isExcludedByRules(itemTitle, itemCategory, itemPaths, itemResource, itemNamespace) {
   var active = getActiveExcludeRules();
   if (!active.length) return false;
   return active.some(function(rule) {
-    return _matchesRule(rule, itemTitle, itemCategory, itemPaths, itemResource);
+    return _matchesRule(rule, itemTitle, itemCategory, itemPaths, itemResource, itemNamespace);
   });
 }
 
-// title_resource / title_path rules keep their two patterns as JSON in `pattern`:
-// {"title":…,"resource":…} / {"title":…,"path":…}. Returns {title, second} or null.
+// title_resource / title_path / title_namespace rules keep their two patterns as JSON in `pattern`:
+// {"title":…,"resource":…} / {"title":…,"path":…} / {"title":…,"namespace":…}. Returns {title, second} or null.
 function _parsePair(pattern, key) {
   try {
     var p = JSON.parse(pattern);
@@ -61,7 +64,18 @@ function _parsePair(pattern, key) {
   return null;
 }
 
-var _PAIR_KEYS = { title_resource: 'resource', title_path: 'path' };
+// pair field -> key of its second pattern. Python twin: PAIR_KEYS in backend/services/exclude_matching.py
+var _PAIR_KEYS = { title_resource: 'resource', title_path: 'path', title_namespace: 'namespace' };
+// Per pair field: placeholder of the second input and the "second pattern missing" message.
+// Built per call so a UI language switch is picked up (t() reads the current language).
+function _secondPlaceholder(field) {
+  return { title_resource: t('תבנית משאב...'), title_path: t('תבנית נתיב...'), title_namespace: t('תבנית Namespace...') }[field]
+    || t('תבנית משאב...');
+}
+function _secondMissing(field) {
+  return { title_resource: t('יש להזין תבנית למשאב'), title_path: t('יש להזין תבנית לנתיב'),
+    title_namespace: t('יש להזין תבנית ל-Namespace') }[field];
+}
 
 export function parseRulePair(rule) {
   var key = _PAIR_KEYS[rule && rule.field];
@@ -94,16 +108,14 @@ function _matchValue(rule, value, rawPattern) {
   return false;
 }
 
-function _matchesRule(rule, itemTitle, itemCategory, itemPaths, itemResource) {
-  if (rule.field === 'title_resource') {
-    var tr = parseRulePair(rule);
-    if (!tr || !itemResource) return false;
-    return _matchValue(rule, itemTitle, tr.title) && _matchValue(rule, itemResource, tr.second);
-  }
-  if (rule.field === 'title_path') {
-    var tp = parseRulePair(rule);
-    if (!tp || !_matchValue(rule, itemTitle, tp.title)) return false;
-    return (itemPaths || []).some(function(p) { return _matchValue(rule, p, tp.second); });
+function _matchesRule(rule, itemTitle, itemCategory, itemPaths, itemResource, itemNamespace) {
+  if (_PAIR_KEYS[rule.field]) {
+    var pair = parseRulePair(rule);
+    if (!pair || !_matchValue(rule, itemTitle, pair.title)) return false;
+    // title AND any value of the second kind; an empty value (no resource / no namespace) never matches
+    var seconds = rule.field === 'title_path' ? (itemPaths || [])
+      : [rule.field === 'title_namespace' ? itemNamespace : itemResource];
+    return seconds.some(function(v) { return !!v && _matchValue(rule, v, pair.second); });
   }
   if (rule.field === 'path') {
     return (itemPaths || []).some(function(p) { return _matchValue(rule, p); });
@@ -178,7 +190,10 @@ export function addExcludeRule(field, operator, pattern) {
 // ── Render the rules table ───────────────────────────────────────────────────
 // Built per render so a UI language switch is picked up (t() reads the current language)
 function _fieldLabels() {
-  return { title: t('כותרת'), category: t('קטגוריה'), path: t('נתיב'), title_resource: t('כותרת + משאב'), title_path: t('כותרת + נתיב') };
+  return {
+    title: t('כותרת'), category: t('קטגוריה'), path: t('נתיב'),
+    title_resource: t('כותרת + משאב'), title_path: t('כותרת + נתיב'), title_namespace: t('כותרת + Namespace'),
+  };
 }
 function _opLabels() {
   return { startsWith: t('מתחיל ב-'), contains: t('מכיל'), regex: 'Regex' };
@@ -353,7 +368,7 @@ function _handleAdd() {
   if (_PAIR_KEYS[field]) {
     var secondPattern = resourceEl ? resourceEl.value.trim() : '';
     if (!secondPattern) {
-      _setStatus(field === 'title_path' ? t('יש להזין תבנית לנתיב') : t('יש להזין תבנית למשאב'), true);
+      _setStatus(_secondMissing(field), true);
       if (resourceEl) resourceEl.focus();
       return;
     }
@@ -483,7 +498,7 @@ function _wireEvents() {
   if (fieldSel && resourceInput) {
     var syncResourceInput = function() {
       resourceInput.hidden = !_PAIR_KEYS[fieldSel.value];
-      resourceInput.placeholder = fieldSel.value === 'title_path' ? t('תבנית נתיב...') : t('תבנית משאב...');
+      resourceInput.placeholder = _secondPlaceholder(fieldSel.value);
     };
     fieldSel.addEventListener('change', syncResourceInput);
     syncResourceInput();

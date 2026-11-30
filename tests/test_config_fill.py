@@ -95,5 +95,10 @@ def test_end_of_life_list_is_capped_at_eight():
 
 def test_dropdown_has_one_entry_per_variant():
     r = _run("console.log(JSON.stringify(m.configDropdownEntries()));")
-    assert [(e["category"], e["title"]) for e in r] == [(c, t) for c, t, _ in CASES if c != "EOLM"] + [("EOLM", CASES[11][1])]
+    v4 = [("CSPM", "Internet-facing container using image affected by <VULN_NAME> and validated in runtime"),
+          ("CSPM", "Internet-facing container using an image with initial access vulnerabilities and data access to sensitive data"),
+          ("CSPM", "Pod should not be created with sensitive host file system mount"),
+          ("CSPM", "Kubernetes namespace should have pod security level assigned"),
+          ("VULN", "Multiple vulnerabilities with high and above severity")]   # smart templates v4 (details: tests/test_smart_templates_v4.py)
+    assert [(e["category"], e["title"]) for e in r] == [(c, t) for c, t, _ in CASES if c != "EOLM"] + [("EOLM", CASES[11][1])] + v4
     assert all(e["smart"] for e in r)

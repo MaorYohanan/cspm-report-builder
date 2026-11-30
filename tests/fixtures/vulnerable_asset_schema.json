@@ -1,0 +1,319 @@
+{
+ "union": "VulnerableAsset",
+ "kind": "UNION",
+ "members": [
+  "VulnerableAssetArtifact",
+  "VulnerableAssetCIJob",
+  "VulnerableAssetCIWorkflow",
+  "VulnerableAssetCommon",
+  "VulnerableAssetContainer",
+  "VulnerableAssetContainerImage",
+  "VulnerableAssetDevice",
+  "VulnerableAssetEndpoint",
+  "VulnerableAssetIde",
+  "VulnerableAssetNetworkAddress",
+  "VulnerableAssetPaaSResource",
+  "VulnerableAssetRepository",
+  "VulnerableAssetRepositoryBranch",
+  "VulnerableAssetServerless",
+  "VulnerableAssetVirtualMachine",
+  "VulnerableAssetVirtualMachineImage"
+ ],
+ "member_fields": {
+  "VulnerableAssetArtifact": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String",
+   "subscriptionId": "String",
+   "id": "ID!",
+   "externalId": "String",
+   "cloudPlatform": "CloudPlatform",
+   "_all_field_names": [
+    "cloudPlatform",
+    "cloudProviderURL",
+    "externalId",
+    "graphEntity",
+    "hasLimitedInternetExposure",
+    "hasWideInternetExposure",
+    "id",
+    "isAccessibleFromOtherSubscriptions",
+    "isAccessibleFromOtherVnets",
+    "isAccessibleFromVPN",
+    "isUsedOnPrem",
+    "name",
+    "nativeType",
+    "providerUniqueId",
+    "region",
+    "resourceGroupExternalId",
+    "scanSource",
+    "status",
+    "subscriptionExternalId",
+    "subscriptionId",
+    "subscriptionName",
+    "tags",
+    "type"
+   ]
+  },
+  "VulnerableAssetCIJob": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String",
+   "subscriptionId": "String",
+   "id": "ID!",
+   "externalId": "String",
+   "cloudPlatform": "CloudPlatform",
+   "_all_field_names": [
+    "cloudPlatform",
+    "cloudProviderURL",
+    "externalId",
+    "graphEntity",
+    "hasLimitedInternetExposure",
+    "hasWideInternetExposure",
+    "id",
+    "isAccessibleFromOtherSubscriptions",
+    "isAccessibleFromOtherVnets",
+    "isAccessibleFromVPN",
+    "isUsedOnPrem",
+    "name",
+    "nativeType",
+    "providerUniqueId",
+    "region",
+    "resourceGroupExternalId",
+    "scanSource",
+    "status",
+    "subscriptionExternalId",
+    "subscriptionId",
+    "subscriptionName",
+    "tags",
+    "type"
+   ]
+  },
+  "VulnerableAssetCIWorkflow": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String",
+   "subscriptionId": "String",
+   "id": "ID!",
+   "externalId": "String",
+   "cloudPlatform": "CloudPlatform",
+   "_all_field_names": [
+    "cloudPlatform",
+    "cloudProviderURL",
+    "externalId",
+    "graphEntity",
+    "hasLimitedInternetExposure",
+    "hasWideInternetExposure",
+    "id",
+    "isAccessibleFromOtherSubscriptions",
+    "isAccessibleFromOtherVnets",
+    "isAccessibleFromVPN",
+    "isUsedOnPrem",
+    "name",
+    "nativeType",
+    "providerUniqueId",
+    "region",
+    "resourceGroupExternalId",
+    "scanSource",
+    "status",
+    "subscriptionExternalId",
+    "subscriptionId",
+    "subscriptionName",
+    "tags",
+    "type"
+   ]
+  },
+  "VulnerableAssetDevice": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String",
+   "subscriptionId": "String",
+   "id": "ID!",
+   "externalId": "String",
+   "cloudPlatform": "CloudPlatform",
+   "_all_field_names": [
+    "cloudPlatform",
+    "cloudProviderURL",
+    "externalId",
+    "graphEntity",
+    "hasLimitedInternetExposure",
+    "hasWideInternetExposure",
+    "id",
+    "isAccessibleFromOtherSubscriptions",
+    "isAccessibleFromOtherVnets",
+    "isAccessibleFromVPN",
+    "isUsedOnPrem",
+    "name",
+    "nativeType",
+    "operatingSystem",
+    "operatingSystemDistribution",
+    "providerUniqueId",
+    "region",
+    "resourceGroupExternalId",
+    "scanSource",
+    "status",
+    "subscriptionExternalId",
+    "subscriptionId",
+    "subscriptionName",
+    "tags",
+    "type"
+   ]
+  },
+  "VulnerableAssetRepository": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String",
+   "subscriptionId": "String",
+   "id": "ID!",
+   "externalId": "String",
+   "cloudPlatform": "CloudPlatform",
+   "_all_field_names": [
+    "cloudPlatform",
+    "cloudProviderURL",
+    "externalId",
+    "graphEntity",
+    "hasLimitedInternetExposure",
+    "hasWideInternetExposure",
+    "id",
+    "isAccessibleFromOtherSubscriptions",
+    "isAccessibleFromOtherVnets",
+    "isAccessibleFromVPN",
+    "isUsedOnPrem",
+    "name",
+    "nativeType",
+    "providerUniqueId",
+    "region",
+    "resourceGroupExternalId",
+    "scanSource",
+    "status",
+    "subscriptionExternalId",
+    "subscriptionId",
+    "subscriptionName",
+    "tags",
+    "type"
+   ]
+  }
+ },
+ "all_members_four_fields": {
+  "VulnerableAssetArtifact": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetCIJob": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetCIWorkflow": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetCommon": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetContainer": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetContainerImage": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetDevice": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetEndpoint": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetIde": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetNetworkAddress": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetPaaSResource": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetRepository": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetRepositoryBranch": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetServerless": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetVirtualMachine": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  },
+  "VulnerableAssetVirtualMachineImage": {
+   "name": "String",
+   "type": "VulnerableAssetObjectType!",
+   "subscriptionName": "String",
+   "subscriptionExternalId": "String"
+  }
+ },
+ "query_fragments_in_VULN_FINDINGS_QUERY": [
+  "VulnerableAssetArtifact",
+  "VulnerableAssetCIJob",
+  "VulnerableAssetCIWorkflow",
+  "VulnerableAssetCommon",
+  "VulnerableAssetContainer",
+  "VulnerableAssetContainerImage",
+  "VulnerableAssetDevice",
+  "VulnerableAssetEndpoint",
+  "VulnerableAssetIde",
+  "VulnerableAssetNetworkAddress",
+  "VulnerableAssetPaaSResource",
+  "VulnerableAssetRepository",
+  "VulnerableAssetRepositoryBranch",
+  "VulnerableAssetServerless",
+  "VulnerableAssetVirtualMachine",
+  "VulnerableAssetVirtualMachineImage"
+ ],
+ "union_members_missing_from_query": [],
+ "query_fragments_not_in_union": []
+}
