@@ -205,6 +205,21 @@ def delete_user(user_id: int):
 # ---------------------------------------------------------------------------
 
 
+def _template_to_dict(t: FindingTemplate) -> dict:
+    return {
+        "id": t.id,
+        "name": t.name,
+        "category": t.category,
+        "severity": t.severity,
+        "title": t.title,
+        "description": t.description or "",
+        "impact": t.impact or "",
+        "recommendations": t.recommendations or "",
+        "active": t.active,
+        "created_at": t.created_at.isoformat() if t.created_at else None,
+    }
+
+
 @auth_bp.route("/api/admin/templates", methods=["GET"])
 @require_role("admin")
 def list_templates():
@@ -219,21 +234,25 @@ def list_templates():
         query = query.where(FindingTemplate.active.is_(False))
 
     templates = db.session.execute(query).scalars().all()
-    return jsonify([
-        {
-            "id": t.id,
-            "name": t.name,
-            "category": t.category,
-            "severity": t.severity,
-            "title": t.title,
-            "description": t.description or "",
-            "impact": t.impact or "",
-            "recommendations": t.recommendations or "",
-            "active": t.active,
-            "created_at": t.created_at.isoformat() if t.created_at else None,
-        }
-        for t in templates
-    ])
+    return jsonify([_template_to_dict(t) for t in templates])
+
+
+@auth_bp.route("/api/templates/active", methods=["GET"])
+@require_role("viewer")
+def list_active_templates():
+    """Read-only list of active organisation finding templates for any signed-in role.
+
+    `GET /api/admin/templates` is admin-only (it is the management API), so editors
+    never saw the org templates in the Findings template dropdown. This endpoint
+    exposes the same read-only data without any write access.
+    """
+    query = (
+        db.select(FindingTemplate)
+        .where(FindingTemplate.active.is_(True))
+        .order_by(FindingTemplate.created_at)
+    )
+    templates = db.session.execute(query).scalars().all()
+    return jsonify([_template_to_dict(t) for t in templates])
 
 
 @auth_bp.route("/api/admin/templates/<int:template_id>", methods=["GET"])

@@ -901,10 +901,10 @@ let priorityTouched = false;
       populateTemplateDropdown();
 
       // Fetch and merge custom templates
-      fetch('/api/admin/templates?active=true')
+      fetch('/api/templates/active')
         .then(function(res) {
           if (!res.ok) {
-            // If request fails (e.g., user not admin), silently continue with hardcoded templates only
+            // If the request fails (e.g., network error), silently continue with hardcoded templates only
             return [];
           }
           return res.json();
