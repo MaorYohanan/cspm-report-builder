@@ -1,0 +1,21 @@
+/* Density changes spacing and sizes only. comfortable = two-line rows (~56px), compact = ~36px rows. */
+:root,
+[data-density="comfortable"] {
+  --row-h: 56px;
+  --control-h: 38px;
+  --control-h-sm: 30px;
+  --fs-ui: 15px;
+  --pad-inline: 16px;
+  --pad-block: 12px;
+  --gap-ui: 12px;
+}
+
+[data-density="compact"] {
+  --row-h: 36px;
+  --control-h: 32px;
+  --control-h-sm: 26px;
+  --fs-ui: 14px;
+  --pad-inline: 12px;
+  --pad-block: 6px;
+  --gap-ui: 8px;
+}

@@ -1,0 +1,98 @@
+import { useMemo } from 'react';
+import { usePrefs, type Lang } from '../lib/prefs';
+import heCore from './he.json';
+import enCore from './en.json';
+// Kit components own their internal strings in per-area catalogues so parallel work never edits the same file.
+import heKitForms from './kit-forms.he.json';
+import enKitForms from './kit-forms.en.json';
+import heKitOverlays from './kit-overlays.he.json';
+import enKitOverlays from './kit-overlays.en.json';
+import heKitData from './kit-data.he.json';
+import enKitData from './kit-data.en.json';
+import heKitLayout from './kit-layout.he.json';
+import enKitLayout from './kit-layout.en.json';
+// Screen catalogues (Phase 2): shared strings are owned by the screens infrastructure; every other catalogue belongs to ONE
+// engineering group, so parallel screen work never edits the same JSON file. Key convention: scr.<screenId>.<name>.
+import heScrShared from './screens-shared.he.json';
+import enScrShared from './screens-shared.en.json';
+import heScrReportCore from './screens-report-core.he.json';
+import enScrReportCore from './screens-report-core.en.json';
+import heScrImportExport from './screens-import-export.he.json';
+import enScrImportExport from './screens-import-export.en.json';
+import heScrProducts from './screens-products.he.json';
+import enScrProducts from './screens-products.en.json';
+import heScrGovernanceAdmin from './screens-governance-admin.he.json';
+import enScrGovernanceAdmin from './screens-governance-admin.en.json';
+// Navigation structure (section tabs, related links, not-found, demo tools): owned by the navigation work, see .plan/ui-upgrade/navigation-map.md.
+import heScrNav from './screens-nav.he.json';
+import enScrNav from './screens-nav.en.json';
+
+const he = { ...heCore, ...heKitForms, ...heKitOverlays, ...heKitData, ...heKitLayout, ...heScrShared, ...heScrReportCore, ...heScrImportExport, ...heScrProducts, ...heScrGovernanceAdmin, ...heScrNav };
+const en = { ...enCore, ...enKitForms, ...enKitOverlays, ...enKitData, ...enKitLayout, ...enScrShared, ...enScrReportCore, ...enScrImportExport, ...enScrProducts, ...enScrGovernanceAdmin, ...enScrNav };
+
+/*
+ * Typed custom i18n (~70 lines) instead of react-i18next. Reasons: he.json is the key source, so `t('typo')` is a
+ * compile error with autocompletion, plurals use Intl.PluralRules (no ICU plugin), and there is no runtime
+ * dependency to bundle. Revisit if we ever need lazy-loaded namespaces or message extraction tooling.
+ */
+export type MessageKey = keyof typeof he;
+type PluralBase<K extends string> = K extends `${infer B}_other` ? B : never;
+export type PluralKey = PluralBase<MessageKey>;
+export type Params = Record<string, string | number>;
+
+// Compile-time guards: en must contain every he key and nothing else.
+type MissingInEn = Exclude<MessageKey, keyof typeof en>;
+type ExtraInEn = Exclude<keyof typeof en, MessageKey>;
+const _noMissing: MissingInEn extends never ? true : false = true;
+const _noExtra: ExtraInEn extends never ? true : false = true;
+void _noMissing;
+void _noExtra;
+
+export const messages: Record<Lang, Record<MessageKey, string>> = { he, en };
+
+export const LOCALES: Record<Lang, string> = { he: 'he-IL', en: 'en-GB' };
+
+function interpolate(template: string, params?: Params): string {
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (m, name: string) => (name in params ? String(params[name]) : m));
+}
+
+export function translate(lang: Lang, key: MessageKey, params?: Params): string {
+  return interpolate(messages[lang][key], params);
+}
+
+/** Plural lookup: `base_one` / `base_two` / `base_other` chosen by Intl.PluralRules; `{count}` is interpolated. */
+export function translatePlural(lang: Lang, base: PluralKey, count: number, params?: Params): string {
+  const category = new Intl.PluralRules(LOCALES[lang]).select(count);
+  const table = messages[lang] as Record<string, string>;
+  const template = table[`${base}_${category}`] ?? table[`${base}_other`] ?? base;
+  return interpolate(template, { count: formatNumber(lang, count), ...params });
+}
+
+export function formatNumber(lang: Lang, value: number, options?: Intl.NumberFormatOptions): string {
+  return new Intl.NumberFormat(LOCALES[lang], options).format(value);
+}
+
+export function formatDate(lang: Lang, value: Date | number | string, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }): string {
+  return new Intl.DateTimeFormat(LOCALES[lang], options).format(new Date(value));
+}
+
+export function formatRelative(lang: Lang, value: number, unit: Intl.RelativeTimeFormatUnit): string {
+  return new Intl.RelativeTimeFormat(LOCALES[lang], { numeric: 'auto' }).format(value, unit);
+}
+
+export function useI18n() {
+  const lang = usePrefs((s) => s.lang);
+  return useMemo(
+    () => ({
+      lang,
+      dir: lang === 'he' ? ('rtl' as const) : ('ltr' as const),
+      t: (key: MessageKey, params?: Params) => translate(lang, key, params),
+      tp: (base: PluralKey, count: number, params?: Params) => translatePlural(lang, base, count, params),
+      n: (value: number, options?: Intl.NumberFormatOptions) => formatNumber(lang, value, options),
+      date: (value: Date | number | string, options?: Intl.DateTimeFormatOptions) => formatDate(lang, value, options),
+      rel: (value: number, unit: Intl.RelativeTimeFormatUnit) => formatRelative(lang, value, unit),
+    }),
+    [lang],
+  );
+}

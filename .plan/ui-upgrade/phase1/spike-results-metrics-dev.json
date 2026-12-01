@@ -1,0 +1,131 @@
+{
+  "base": "http://127.0.0.1:5173",
+  "browser": "158.0.4370.45",
+  "date": "2026-11-30T11:46:21.243Z",
+  "metrics": {
+    "comfortable": {
+      "wallClockToReadyMs": 844,
+      "domContentLoadedMs": 369,
+      "firstContentfulPaintMs": 0,
+      "spikeComponentRenderMs": 225,
+      "generate3000Ms": 10.4,
+      "itemsInList": 3000,
+      "afterRender": {
+        "domNodes": 368,
+        "rowsInDom": 22,
+        "cdpNodes": 515,
+        "jsHeapMB": 7.9
+      },
+      "afterStress": {
+        "cdpNodes": 3179,
+        "jsHeapMB": 34.3
+      },
+      "scrollStress": {
+        "frames": 542,
+        "p50": 16.7,
+        "p95": 33.4,
+        "p99": 33.5,
+        "max": 50.1,
+        "over25ms": 60,
+        "over50ms": 1,
+        "avgFps": 53.7,
+        "longTasks": 0,
+        "longTaskTotalMs": 0,
+        "maxRowsInDom": 31,
+        "maxNodesInDom": 497,
+        "scrollHeightPx": 168037
+      },
+      "keyboard100JMs": 1888,
+      "keyboardPerPressMs": 18.9,
+      "activeAfter100J": "בינוניSECR-100Private key found in repos",
+      "sortByTitleMs": 41,
+      "selectAll3000Ms": 26
+    },
+    "compact": {
+      "wallClockToReadyMs": 572,
+      "domContentLoadedMs": 262,
+      "firstContentfulPaintMs": 548,
+      "spikeComponentRenderMs": 175,
+      "generate3000Ms": 5.3,
+      "itemsInList": 3000,
+      "afterRender": {
+        "domNodes": 476,
+        "rowsInDom": 30,
+        "cdpNodes": 657,
+        "jsHeapMB": 8.7
+      },
+      "afterStress": {
+        "cdpNodes": 3454,
+        "jsHeapMB": 29.4
+      },
+      "scrollStress": {
+        "frames": 542,
+        "p50": 16.7,
+        "p95": 33.4,
+        "p99": 33.9,
+        "max": 50.1,
+        "over25ms": 66,
+        "over50ms": 2,
+        "avgFps": 53.2,
+        "longTasks": 0,
+        "longTaskTotalMs": 0,
+        "maxRowsInDom": 39,
+        "maxNodesInDom": 599,
+        "scrollHeightPx": 108037
+      },
+      "keyboard100JMs": 1968,
+      "keyboardPerPressMs": 19.7,
+      "activeAfter100J": "בינוניSECR-100Private key found in repos",
+      "sortByTitleMs": 43,
+      "selectAll3000Ms": 31
+    }
+  },
+  "bundle": {
+    "files": [
+      {
+        "file": "assets\\index-DXv1XAoA.js",
+        "kind": "js",
+        "raw": 444850,
+        "gzip": 140303
+      },
+      {
+        "file": "assets\\index-tx1n-zPt.css",
+        "kind": "css",
+        "raw": 27552,
+        "gzip": 7237
+      },
+      {
+        "file": "assets\\Kit-BtTbzb5z.js",
+        "kind": "js",
+        "raw": 4383,
+        "gzip": 1407
+      },
+      {
+        "file": "assets\\ReportFindings-DDlqpfdr.js",
+        "kind": "js",
+        "raw": 1213,
+        "gzip": 591
+      },
+      {
+        "file": "assets\\Spike-oPDU6Il7.js",
+        "kind": "js",
+        "raw": 89929,
+        "gzip": 26331
+      },
+      {
+        "file": "assets\\syntheticFindings-C8FjKKgF.js",
+        "kind": "js",
+        "raw": 4884,
+        "gzip": 2479
+      }
+    ],
+    "totalJs": {
+      "raw": 545259,
+      "gzip": 171111
+    },
+    "totalCss": {
+      "raw": 27552,
+      "gzip": 7237
+    }
+  }
+}

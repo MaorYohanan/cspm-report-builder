@@ -1,0 +1,71 @@
+{
+  "generatedAt": "2026-11-30T18:04:12.755Z",
+  "base": "http://127.0.0.1:5181",
+  "options": {
+    "only": "report-findings",
+    "themes": [
+      "light",
+      "soft",
+      "dark"
+    ],
+    "langs": [
+      "he"
+    ],
+    "states": [
+      "default"
+    ],
+    "density": [
+      "comfortable"
+    ],
+    "axe": true
+  },
+  "totals": {
+    "jobs": 3,
+    "failed": 0,
+    "seconds": 16,
+    "axeViolations": 0,
+    "axeSeriousOrCritical": 0,
+    "consoleErrors": 0
+  },
+  "results": [
+    {
+      "screen": "report-findings",
+      "area": "report",
+      "theme": "light",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-findings-light-he-default.png",
+      "height": 900,
+      "ms": 11885,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-findings",
+      "area": "report",
+      "theme": "soft",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-findings-soft-he-default.png",
+      "height": 900,
+      "ms": 12827,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-findings",
+      "area": "report",
+      "theme": "dark",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-findings-dark-he-default.png",
+      "height": 900,
+      "ms": 12386,
+      "consoleErrors": [],
+      "axe": []
+    }
+  ]
+}

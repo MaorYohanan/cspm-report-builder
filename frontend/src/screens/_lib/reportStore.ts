@@ -1,0 +1,151 @@
+import { useMemo } from 'react';
+import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import type { MessageKey } from '../../i18n';
+import { REPORT, type ExceptionInfo, type Finding, type KeyTopic } from '../../mocks';
+import { INITIAL_DUPLICATES, INITIAL_EXCEPTIONS, INITIAL_SLIM, INITIAL_UNMATCHED, asFindings, slimOf, type SlimFinding } from '../../mocks/ext-report-flow';
+import { completeness, initialDetails } from '../report/_parts/detailsModel';
+
+/**
+ * The mock "current report" store: ONLY what the report card and the readiness model need, so the four steps tell one
+ * story (excluding a finding in Findings changes the risk score in the rail, on Review and on Export without a reload).
+ * Screens WRITE here (Findings: dismissals; Details: completeness; Review: summary, topics, baseline); the card, the
+ * strip markers, the Back/Next hint, the Overview card and Export's blockers all READ the same values through
+ * `useReportReadiness`. Persisted in sessionStorage so a route change (each route is its own shell) keeps it; the mock
+ * has no backend, so closing the tab starts over. `resetReportStore()` is the test and "new report" helper.
+ */
+export interface MissingField {
+  key: string;
+  label: MessageKey;
+}
+
+export interface ReportFlowState {
+  /** One slim row per finding of the report (severity and state are what the risk score reads). */
+  findings: SlimFinding[];
+  /** Why a finding is dismissed (so the Findings workspace can restore the reason text after a route change). */
+  exceptions: Record<string, ExceptionInfo>;
+  /** Findings that matched Product Memory only loosely and wait for a decision. */
+  unmatched: number;
+  /** Suspected duplicate pairs still waiting for a decision. */
+  duplicates: number;
+  /** Required Details fields that are still empty. */
+  detailsMissing: MissingField[];
+  /** JSON of the Details form (opaque to the store; Details owns the shape) so the form survives a route change. */
+  detailsDraft: string | null;
+  client: string;
+  version: string;
+  /** Executive summary text (null = the fixture text) and whether the user approved it. */
+  summaryText: string | null;
+  summaryApproved: boolean;
+  topics: KeyTopic[] | null;
+  baselineChosen: boolean;
+}
+
+interface Actions {
+  /** Mirror of the Findings workspace list. */
+  syncFindings: (list: ReadonlyArray<Pick<Finding, 'id' | 'severity' | 'state' | 'exception'>>) => void;
+  setUnmatched: (n: number) => void;
+  setDuplicates: (n: number) => void;
+  setDetails: (patch: { missing: MissingField[]; client: string; version: string; draft: string }) => void;
+  setSummary: (text: string) => void;
+  setSummaryApproved: (approved: boolean) => void;
+  setTopics: (topics: KeyTopic[]) => void;
+  setBaselineChosen: (chosen: boolean) => void;
+}
+
+const STORAGE_KEY = 'cspm2_report_flow';
+
+export function initialReportState(): ReportFlowState {
+  return {
+    findings: INITIAL_SLIM.map((f) => ({ ...f })),
+    exceptions: { ...INITIAL_EXCEPTIONS },
+    unmatched: INITIAL_UNMATCHED,
+    duplicates: INITIAL_DUPLICATES,
+    detailsMissing: completeness(initialDetails()).missing.map(({ key, label }) => ({ key, label })),
+    detailsDraft: null,
+    client: REPORT.client,
+    version: REPORT.version,
+    summaryText: null,
+    summaryApproved: false,
+    topics: null,
+    baselineChosen: true,
+  };
+}
+
+export const useReportStore = create<ReportFlowState & Actions>()(
+  persist(
+    (set) => ({
+      ...initialReportState(),
+      syncFindings: (list) =>
+        set((s) => {
+          const findings = list.map(slimOf);
+          const exceptions: Record<string, ExceptionInfo> = {};
+          for (const f of list) if (f.exception && f.state !== 'normal') exceptions[f.id] = f.exception;
+          // Skip the write when nothing changed (the workspace calls this after every render of its list).
+          const same = findings.length === s.findings.length && findings.every((f, i) => f.id === s.findings[i]?.id && f.severity === s.findings[i]?.severity && f.state === s.findings[i]?.state);
+          return same && JSON.stringify(exceptions) === JSON.stringify(s.exceptions) ? s : { findings, exceptions };
+        }),
+      setUnmatched: (unmatched) => set((s) => (s.unmatched === unmatched ? s : { unmatched })),
+      setDuplicates: (duplicates) => set((s) => (s.duplicates === duplicates ? s : { duplicates })),
+      setDetails: ({ missing, client, version, draft }) =>
+        set((s) => (JSON.stringify(s.detailsMissing) === JSON.stringify(missing) && s.client === client && s.version === version && s.detailsDraft === draft ? s : { detailsMissing: missing, client, version, detailsDraft: draft })),
+      setSummary: (summaryText) => set((s) => (s.summaryText === summaryText ? s : { summaryText })),
+      setSummaryApproved: (summaryApproved) => set((s) => (s.summaryApproved === summaryApproved ? s : { summaryApproved })),
+      setTopics: (topics) => set({ topics }),
+      setBaselineChosen: (baselineChosen) => set((s) => (s.baselineChosen === baselineChosen ? s : { baselineChosen })),
+    }),
+    {
+      name: STORAGE_KEY,
+      version: 1,
+      storage: createJSONStorage(() => sessionStorage),
+      partialize: (s) => ({
+        findings: s.findings,
+        exceptions: s.exceptions,
+        unmatched: s.unmatched,
+        duplicates: s.duplicates,
+        detailsMissing: s.detailsMissing,
+        detailsDraft: s.detailsDraft,
+        client: s.client,
+        version: s.version,
+        summaryText: s.summaryText,
+        summaryApproved: s.summaryApproved,
+        topics: s.topics,
+        baselineChosen: s.baselineChosen,
+      }),
+    },
+  ),
+);
+
+/** Back to the fixture state, in memory and in sessionStorage (tests, "New report"). */
+export function resetReportStore(): void {
+  useReportStore.setState(initialReportState());
+  // setState re-wrote the key through persist; remove it so a fresh load starts from the fixtures.
+  try {
+    sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/**
+ * The report's findings as the Findings workspace should START from: the fixtures with the state the user already gave
+ * them in this session (dismissed, restored, severity changed), minus deleted ones.
+ */
+export function seedFindings(source: readonly Finding[]): Finding[] {
+  const { findings, exceptions } = useReportStore.getState();
+  const rows = new Map(findings.map((r) => [r.id, r]));
+  return source.flatMap((f) => {
+    const row = rows.get(f.id);
+    if (!row) return [];
+    const { exception: _fixtureException, ...rest } = f;
+    void _fixtureException;
+    const exception = row.state === 'normal' ? undefined : (exceptions[f.id] ?? f.exception);
+    return [{ ...rest, severity: row.severity, state: row.state, ...(exception ? { exception } : {}) }];
+  });
+}
+
+/** The findings the card and the readiness model look at (the Wiz import and the screens in `?state=empty` see none). */
+export function useReportFindings(empty = false): Finding[] {
+  const rows = useReportStore((s) => s.findings);
+  return useMemo(() => (empty ? [] : asFindings(rows)), [rows, empty]);
+}

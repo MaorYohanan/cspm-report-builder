@@ -1,0 +1,65 @@
+/* Theme-independent primitives: spacing, type, layering, motion. Colours/radii/shadows live in themes/*. */
+:root {
+  /* spacing, 4px base (Tailwind's --spacing is set to the same 4px in index.css) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* type */
+  --font-sans: "Heebo", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --fs-2xl: 24px;
+  --fs-3xl: 32px;
+  --fs-4xl: 48px;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  --lh-tight: 1.25;
+  --lh-ui: 1.5;
+  --lh-read: 1.75; /* Hebrew reading text in detail panes: 16px / 1.75 */
+
+  /* layers (replaces the legacy 0..99999 z-index soup) */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-dropdown: 100;
+  --z-overlay: 200;
+  --z-modal: 300;
+  --z-toast: 400;
+
+  /* motion */
+  --dur-fast: 100ms;
+  --dur-base: 160ms;
+  --dur-slow: 260ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* row-state indicator bars (inline-start): hover is thin, selected is heavier; colours are per-theme tokens */
+  --row-hover-bar-w: 2px;
+  --row-selected-bar-w: 4px;
+
+  /* layout */
+  --sidebar-w: 232px;
+  --sidebar-rail-w: 64px; /* collapsed icon rail; grid column and badge anchoring read this */
+  --topbar-h: 56px;
+  --list-w: 440px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0.01ms;
+    --dur-base: 0.01ms;
+    --dur-slow: 0.01ms;
+  }
+}

@@ -1,0 +1,117 @@
+/* Motion for overlays. Durations/easings are tokens (collapsed to ~0 under prefers-reduced-motion by primitives.css).
+   Radix Presence waits for these animations before unmounting, so exit animations play. Logical directions only:
+   the drawer slides in from the inline-start edge, which is the right edge in RTL. */
+@keyframes kit-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes kit-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes kit-pop-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+    translate: 0 4px;
+  }
+}
+
+@keyframes kit-pop-out {
+  to {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+@keyframes kit-drawer-in {
+  from {
+    translate: var(--kit-drawer-from) 0;
+  }
+}
+
+@keyframes kit-drawer-out {
+  to {
+    translate: var(--kit-drawer-from) 0;
+  }
+}
+
+@keyframes kit-toast-in {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+
+@keyframes kit-toast-out {
+  to {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+.kit-anim-overlay[data-state="open"] {
+  animation: kit-fade-in var(--dur-base) var(--ease-out);
+}
+
+.kit-anim-overlay[data-state="closed"] {
+  animation: kit-fade-out var(--dur-fast) var(--ease-in-out) forwards;
+}
+
+.kit-anim-pop[data-state="open"],
+.kit-anim-pop[data-state="delayed-open"],
+.kit-anim-pop[data-state="instant-open"] {
+  animation: kit-pop-in var(--dur-base) var(--ease-out);
+}
+
+.kit-anim-pop[data-state="closed"] {
+  animation: kit-pop-out var(--dur-fast) var(--ease-in-out) forwards;
+}
+
+.kit-drawer {
+  --kit-drawer-from: -100%;
+}
+
+[dir="rtl"] .kit-drawer,
+.kit-drawer[data-side="end"] {
+  --kit-drawer-from: 100%;
+}
+
+[dir="rtl"] .kit-drawer[data-side="end"] {
+  --kit-drawer-from: -100%;
+}
+
+.kit-drawer[data-state="open"] {
+  animation: kit-drawer-in var(--dur-slow) var(--ease-out);
+}
+
+.kit-drawer[data-state="closed"] {
+  animation: kit-drawer-out var(--dur-base) var(--ease-in-out) forwards;
+}
+
+.kit-toast[data-state="open"] {
+  animation: kit-toast-in var(--dur-slow) var(--ease-out);
+}
+
+.kit-toast[data-state="closed"] {
+  animation: kit-toast-out var(--dur-base) var(--ease-in-out) forwards;
+}
+
+.kit-toast[data-swipe="move"] {
+  translate: 0 var(--radix-toast-swipe-move-y);
+}
+
+.kit-toast[data-swipe="cancel"] {
+  translate: 0 0;
+  transition: translate var(--dur-base) var(--ease-out);
+}
+
+.kit-toast[data-swipe="end"] {
+  translate: 0 var(--radix-toast-swipe-end-y);
+  opacity: 0;
+  transition: translate var(--dur-base) var(--ease-in-out), opacity var(--dur-base) var(--ease-in-out);
+}

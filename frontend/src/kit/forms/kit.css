@@ -1,0 +1,29 @@
+/* Kit-level rules that must beat base.css: its global focus rule is unlayered, so Tailwind utilities (layered)
+   cannot change the outline offset or the border radius on focus. These classes (higher specificity) can.
+   Components set --kit-radius (via an arbitrary property) to keep their own radius while focused. */
+.kit-focus:focus-visible,
+.kit-focus-inset:focus-visible {
+  border-start-start-radius: var(--kit-radius-ss, var(--kit-radius, var(--radius-sm)));
+  border-start-end-radius: var(--kit-radius-se, var(--kit-radius, var(--radius-sm)));
+  border-end-end-radius: var(--kit-radius-ee, var(--kit-radius, var(--radius-sm)));
+  border-end-start-radius: var(--kit-radius-es, var(--kit-radius, var(--radius-sm)));
+}
+
+.kit-focus:focus-visible {
+  outline-offset: var(--kit-ring-offset, 2px);
+}
+
+.kit-focus-inset:focus-visible {
+  outline-offset: -2px;
+}
+
+.kit-no-ring:focus-visible {
+  outline: none;
+}
+
+/* Native number/search affordances would double our own clear button. */
+.kit-search::-webkit-search-cancel-button,
+.kit-search::-webkit-search-decoration {
+  appearance: none;
+  display: none;
+}

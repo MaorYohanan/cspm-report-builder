@@ -1,0 +1,43 @@
+{
+  "generatedAt": "2026-11-30T14:43:13.564Z",
+  "base": "http://127.0.0.1:5178",
+  "options": {
+    "only": "overview",
+    "themes": [
+      "command"
+    ],
+    "langs": [
+      "he"
+    ],
+    "states": [
+      "default"
+    ],
+    "density": [
+      "compact"
+    ],
+    "axe": true
+  },
+  "totals": {
+    "jobs": 1,
+    "failed": 0,
+    "seconds": 7.9,
+    "axeViolations": 0,
+    "axeSeriousOrCritical": 0,
+    "consoleErrors": 0
+  },
+  "results": [
+    {
+      "screen": "overview",
+      "area": "overview",
+      "theme": "command",
+      "lang": "he",
+      "state": "default",
+      "density": "compact",
+      "file": "overview-overview-command-he-default-compact.png",
+      "height": 2067,
+      "ms": 5572,
+      "consoleErrors": [],
+      "axe": []
+    }
+  ]
+}

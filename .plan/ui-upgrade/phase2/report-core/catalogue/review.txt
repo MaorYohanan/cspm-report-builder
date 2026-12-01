@@ -1,0 +1,106 @@
+scr.report-review.description ;; מה נשאר להשלים לפני הפרסום: תקציר, נושאים מרכזיים, חמשת הגדולים וההשוואה לגרסה קודמת. ;; What is left before publishing: summary, key topics, the Golden 5 and the comparison with an earlier version.
+scr.report-review.back ;; חזרה לממצאים ;; Back to findings
+scr.report-review.continue ;; המשך לייצוא ;; Continue to Export
+scr.report-review.step.ready ;; מוכן לייצוא ;; Ready to export
+scr.report-review.step.warnings_one ;; אזהרה אחת ;; 1 warning
+scr.report-review.step.warnings_two ;; {count} אזהרות ;; {count} warnings
+scr.report-review.step.warnings_other ;; {count} אזהרות ;; {count} warnings
+scr.report-review.check.title ;; רשימת בדיקה לפני פרסום ;; Pre-publish checklist
+scr.report-review.check.summary ;; {ready} מתוך {total} בדיקות עברו ;; {ready} of {total} checks passed
+scr.report-review.check.statusDone ;; הושלם ;; Done
+scr.report-review.check.statusWarn ;; דורש תשומת לב ;; Needs attention
+scr.report-review.check.statusInfo ;; לידיעה ;; For your information
+scr.report-review.check.fix ;; לתיקון ;; Fix
+scr.report-review.check.open ;; פתיחה ;; Open
+scr.report-review.check.openMemory ;; לזיכרון המוצר ;; Open memory
+scr.report-review.check.detailsMissing ;; שדות חסרים בפרטי הדוח: {count} ;; Missing fields in the report details: {count}
+scr.report-review.check.detailsOk ;; פרטי הדוח הושלמו ;; Report details are complete
+scr.report-review.check.ownersMissing ;; ממצאים קריטיים ללא אחראי: {count} ;; Critical findings without an owner: {count}
+scr.report-review.check.ownersOk ;; לכל הממצאים הקריטיים יש אחראי ;; Every critical finding has an owner
+scr.report-review.check.loose ;; ממצאים עם התאמה חלקית שממתינים להחלטה: {count} ;; Loosely matched findings awaiting a decision: {count}
+scr.report-review.check.looseOk ;; אין התאמות חלקיות שממתינות להחלטה ;; No loose matches awaiting a decision
+scr.report-review.check.memory ;; רשומות זיכרון ללא התאמה בסריקה האחרונה: {count} ;; Memory entries with no match in the last scan: {count}
+scr.report-review.check.memoryOk ;; כל רשומות הזיכרון תואמות ממצאים ;; Every memory entry matches a finding
+scr.report-review.check.dismissed ;; הוצאו מהספירה: {excluded} מוחרגים, {acknowledged} מוכרים, {temporary} חריגים זמניים ;; Taken out of the count: {excluded} excluded, {acknowledged} acknowledged, {temporary} temporary
+scr.report-review.check.duplicates ;; זוגות ממצאים חשודים ככפילות: {count} ;; Suspected duplicate pairs: {count}
+scr.report-review.check.duplicatesOk ;; לא זוהו כפילויות ;; No duplicates detected
+scr.report-review.check.drafts ;; תקציר המנהלים עדיין טיוטה שלא נסקרה ;; The executive summary is still an unreviewed draft
+scr.report-review.check.draftsOk ;; תקציר המנהלים נסקר ואושר ;; The executive summary was reviewed and approved
+scr.report-review.check.temp ;; חריגים זמניים טרם נבדקו מול הגרסה הקודמת ;; Temporary exceptions were not checked against the previous version
+scr.report-review.check.tempOk ;; החריגים הזמניים נבדקו מול הגרסה הקודמת ;; Temporary exceptions were checked against the previous version
+scr.report-review.check.baseline ;; לא נבחרה גרסת בסיס להשוואה ;; No baseline version chosen for comparison
+scr.report-review.check.baselineOk ;; הדוח הושווה לגרסת בסיס ;; The report was compared with a baseline
+scr.report-review.check.nonBlocking ;; {count} אזהרות פתוחות. הן לא חוסמות את המעבר לייצוא. ;; {count} open warnings. They do not block the export.
+scr.report-review.check.allReady ;; הכול מוכן. אפשר להמשיך לייצוא. ;; Everything is ready. You can continue to export.
+scr.report-review.risk.title ;; למה הציון הוא {score}? ;; Why is the score {score}?
+scr.report-review.risk.subtitle ;; כל ממצא פעיל מוסיף נקודות לפי החומרה שלו. ;; Every active finding adds points by its severity.
+scr.report-review.risk.gauge ;; ציון הסיכון ;; Risk score
+scr.report-review.risk.table ;; פירוט הציון לפי חומרה ;; Score breakdown by severity
+scr.report-review.risk.formula ;; ממצאים × משקל ;; findings × weight
+scr.report-review.risk.share ;; תרומה לציון ;; Contribution
+scr.report-review.risk.points ;; נקודות ;; Points
+scr.report-review.risk.exceptions ;; חריגים, מוכרים ומוחרגים: {count} ממצאים ;; Exceptions, acknowledged and excluded: {count} findings
+scr.report-review.risk.total ;; סך הכול ;; Total
+scr.report-review.risk.bands ;; דרגות סיכון ;; Risk tiers
+scr.report-review.risk.explain ;; משקלות: קריטי 4, גבוה 3, בינוני 2, נמוך 1, מידע 0. ממצאים שהוצאו מהספירה (חריג, הכרה, החרגה) מקבלים 0. ;; Weights: critical 4, high 3, medium 2, low 1, info 0. Findings taken out of the count (exception, acknowledged, excluded) score 0.
+scr.report-review.summary.title ;; תקציר מנהלים ;; Executive summary
+scr.report-review.summary.subtitle ;; הטקסט הראשון שהקורא רואה אחרי עמוד השער. ;; The first text the reader sees after the cover.
+scr.report-review.summary.generate ;; יצירה ב-AI ;; Generate with AI
+scr.report-review.summary.regenerate ;; יצירה מחדש ;; Regenerate
+scr.report-review.summary.step1 ;; אוסף סטטיסטיקות מהדוח… ;; Collecting statistics from the report…
+scr.report-review.summary.step2 ;; כותב טיוטה… ;; Writing a draft…
+scr.report-review.summary.step3 ;; בודק עקביות מול הממצאים… ;; Checking consistency with the findings…
+scr.report-review.summary.proposal ;; טיוטה שנוצרה ב-AI ;; AI-generated draft
+scr.report-review.summary.accept ;; החלפת התקציר בטיוטה ;; Replace the summary with the draft
+scr.report-review.summary.model ;; נוצר בעזרת {model}. המודל נבחר בתפריט הפרופיל. ;; Generated with {model}. The model is chosen in the profile menu.
+scr.report-review.summary.approve ;; קראתי את התקציר ואני מאשר אותו ;; I read the summary and approve it
+scr.report-review.summary.words ;; {count} מילים ;; {count} words
+scr.report-review.topics.title ;; נושאים מרכזיים ;; Key topics
+scr.report-review.topics.subtitle ;; {count} נושאים יוצגו אחרי התקציר. ;; {count} topics appear after the summary.
+scr.report-review.topics.add ;; הוספת נושא ;; Add topic
+scr.report-review.topics.suggestions ;; הצעות AI מתוך הממצאים ;; AI suggestions from the findings
+scr.report-review.topics.topicTitle ;; כותרת הנושא ;; Topic title
+scr.report-review.topics.topicBody ;; תיאור קצר ;; Short description
+scr.report-review.topics.up ;; הזזה למעלה ;; Move up
+scr.report-review.topics.down ;; הזזה למטה ;; Move down
+scr.report-review.topics.remove ;; הסרת הנושא ;; Remove topic
+scr.report-review.golden.title ;; חמשת הגדולים ;; Golden 5
+scr.report-review.golden.subtitle ;; חמשת הממצאים שמוצגים בפתיחת הדוח. נבחרים אוטומטית לפי חומרה ועדיפות; אפשר לקבע, להזיז או להוציא. ;; The five findings shown at the start of the report. Picked automatically by severity and priority; pin, reorder or exclude them.
+scr.report-review.golden.pin ;; קיבוע ;; Pin
+scr.report-review.golden.unpin ;; ביטול קיבוע ;; Unpin
+scr.report-review.golden.up ;; הזזה למעלה ;; Move up
+scr.report-review.golden.down ;; הזזה למטה ;; Move down
+scr.report-review.golden.exclude ;; הוצאה מהחמישה ;; Exclude
+scr.report-review.golden.include ;; החזרה ;; Include again
+scr.report-review.golden.preview ;; תצוגה מקדימה ;; Live preview
+scr.report-review.golden.previewTitle ;; הממצאים החשובים ביותר ;; The most important findings
+scr.report-review.options.title ;; אפשרויות הדוח ;; Report options
+scr.report-review.options.sort ;; מיון הממצאים לפי חומרה ;; Sort findings by severity
+scr.report-review.options.sortHint ;; מהקריטי אל המידע, בכל פרק. ;; From critical to info, in each chapter.
+scr.report-review.options.regression ;; פרק השוואה לגרסה קודמת ;; Regression chapter
+scr.report-review.options.regressionHint ;; מוסיף לדוח את הממצאים שחזרו ואת המגמה. ;; Adds the returned findings and the trend to the report.
+scr.report-review.options.language ;; שפת הדוח ;; Report language
+scr.report-review.options.languageHint ;; מסונכרנת עם פרטי הדוח. ;; Kept in sync with the report details.
+scr.report-review.baseline.title ;; השוואה לגרסת בסיס ;; Baseline and regression
+scr.report-review.baseline.subtitle ;; מה השתנה מאז הגרסה שנבחרה, ואילו ממצאים חזרו אחרי שנסגרו. ;; What changed since the chosen version, and which findings came back after being closed.
+scr.report-review.baseline.pick ;; גרסת בסיס ;; Baseline version
+scr.report-review.baseline.none ;; ללא השוואה ;; No comparison
+scr.report-review.baseline.noneWarn ;; ללא גרסת בסיס הדוח לא יכלול פרק השוואה. ;; Without a baseline the report has no comparison chapter.
+scr.report-review.baseline.riskMove ;; ציון הסיכון: {from} בגרסת הבסיס, {to} בטיוטה הנוכחית. ;; Risk score: {from} in the baseline, {to} in the current draft.
+scr.report-review.baseline.new ;; ממצאים חדשים ;; New findings
+scr.report-review.baseline.fixed ;; ממצאים שנסגרו ;; Fixed findings
+scr.report-review.baseline.changed ;; ממצאים ששונו ;; Changed findings
+scr.report-review.baseline.zombies ;; ממצאים שחזרו ;; Returned findings
+scr.report-review.baseline.zombiesTitle ;; ממצאים שחזרו אחרי שנסגרו ;; Findings that came back after being closed
+scr.report-review.baseline.zombiesHint ;; נסגרו בגרסה קודמת ופתוחים שוב בטיוטה. כדאי לבדוק מה גרם לחזרה. ;; Closed in an earlier version and open again in the draft. Worth checking what brought them back.
+scr.report-review.baseline.zombiesNone ;; לא חזרו ממצאים שנסגרו ;; No closed findings came back
+scr.report-review.baseline.lastOpen ;; פתוח לאחרונה ב ;; Last open in
+scr.report-review.baseline.closedIn ;; נסגר ב ;; Closed in
+scr.report-review.baseline.trendTitle ;; פסקת מגמה (AI) ;; Trend paragraph (AI)
+scr.report-review.baseline.trendRegenerate ;; יצירה מחדש ;; Regenerate
+scr.report-review.baseline.trendLoading ;; יוצר פסקת מגמה… ;; Writing the trend paragraph…
+scr.report-review.baseline.trendFail ;; יצירת הפסקה נכשלה ;; Could not write the paragraph
+scr.report-review.baseline.trendFailBody ;; שירות ה-AI לא הגיב. הדוח ייווצר בלי הפסקה אם לא תנסו שוב. ;; The AI service did not respond. The report is built without the paragraph unless you try again.
+scr.report-review.baseline.trendNone ;; אין נתוני השוואה לגרסה הזו. ;; There is no comparison data for this version.
+scr.report-review.baseline.trendMajor ;; ההשוואה בין {baseline} ל-{current} חוצה גרסה ראשית, ולכן פסקת המגמה לא נוצרת. ;; The comparison between {baseline} and {current} crosses a major version, so no trend paragraph is written.
+scr.report-review.baseline.trendNote ;; פסקת המגמה נוצרת רק בהשוואה בין גרסאות משנה של אותה גרסה ראשית. ;; The trend paragraph is only written when comparing minor versions of the same major version.

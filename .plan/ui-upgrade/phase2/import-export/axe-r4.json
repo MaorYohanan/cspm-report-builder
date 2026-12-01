@@ -1,0 +1,82 @@
+{
+  "generatedAt": "2026-11-30T14:43:29.330Z",
+  "base": "http://127.0.0.1:5178",
+  "options": {
+    "only": "overview,report-wiz-import,report-export,library",
+    "themes": [
+      "studio"
+    ],
+    "langs": [
+      "he"
+    ],
+    "states": [
+      "readonly"
+    ],
+    "density": [
+      "comfortable"
+    ],
+    "axe": true
+  },
+  "totals": {
+    "jobs": 4,
+    "failed": 0,
+    "seconds": 13,
+    "axeViolations": 0,
+    "axeSeriousOrCritical": 0,
+    "consoleErrors": 0
+  },
+  "results": [
+    {
+      "screen": "overview",
+      "area": "overview",
+      "theme": "studio",
+      "lang": "he",
+      "state": "readonly",
+      "density": "comfortable",
+      "file": "overview-overview-studio-he-readonly.png",
+      "height": 2139,
+      "ms": 10619,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-wiz-import",
+      "area": "report",
+      "theme": "studio",
+      "lang": "he",
+      "state": "readonly",
+      "density": "comfortable",
+      "file": "report-report-wiz-import-studio-he-readonly.png",
+      "height": 1010,
+      "ms": 6180,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-export",
+      "area": "report",
+      "theme": "studio",
+      "lang": "he",
+      "state": "readonly",
+      "density": "comfortable",
+      "file": "report-report-export-studio-he-readonly.png",
+      "height": 1724,
+      "ms": 7573,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "library",
+      "area": "library",
+      "theme": "studio",
+      "lang": "he",
+      "state": "readonly",
+      "density": "comfortable",
+      "file": "library-library-studio-he-readonly.png",
+      "height": 1176,
+      "ms": 6529,
+      "consoleErrors": [],
+      "axe": []
+    }
+  ]
+}

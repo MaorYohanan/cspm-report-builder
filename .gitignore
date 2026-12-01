@@ -71,3 +71,6 @@ coverage/
 # Corporate TLS-inspection CA used only for local Docker builds (see Dockerfile)
 certs/*.crt
 certs/*.pem
+
+# Frontend (React/Vite) build output
+frontend/dist/

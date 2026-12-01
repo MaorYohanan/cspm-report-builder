@@ -1,0 +1,102 @@
+/* Base layer: document defaults, focus ring, selection, scrollbar, reduced motion, bidi helpers.
+   Tailwind's preflight (imported in index.css) is the CSS reset. */
+html {
+  -webkit-text-size-adjust: 100%;
+  color-scheme: light;
+  background: var(--bg-base);
+}
+
+html[data-theme="dark"],
+html[data-theme="command"] {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  min-block-size: 100vh;
+  background: var(--bg-base);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  font-weight: var(--fw-regular);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizelegibility;
+}
+
+/* Visible keyboard focus on everything interactive; chrome gets its own ring colour. */
+:where(a, button, input, select, textarea, summary, [tabindex], [role="button"], [role="menuitem"], [role="tab"], [role="option"], [role="row"]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+:where(.chrome) :focus-visible {
+  outline-color: var(--sidebar-focus-ring);
+}
+
+::selection {
+  background: var(--accent-tint);
+  color: var(--text);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+/* Bidi helpers: IDs/codes render LTR and isolated inside RTL text. */
+bdi,
+.ltr {
+  unicode-bidi: isolate;
+}
+
+.ltr {
+  direction: ltr;
+}
+
+.mono-pill {
+  display: inline-block;
+  direction: ltr;
+  unicode-bidi: isolate;
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* Hebrew/long-form reading text (detail panes). */
+.reading {
+  font-size: var(--fs-lg);
+  line-height: var(--lh-read);
+}
+
+.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Directional icons flip in RTL. */
+[dir="rtl"] .flip-rtl {
+  transform: scaleX(-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

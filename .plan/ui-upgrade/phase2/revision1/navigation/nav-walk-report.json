@@ -1,0 +1,301 @@
+{
+  "port": 5183,
+  "failures": 0,
+  "axeTotal": 0,
+  "log": [
+    {
+      "name": "sidebar Governance -> Exceptions, tabs visible, Exceptions marked current",
+      "ok": true
+    },
+    {
+      "name": "tab Filter rules -> page, tab Memory -> page, highlight follows",
+      "ok": true
+    },
+    {
+      "name": "sidebar Admin -> Users; tabs Templates, Audit log, Backup",
+      "ok": true
+    },
+    {
+      "name": "sidebar Current report -> Findings; stepper Details, Review, Export; Wiz import from Details",
+      "ok": true
+    },
+    {
+      "name": "sidebar Overview then Current report resumes the last step (Export)",
+      "ok": true
+    },
+    {
+      "name": "sidebar Products -> registry; product name -> product page; tabs; switcher",
+      "ok": true
+    },
+    {
+      "name": "sidebar Library",
+      "ok": true
+    },
+    {
+      "name": "palette lists all pages by area; an item navigates",
+      "ok": true
+    },
+    {
+      "name": "palette: Import from Wiz page and Add a finding (slide-over route)",
+      "ok": true
+    },
+    {
+      "name": "G then O goes to Overview",
+      "ok": true
+    },
+    {
+      "name": "Overview: continue card goes to the current step; scans table product -> product page",
+      "ok": true
+    },
+    {
+      "name": "profile menu: demo-only section (screens index, view as) and sign out -> login -> trouble -> access denied -> overview",
+      "ok": true
+    },
+    {
+      "name": "profile menu: View as Viewer keeps the page and hides Admin",
+      "ok": true
+    },
+    {
+      "name": "unknown address -> designed not-found page inside the shell, link home",
+      "ok": true
+    },
+    {
+      "name": "sidebar Governance -> Exceptions, tabs visible, Exceptions marked current",
+      "ok": true
+    },
+    {
+      "name": "tab Filter rules -> page, tab Memory -> page, highlight follows",
+      "ok": true
+    },
+    {
+      "name": "sidebar Admin -> Users; tabs Templates, Audit log, Backup",
+      "ok": true
+    },
+    {
+      "name": "sidebar Current report -> Findings; stepper Details, Review, Export; Wiz import from Details",
+      "ok": true
+    },
+    {
+      "name": "sidebar Overview then Current report resumes the last step (Export)",
+      "ok": true
+    },
+    {
+      "name": "sidebar Products -> registry; product name -> product page; tabs; switcher",
+      "ok": true
+    },
+    {
+      "name": "sidebar Library",
+      "ok": true
+    },
+    {
+      "name": "palette lists all pages by area; an item navigates",
+      "ok": true
+    },
+    {
+      "name": "palette: Import from Wiz page and Add a finding (slide-over route)",
+      "ok": true
+    },
+    {
+      "name": "G then O goes to Overview",
+      "ok": true
+    },
+    {
+      "name": "Overview: continue card goes to the current step; scans table product -> product page",
+      "ok": true
+    },
+    {
+      "name": "profile menu: demo-only section (screens index, view as) and sign out -> login -> trouble -> access denied -> overview",
+      "ok": true
+    },
+    {
+      "name": "profile menu: View as Viewer keeps the page and hides Admin",
+      "ok": true
+    },
+    {
+      "name": "unknown address -> designed not-found page inside the shell, link home",
+      "ok": true
+    },
+    {
+      "name": "sidebar Governance -> Exceptions, tabs visible, Exceptions marked current",
+      "ok": true
+    },
+    {
+      "name": "tab Filter rules -> page, tab Memory -> page, highlight follows",
+      "ok": true
+    },
+    {
+      "name": "sidebar Admin -> Users; tabs Templates, Audit log, Backup",
+      "ok": true
+    },
+    {
+      "name": "sidebar Current report -> Findings; stepper Details, Review, Export; Wiz import from Details",
+      "ok": true
+    },
+    {
+      "name": "sidebar Overview then Current report resumes the last step (Export)",
+      "ok": true
+    },
+    {
+      "name": "sidebar Products -> registry; product name -> product page; tabs; switcher",
+      "ok": true
+    },
+    {
+      "name": "sidebar Library",
+      "ok": true
+    },
+    {
+      "name": "palette lists all pages by area; an item navigates",
+      "ok": true
+    },
+    {
+      "name": "palette: Import from Wiz page and Add a finding (slide-over route)",
+      "ok": true
+    },
+    {
+      "name": "G then O goes to Overview",
+      "ok": true
+    },
+    {
+      "name": "Overview: continue card goes to the current step; scans table product -> product page",
+      "ok": true
+    },
+    {
+      "name": "profile menu: demo-only section (screens index, view as) and sign out -> login -> trouble -> access denied -> overview",
+      "ok": true
+    },
+    {
+      "name": "profile menu: View as Viewer keeps the page and hides Admin",
+      "ok": true
+    },
+    {
+      "name": "unknown address -> designed not-found page inside the shell, link home",
+      "ok": true
+    },
+    {
+      "name": "viewer: Admin item is not in the sidebar",
+      "ok": true
+    },
+    {
+      "name": "viewer: sidebar to Governance keeps ?role=viewer",
+      "ok": true
+    },
+    {
+      "name": "viewer: section tab keeps ?role=viewer",
+      "ok": true
+    },
+    {
+      "name": "viewer: an admin address shows Access denied inside the shell (no Admin tabs)",
+      "ok": true
+    },
+    {
+      "name": "viewer: Admin item is not in the sidebar",
+      "ok": true
+    },
+    {
+      "name": "viewer: sidebar to Governance keeps ?role=viewer",
+      "ok": true
+    },
+    {
+      "name": "viewer: section tab keeps ?role=viewer",
+      "ok": true
+    },
+    {
+      "name": "viewer: an admin address shows Access denied inside the shell (no Admin tabs)",
+      "ok": true
+    }
+  ],
+  "axe": [
+    {
+      "label": "governance exceptions he-light",
+      "violations": []
+    },
+    {
+      "label": "admin users he-light",
+      "violations": []
+    },
+    {
+      "label": "report details he-light",
+      "violations": []
+    },
+    {
+      "label": "palette he-light",
+      "violations": []
+    },
+    {
+      "label": "profile menu he-light",
+      "violations": []
+    },
+    {
+      "label": "access-denied page he-light",
+      "violations": []
+    },
+    {
+      "label": "not-found he-light",
+      "violations": []
+    },
+    {
+      "label": "governance exceptions en-light",
+      "violations": []
+    },
+    {
+      "label": "admin users en-light",
+      "violations": []
+    },
+    {
+      "label": "report details en-light",
+      "violations": []
+    },
+    {
+      "label": "palette en-light",
+      "violations": []
+    },
+    {
+      "label": "profile menu en-light",
+      "violations": []
+    },
+    {
+      "label": "access-denied page en-light",
+      "violations": []
+    },
+    {
+      "label": "not-found en-light",
+      "violations": []
+    },
+    {
+      "label": "governance exceptions en-dark",
+      "violations": []
+    },
+    {
+      "label": "admin users en-dark",
+      "violations": []
+    },
+    {
+      "label": "report details en-dark",
+      "violations": []
+    },
+    {
+      "label": "palette en-dark",
+      "violations": []
+    },
+    {
+      "label": "profile menu en-dark",
+      "violations": []
+    },
+    {
+      "label": "access-denied page en-dark",
+      "violations": []
+    },
+    {
+      "label": "not-found en-dark",
+      "violations": []
+    },
+    {
+      "label": "access-denied-inline he-dark-viewer",
+      "violations": []
+    },
+    {
+      "label": "access-denied-inline en-light-viewer",
+      "violations": []
+    }
+  ]
+}

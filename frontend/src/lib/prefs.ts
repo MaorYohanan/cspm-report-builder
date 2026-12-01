@@ -1,0 +1,165 @@
+import { create } from 'zustand';
+
+/** The three themes. Renamed 2026-11-30 from studio / calm / command. */
+export type ThemeName = 'light' | 'soft' | 'dark';
+/** Old theme ids. Still ACCEPTED everywhere a theme is read (storage, URLs, test code, scripts) and normalised to a ThemeName. */
+export type LegacyThemeId = 'studio' | 'calm' | 'command';
+export type ThemePref = ThemeName | 'auto' | LegacyThemeId;
+export type Density = 'comfortable' | 'compact';
+export type Lang = 'he' | 'en';
+
+export interface Prefs {
+  theme: ThemePref;
+  density: Density;
+  lang: Lang;
+}
+
+/** What the UI offers (menus, galleries). Legacy ids are deliberately not listed. */
+export const THEME_PREFS: readonly (ThemeName | 'auto')[] = ['light', 'soft', 'dark', 'auto'];
+export const LEGACY_THEME_ALIASES: Readonly<Record<LegacyThemeId, ThemeName>> = { studio: 'light', calm: 'soft', command: 'dark' };
+export const DENSITIES: readonly Density[] = ['comfortable', 'compact'];
+export const LANGS: readonly Lang[] = ['he', 'en'];
+
+export const KEYS = {
+  theme: 'cspm2_theme',
+  density: 'cspm2_density',
+  lang: 'cspm2_lang',
+} as const;
+
+/** Legacy (static/js) keys, read once for migration and never deleted (the legacy UI runs side by side until cutover). */
+export const LEGACY_KEYS = { theme: 'cspm_theme', lang: 'ui-lang' } as const;
+
+const FALLBACK_THEME: ThemeName = 'light';
+export const DEFAULT_PREFS: Prefs = { theme: FALLBACK_THEME, density: 'comfortable', lang: 'he' };
+
+type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
+
+const isOneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
+
+function safeGet(storage: StorageLike, key: string): string | null {
+  try {
+    return storage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSet(storage: StorageLike, key: string, value: string): void {
+  try {
+    storage.setItem(key, value);
+  } catch {
+    /* storage unavailable (private mode / quota): preferences stay in memory only */
+  }
+}
+
+/** Normalise any accepted theme value (current or legacy id, or 'auto') to the current vocabulary. Unknown values -> null. */
+export function normalizeThemePref(value: unknown): ThemeName | 'auto' | null {
+  if (typeof value !== 'string') return null;
+  if (value === 'auto' || value === 'light' || value === 'soft' || value === 'dark') return value;
+  return (LEGACY_THEME_ALIASES as Record<string, ThemeName | undefined>)[value] ?? null;
+}
+
+/** Map a legacy (static/js) cspm_theme value to a theme id (light -> light, dark -> dark). */
+export function migrateLegacyTheme(legacy: string | null): ThemeName | null {
+  if (legacy === 'dark') return 'dark';
+  if (legacy === 'light') return 'light';
+  return null;
+}
+
+/** Read preferences, migrating legacy keys when no new key exists yet. Persists what it migrated. */
+export function readPrefs(storage: StorageLike): Prefs {
+  const prefs: Prefs = { ...DEFAULT_PREFS };
+
+  const stored = safeGet(storage, KEYS.theme);
+  const theme = normalizeThemePref(stored);
+  if (theme) {
+    prefs.theme = theme;
+    if (theme !== stored) safeSet(storage, KEYS.theme, theme); // an old id (studio / calm / command) is rewritten once
+  } else {
+    const migrated = migrateLegacyTheme(safeGet(storage, LEGACY_KEYS.theme));
+    if (migrated) {
+      prefs.theme = migrated;
+      safeSet(storage, KEYS.theme, migrated);
+    }
+  }
+
+  const lang = safeGet(storage, KEYS.lang);
+  if (isOneOf(LANGS, lang)) {
+    prefs.lang = lang;
+  } else {
+    const legacy = safeGet(storage, LEGACY_KEYS.lang);
+    if (isOneOf(LANGS, legacy)) {
+      prefs.lang = legacy;
+      safeSet(storage, KEYS.lang, legacy);
+    }
+  }
+
+  const density = safeGet(storage, KEYS.density);
+  if (isOneOf(DENSITIES, density)) prefs.density = density;
+
+  return prefs;
+}
+
+/** auto follows the OS: dark -> dark, light -> light. Legacy ids are mapped (studio -> light, calm -> soft, command -> dark). */
+export function resolveTheme(pref: ThemePref, prefersDark: boolean): ThemeName {
+  const p = normalizeThemePref(pref) ?? FALLBACK_THEME;
+  if (p === 'auto') return prefersDark ? 'dark' : 'light';
+  return p;
+}
+
+export function dirFor(lang: Lang): 'rtl' | 'ltr' {
+  return lang === 'he' ? 'rtl' : 'ltr';
+}
+
+/** Sets <html data-theme data-density lang dir>. Called before the first render (no flash, no inline script). */
+export function applyToDocument(prefs: Prefs, prefersDark: boolean, root: HTMLElement = document.documentElement): void {
+  root.dataset.theme = resolveTheme(prefs.theme, prefersDark);
+  root.dataset.density = prefs.density;
+  root.lang = prefs.lang;
+  root.dir = dirFor(prefs.lang);
+}
+
+interface PrefsState extends Prefs {
+  setTheme: (t: ThemePref) => void;
+  setDensity: (d: Density) => void;
+  setLang: (l: Lang) => void;
+}
+
+const browserStorage = (): StorageLike => (typeof localStorage === 'undefined' ? { getItem: () => null, setItem: () => undefined } : localStorage);
+const osPrefersDark = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+
+export const usePrefs = create<PrefsState>((set) => ({
+  ...readPrefs(browserStorage()),
+  setTheme: (value) => {
+    const theme = normalizeThemePref(value) ?? FALLBACK_THEME;
+    safeSet(browserStorage(), KEYS.theme, theme);
+    set({ theme });
+  },
+  setDensity: (density) => {
+    safeSet(browserStorage(), KEYS.density, density);
+    set({ density });
+  },
+  setLang: (lang) => {
+    safeSet(browserStorage(), KEYS.lang, lang);
+    set({ lang });
+  },
+}));
+
+/**
+ * Apply preferences to <html> immediately and keep it in sync (store changes + OS colour scheme for "auto").
+ * Call from main.tsx BEFORE the first render. Returns an unsubscribe function.
+ */
+export function initPrefs(): () => void {
+  const apply = () => {
+    const { theme, density, lang } = usePrefs.getState();
+    applyToDocument({ theme, density, lang }, osPrefersDark());
+  };
+  apply();
+  const unsub = usePrefs.subscribe(apply);
+  const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+  mq?.addEventListener('change', apply);
+  return () => {
+    unsub();
+    mq?.removeEventListener('change', apply);
+  };
+}

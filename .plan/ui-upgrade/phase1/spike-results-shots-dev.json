@@ -1,0 +1,18 @@
+{
+  "base": "http://127.0.0.1:5173",
+  "browser": "158.0.4370.45",
+  "date": "2026-11-30T11:49:33.414Z",
+  "shots": [
+    "C:\\Users\\maory\\Desktop\\github\\cspm-report-builder\\.plan\\ui-upgrade\\phase1\\shots\\kit-studio-he.png",
+    "C:\\Users\\maory\\Desktop\\github\\cspm-report-builder\\.plan\\ui-upgrade\\phase1\\shots\\spike-studio-he.png",
+    "C:\\Users\\maory\\Desktop\\github\\cspm-report-builder\\.plan\\ui-upgrade\\phase1\\shots\\kit-calm-he.png",
+    "C:\\Users\\maory\\Desktop\\github\\cspm-report-builder\\.plan\\ui-upgrade\\phase1\\shots\\spike-calm-he.png",
+    "C:\\Users\\maory\\Desktop\\github\\cspm-report-builder\\.plan\\ui-upgrade\\phase1\\shots\\kit-command-he.png",
+    "C:\\Users\\maory\\Desktop\\github\\cspm-report-builder\\.plan\\ui-upgrade\\phase1\\shots\\spike-command-he.png",
+    "C:\\Users\\maory\\Desktop\\github\\cspm-report-builder\\.plan\\ui-upgrade\\phase1\\shots\\kit-studio-en.png",
+    "C:\\Users\\maory\\Desktop\\github\\cspm-report-builder\\.plan\\ui-upgrade\\phase1\\shots\\spike-studio-en.png",
+    "C:\\Users\\maory\\Desktop\\github\\cspm-report-builder\\.plan\\ui-upgrade\\phase1\\shots\\spike-command-he-compact-grouped.png",
+    "C:\\Users\\maory\\Desktop\\github\\cspm-report-builder\\.plan\\ui-upgrade\\phase1\\shots\\shell-calm-he-focus.png",
+    "C:\\Users\\maory\\Desktop\\github\\cspm-report-builder\\.plan\\ui-upgrade\\phase1\\shots\\shell-calm-he-menu-open.png"
+  ]
+}

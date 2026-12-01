@@ -1,0 +1,188 @@
+{
+  "generatedAt": "2026-11-30T14:30:46.955Z",
+  "base": "http://127.0.0.1:5177",
+  "options": {
+    "only": "report-findings,report-details,report-review,report-finding-edit",
+    "themes": [
+      "studio",
+      "calm",
+      "command"
+    ],
+    "langs": [
+      "he"
+    ],
+    "states": [
+      "default"
+    ],
+    "density": [
+      "comfortable"
+    ],
+    "axe": true
+  },
+  "totals": {
+    "jobs": 12,
+    "failed": 0,
+    "seconds": 40.3,
+    "axeViolations": 0,
+    "axeSeriousOrCritical": 0,
+    "consoleErrors": 0
+  },
+  "results": [
+    {
+      "screen": "report-details",
+      "area": "report",
+      "theme": "studio",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-details-studio-he-default.png",
+      "height": 1956,
+      "ms": 7332,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-details",
+      "area": "report",
+      "theme": "calm",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-details-calm-he-default.png",
+      "height": 1956,
+      "ms": 7648,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-details",
+      "area": "report",
+      "theme": "command",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-details-command-he-default.png",
+      "height": 1956,
+      "ms": 8145,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-findings",
+      "area": "report",
+      "theme": "studio",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-findings-studio-he-default.png",
+      "height": 900,
+      "ms": 7073,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-findings",
+      "area": "report",
+      "theme": "calm",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-findings-calm-he-default.png",
+      "height": 900,
+      "ms": 8081,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-findings",
+      "area": "report",
+      "theme": "command",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-findings-command-he-default.png",
+      "height": 900,
+      "ms": 8436,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-finding-edit",
+      "area": "report",
+      "theme": "studio",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-finding-edit-studio-he-default.png",
+      "height": 900,
+      "ms": 7646,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-finding-edit",
+      "area": "report",
+      "theme": "calm",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-finding-edit-calm-he-default.png",
+      "height": 900,
+      "ms": 6262,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-finding-edit",
+      "area": "report",
+      "theme": "command",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-finding-edit-command-he-default.png",
+      "height": 900,
+      "ms": 6401,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-review",
+      "area": "report",
+      "theme": "studio",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-review-studio-he-default.png",
+      "height": 2850,
+      "ms": 6248,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-review",
+      "area": "report",
+      "theme": "calm",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-review-calm-he-default.png",
+      "height": 2850,
+      "ms": 7030,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-review",
+      "area": "report",
+      "theme": "command",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-review-command-he-default.png",
+      "height": 2850,
+      "ms": 6535,
+      "consoleErrors": [],
+      "axe": []
+    }
+  ]
+}

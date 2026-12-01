@@ -1,0 +1,159 @@
+import { useMemo, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
+import { useI18n } from '../../i18n';
+import { Card, EmptyState, ProgressBar, Skeleton, StatusBadge, Table, type TableColumn } from '../../kit/data';
+import { Button } from '../../kit/forms';
+import { AppLink } from '../../kit/layout';
+import { daysBetween, scanDue, TODAY, type ScanResult } from '../../mocks';
+import { ProductLayout } from '../_layouts';
+import { StateGate, useProductParam, useScreenState } from '../_lib';
+import { LocalIcon } from './_parts/common';
+import { NewScanDialog } from './_parts/NewScanDialog';
+import { ScanDrawer } from './_parts/ScanDrawer';
+import { ScanStatusBadge } from './_parts/ScanResultView';
+import { useProductsStore } from './_parts/store';
+
+function ScansSkeleton() {
+  const { t } = useI18n();
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-4" data-testid="state-loading">
+      <span className="sr-only">{t('scr.state.loading')}</span>
+      <Skeleton className="h-32 rounded-lg" />
+      <div className="flex flex-col gap-2 rounded-lg border border-hairline bg-surface p-4" aria-hidden="true">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-10" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <dt className="text-xs font-semibold text-muted">{label}</dt>
+      <dd className="text-md font-medium text-heading">{children}</dd>
+    </div>
+  );
+}
+
+export function ProductScans() {
+  const { t, tp, n, date } = useI18n();
+  const navigate = useNavigate();
+  const { canWrite, isEmpty: forcedEmpty } = useScreenState();
+  const { product: fixtureProduct } = useProductParam();
+  const product = useProductsStore((s) => s.products.find((p) => p.id === fixtureProduct.id)) ?? fixtureProduct;
+  const allScans = useProductsStore((s) => s.scans);
+  const scanSubs = useProductsStore((s) => s.scanSubs);
+  const scans = useMemo(() => (forcedEmpty ? [] : allScans.filter((x) => x.productId === product.id).sort((a, b) => b.startedAt.localeCompare(a.startedAt))), [allScans, product.id, forcedEmpty]);
+  const [modal, setModal] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const lastScan = forcedEmpty ? null : product.lastScan;
+  const due = scanDue(lastScan, product.scanFrequencyDays);
+  const elapsedDays = lastScan ? daysBetween(lastScan, TODAY) : product.scanFrequencyDays;
+  const dueText =
+    due.daysOverdue === null ? t('scr.product-scans.due.never') : due.daysOverdue > 0 ? t('scr.product-scans.due.overdue', { days: n(due.daysOverdue) }) : due.daysOverdue === 0 ? t('scr.product-scans.due.today') : t('scr.product-scans.due.in', { days: n(-due.daysOverdue) });
+
+  const openDraft = (version: string) => {
+    setModal(false);
+    setOpenId(null);
+    void navigate(`/mock/products/versions?product=${product.id}&focus=${version}`);
+  };
+
+  const when = (iso: string) => date(iso, { dateStyle: 'medium', timeStyle: 'short' });
+  const columns: TableColumn<ScanResult>[] = [
+    {
+      id: 'date',
+      header: t('scr.product-scans.col.date'),
+      cell: (s) => (
+        <button type="button" onClick={() => setOpenId(s.id)} className="kit-focus rounded-sm font-medium text-heading hover:text-accent hover:underline" aria-label={t('scr.product-scans.openResult', { date: when(s.startedAt) })}>
+          {when(s.startedAt)}
+        </button>
+      ),
+    },
+    { id: 'by', header: t('scr.product-scans.col.by'), cell: (s) => <span className="text-ink">{s.triggeredBy}</span> },
+    {
+      id: 'subs',
+      header: t('scr.product-scans.col.subs'),
+      cell: (s) => (
+        <span className="flex flex-wrap gap-1">
+          {(scanSubs[s.id] ?? []).map((id) => (
+            <span key={id} className="mono-pill">
+              <bdi dir="ltr">{id}</bdi>
+            </span>
+          ))}
+        </span>
+      ),
+    },
+    { id: 'status', header: t('scr.product-scans.col.status'), cell: (s) => <ScanStatusBadge status={s.status} /> },
+    { id: 'findings', header: t('scr.product-scans.col.findings'), align: 'end', cell: (s) => <span className="tabular-nums">{s.status === 'running' ? '—' : n(s.imported)}</span> },
+    { id: 'excluded', header: t('scr.product-scans.col.excluded'), align: 'end', cell: (s) => <span className="tabular-nums text-muted">{s.status === 'running' ? '—' : n(s.excludedByRules)}</span> },
+    {
+      id: 'draft',
+      header: t('scr.product-scans.col.draft'),
+      cell: (s) =>
+        s.draftVersion ? (
+          <AppLink to={`/mock/products/versions?product=${product.id}&focus=${s.draftVersion}`} className="kit-focus inline-flex items-center gap-1 rounded-sm font-medium text-accent hover:text-accent-hover hover:underline">
+            <span className="font-mono">
+              <bdi dir="ltr">v{s.draftVersion}</bdi>
+            </span>
+          </AppLink>
+        ) : (
+          <span className="text-subtle">—</span>
+        ),
+    },
+  ];
+
+  const startButton = canWrite ? (
+    <Button variant="primary" iconStart={<LocalIcon name="play" />} onClick={() => setModal(true)}>
+      {t('scr.product-scans.start')}
+    </Button>
+  ) : undefined;
+
+  return (
+    <ProductLayout width="wide">
+      <StateGate empty={false} skeleton={<ScansSkeleton />} onRetry={() => void navigate(0)}>
+        <div className="flex flex-col gap-5">
+          <Card edge={due.status === 'overdue' ? { tier: 4 } : due.status === 'dueThisMonth' ? { tier: 2 } : { tier: 1 }} title={t('scr.product-scans.due.title')} actions={startButton}>
+            <div className="flex flex-col gap-4">
+              <dl className="grid grid-cols-4 gap-6">
+                <Fact label={t('scr.product-scans.due.status')}>
+                  <StatusBadge status={due.status} />
+                </Fact>
+                <Fact label={t('scr.product-scans.due.next')}>
+                  {due.nextDue ? (
+                    <>
+                      {date(due.nextDue)}
+                      <span className="block text-sm font-normal text-muted">{dueText}</span>
+                    </>
+                  ) : (
+                    <span className="text-muted">{dueText}</span>
+                  )}
+                </Fact>
+                <Fact label={t('scr.product-scans.due.last')}>{lastScan ? date(lastScan) : t('scr.product-scans.due.never')}</Fact>
+                <Fact label={t('scr.product-scans.due.freq')}>{t('scr.products-registry.freqDays', { count: n(product.scanFrequencyDays) })}</Fact>
+              </dl>
+              {lastScan && <ProgressBar value={Math.min(elapsedDays, product.scanFrequencyDays)} max={product.scanFrequencyDays} label={t('scr.product-scans.due.progress')} tone={due.status === 'overdue' ? 'danger' : due.status === 'dueThisMonth' ? 'warning' : 'success'} />}
+            </div>
+          </Card>
+
+          <Card title={t('scr.product-scans.history.title')} subtitle={tp('scr.product-scans.history.subtitle', scans.length)} flush bodyClassName="overflow-hidden rounded-b-lg pt-3">
+            {scans.length === 0 ? (
+              <EmptyState
+                icon="clock"
+                title={t('scr.product-scans.empty.title')}
+                hint={t('scr.product-scans.empty.hint')}
+                actions={startButton}
+              />
+            ) : (
+              <Table data={scans} columns={columns} getRowId={(s) => s.id} caption={t('scr.product-scans.history.title')} />
+            )}
+          </Card>
+        </div>
+      </StateGate>
+      <NewScanDialog product={product} open={modal} onClose={() => setModal(false)} onOpenDraft={openDraft} />
+      <ScanDrawer scan={scans.find((s) => s.id === openId) ?? null} onClose={() => setOpenId(null)} onOpenDraft={openDraft} />
+    </ProductLayout>
+  );
+}

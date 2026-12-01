@@ -1,0 +1,107 @@
+/* Row and item states. Five states, never confusable (see tokens.contrast.test.ts for the colour distances):
+     normal      the table surface
+     hover       neutral wash (--bg-hover) + THIN 2px inline-start bar in --row-hover-indicator (never the accent)
+     selected    accent tint (--bg-selected) + HEAVY 4px solid accent bar in --row-selected-indicator (+ the checkbox / check mark)
+     group head  a bar, not a row: sunken --bg-group-header, strong rules above and below, small semibold label with the
+                 count, no hover reaction, no bar (use .row-group)
+     dimmed      --bg-dimmed surface, --text-dimmed text, dashed bottom rule, desaturated content; hover still shows the cue
+   Colour is never the only signal: bar width, rules, dashes and check marks carry the same information.
+   Usage: .row-state on table / list rows (add .row-static to rows that are not interactive: no hover cue) (state from :hover, aria-selected|aria-current|data-selected="true", data-dimmed="true");
+          .pick-item on menu / listbox / palette items (state from :hover, data-highlighted, data-selected="true" = cmdk highlight;
+          "chosen" items use data-state="checked" or data-chosen="true").
+   --row-bar-offset moves the bar inward when the row already has an edge bar (e.g. the severity edge). */
+@layer components {
+  .row-state,
+  .pick-item {
+    position: relative;
+  }
+
+  .row-state::before,
+  .pick-item::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: var(--row-bar-offset, 0);
+    inline-size: 0;
+    background-color: var(--row-hover-indicator);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .pick-item::before {
+    inset-block: 4px;
+    border-radius: var(--radius-pill);
+  }
+
+  /* dimmed (hidden / excluded / acknowledged): recessed, quiet, but still readable (--text-dimmed is contrast-gated) */
+  .row-state[data-dimmed="true"] {
+    background-color: var(--bg-dimmed);
+    color: var(--text-dimmed);
+    border-block-end-style: dashed;
+  }
+
+  .row-state[data-dimmed="true"] > :not([aria-hidden="true"]) {
+    filter: saturate(0.5);
+  }
+
+  /* hover (also on dimmed rows) */
+  .row-state:not(.row-static):hover,
+  .row-state[data-preview-hover="true"],
+  .pick-item:hover:not([aria-disabled="true"], [data-disabled]),
+  .pick-item[data-highlighted],
+  .pick-item[data-state="open"],
+  .pick-item[data-selected="true"] {
+    background-color: var(--bg-hover);
+  }
+
+  .row-state:not(.row-static):hover::before,
+  .row-state[data-preview-hover="true"]::before,
+  .pick-item:hover:not([aria-disabled="true"], [data-disabled])::before,
+  .pick-item[data-highlighted]::before,
+  .pick-item[data-state="open"]::before,
+  .pick-item[data-selected="true"]::before {
+    inline-size: var(--row-hover-bar-w);
+  }
+
+  /* selected / active / chosen */
+  .row-state[aria-selected="true"],
+  .row-state[aria-current="true"],
+  .row-state[data-selected="true"],
+  .pick-item[data-state="checked"],
+  .pick-item[data-chosen="true"] {
+    background-color: var(--bg-selected);
+  }
+
+  .row-state[aria-selected="true"]::before,
+  .row-state[aria-current="true"]::before,
+  .row-state[data-selected="true"]::before,
+  .pick-item[data-state="checked"]::before,
+  .pick-item[data-chosen="true"]::before {
+    inline-size: var(--row-selected-bar-w);
+    background-color: var(--row-selected-indicator);
+  }
+
+  /* pointer over a selected row: keep the selection tint and the heavy bar, add a thin hover-coloured outline so the
+     pointer position is still visible inside a block of selected rows. */
+  .row-state[aria-selected="true"]:hover,
+  .row-state[aria-current="true"]:hover,
+  .row-state[data-selected="true"]:hover,
+  .row-state[data-selected="true"][data-preview-hover="true"] {
+    outline: 1px solid var(--row-hover-indicator);
+    outline-offset: -1px;
+  }
+
+  /* highlighted AND chosen menu item: hover wash for "the pointer is here", selected bar for "this is the current value" */
+  .pick-item[data-state="checked"][data-highlighted],
+  .pick-item[data-chosen="true"][data-highlighted] {
+    background-color: var(--bg-hover);
+  }
+
+  /* group header: a structural bar. Not interactive, so no hover rule at all. */
+  .row-group {
+    background-color: var(--bg-group-header);
+    color: var(--text-muted);
+    border-block: 1px solid var(--border-strong);
+    cursor: default;
+  }
+}

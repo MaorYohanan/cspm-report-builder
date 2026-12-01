@@ -1,0 +1,54 @@
+{
+  "generatedAt": "2026-11-30T14:28:42.461Z",
+  "base": "http://127.0.0.1:5177",
+  "options": {
+    "only": "report-finding-edit,report-review",
+    "themes": [
+      "calm"
+    ],
+    "langs": [
+      "he"
+    ],
+    "states": [
+      "default"
+    ],
+    "density": [
+      "comfortable"
+    ],
+    "axe": false
+  },
+  "totals": {
+    "jobs": 2,
+    "failed": 0,
+    "seconds": 8.1,
+    "axeViolations": 0,
+    "axeSeriousOrCritical": 0,
+    "consoleErrors": 0
+  },
+  "results": [
+    {
+      "screen": "report-finding-edit",
+      "area": "report",
+      "theme": "calm",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-finding-edit-calm-he-default.png",
+      "height": 900,
+      "ms": 3335,
+      "consoleErrors": []
+    },
+    {
+      "screen": "report-review",
+      "area": "report",
+      "theme": "calm",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-review-calm-he-default.png",
+      "height": 2850,
+      "ms": 2865,
+      "consoleErrors": []
+    }
+  ]
+}

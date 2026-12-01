@@ -1,0 +1,282 @@
+/* Entry stylesheet: tokens first, then Tailwind (theme mapped to semantic CSS variables), then base. */
+@layer theme, base, components, utilities;
+
+@import "./fonts.css";
+@import "./tokens/primitives.css";
+@import "./tokens/density.css";
+@import "./tokens/themes/light.css";
+@import "./tokens/themes/soft.css";
+@import "./tokens/themes/dark.css";
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "./base.css";
+@import "./rows.css";
+
+/* Drop Tailwind's default palette/scales so only semantic tokens exist (no bg-red-500, no rounded-lg drift). */
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --font-*: initial;
+  --spacing: 4px;
+}
+
+@theme inline {
+  /* surfaces */
+  --color-base: var(--bg-base);
+  --color-surface: var(--bg-surface);
+  --color-raised: var(--bg-raised);
+  --color-input: var(--bg-input);
+  --color-sunken: var(--bg-sunken);
+  --color-hover: var(--bg-hover);
+  --color-selected: var(--bg-selected);
+  --color-group-header: var(--bg-group-header);
+  --color-dimmed-surface: var(--bg-dimmed);
+  --color-row-hover-bar: var(--row-hover-indicator);
+  --color-row-selected-bar: var(--row-selected-indicator);
+  --color-scrim: var(--scrim);
+
+  /* sidebar chrome */
+  --color-sidebar: var(--sidebar-bg);
+  --color-sidebar-text: var(--sidebar-text);
+  --color-sidebar-strong: var(--sidebar-text-strong);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-hover: var(--sidebar-hover-bg);
+  --color-sidebar-active: var(--sidebar-active-bg);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-indicator: var(--sidebar-indicator);
+  --color-sidebar-badge-danger: var(--sidebar-badge-danger-bg);
+  --color-sidebar-badge-danger-fg: var(--sidebar-badge-danger-fg);
+  --color-sidebar-badge-neutral: var(--sidebar-badge-neutral-bg);
+  --color-sidebar-badge-neutral-fg: var(--sidebar-badge-neutral-fg);
+
+  /* text */
+  --color-ink: var(--text);
+  --color-muted: var(--text-muted);
+  --color-subtle: var(--text-subtle);
+  --color-dimmed: var(--text-dimmed);
+  --color-heading: var(--text-heading);
+  --color-on-accent: var(--text-on-accent);
+
+  /* lines */
+  --color-hairline: var(--border);
+  --color-hairline-strong: var(--border-strong);
+  --color-control: var(--border-input);
+
+  /* accent */
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-tint: var(--accent-tint);
+  --color-focus: var(--focus-ring);
+
+  /* status */
+  --color-success: var(--success);
+  --color-success-tint: var(--success-tint);
+  --color-success-border: var(--success-border);
+  --color-warning: var(--warning);
+  --color-warning-tint: var(--warning-tint);
+  --color-warning-border: var(--warning-border);
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-tint: var(--danger-tint);
+  --color-danger-border: var(--danger-border);
+  --color-info: var(--info);
+  --color-info-tint: var(--info-tint);
+  --color-info-border: var(--info-border);
+
+  /* severity: bare name = text-safe colour (text-sev-critical), -solid = bars/dots, -tint = chip bg, -border */
+  --color-sev-critical: var(--sev-critical-text);
+  --color-sev-critical-solid: var(--sev-critical-solid);
+  --color-sev-critical-tint: var(--sev-critical-tint);
+  --color-sev-critical-border: var(--sev-critical-border);
+  --color-sev-high: var(--sev-high-text);
+  --color-sev-high-solid: var(--sev-high-solid);
+  --color-sev-high-tint: var(--sev-high-tint);
+  --color-sev-high-border: var(--sev-high-border);
+  --color-sev-medium: var(--sev-medium-text);
+  --color-sev-medium-solid: var(--sev-medium-solid);
+  --color-sev-medium-tint: var(--sev-medium-tint);
+  --color-sev-medium-border: var(--sev-medium-border);
+  --color-sev-low: var(--sev-low-text);
+  --color-sev-low-solid: var(--sev-low-solid);
+  --color-sev-low-tint: var(--sev-low-tint);
+  --color-sev-low-border: var(--sev-low-border);
+  --color-sev-info: var(--sev-info-text);
+  --color-sev-info-solid: var(--sev-info-solid);
+  --color-sev-info-tint: var(--sev-info-tint);
+  --color-sev-info-border: var(--sev-info-border);
+
+  /* risk tiers */
+  --color-tier-1: var(--tier-1);
+  --color-tier-1-tint: var(--tier-1-tint);
+  --color-tier-2: var(--tier-2);
+  --color-tier-2-tint: var(--tier-2-tint);
+  --color-tier-3: var(--tier-3);
+  --color-tier-3-tint: var(--tier-3-tint);
+  --color-tier-4: var(--tier-4);
+  --color-tier-4-tint: var(--tier-4-tint);
+
+  /* type */
+  --text-xs: var(--fs-xs);
+  --text-sm: var(--fs-sm);
+  --text-md: var(--fs-md);
+  --text-lg: var(--fs-lg);
+  --text-xl: var(--fs-xl);
+  --text-2xl: var(--fs-2xl);
+  --text-3xl: var(--fs-3xl);
+  --text-4xl: var(--fs-4xl);
+}
+
+@utility font-sans {
+  font-family: var(--font-sans);
+}
+
+@utility font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Radius, elevation and layering come from per-theme / primitive tokens. */
+@utility rounded-none {
+  border-radius: 0;
+}
+
+@utility rounded-s-none {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+@utility rounded-e-none {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+@utility rounded-xs {
+  border-radius: var(--radius-xs);
+}
+
+@utility rounded-sm {
+  border-radius: var(--radius-sm);
+}
+
+@utility rounded-md {
+  border-radius: var(--radius-md);
+}
+
+@utility rounded-lg {
+  border-radius: var(--radius-lg);
+}
+
+@utility rounded-xl {
+  border-radius: var(--radius-xl);
+}
+
+@utility rounded-pill {
+  border-radius: var(--radius-pill);
+}
+
+@utility rounded-s-xs {
+  border-start-start-radius: var(--radius-xs);
+  border-end-start-radius: var(--radius-xs);
+}
+
+@utility rounded-e-xs {
+  border-start-end-radius: var(--radius-xs);
+  border-end-end-radius: var(--radius-xs);
+}
+
+@utility rounded-s-sm {
+  border-start-start-radius: var(--radius-sm);
+  border-end-start-radius: var(--radius-sm);
+}
+
+@utility rounded-e-sm {
+  border-start-end-radius: var(--radius-sm);
+  border-end-end-radius: var(--radius-sm);
+}
+
+@utility rounded-s-md {
+  border-start-start-radius: var(--radius-md);
+  border-end-start-radius: var(--radius-md);
+}
+
+@utility rounded-e-md {
+  border-start-end-radius: var(--radius-md);
+  border-end-end-radius: var(--radius-md);
+}
+
+@utility rounded-s-lg {
+  border-start-start-radius: var(--radius-lg);
+  border-end-start-radius: var(--radius-lg);
+}
+
+@utility rounded-e-lg {
+  border-start-end-radius: var(--radius-lg);
+  border-end-end-radius: var(--radius-lg);
+}
+
+@utility rounded-s-xl {
+  border-start-start-radius: var(--radius-xl);
+  border-end-start-radius: var(--radius-xl);
+}
+
+@utility rounded-e-xl {
+  border-start-end-radius: var(--radius-xl);
+  border-end-end-radius: var(--radius-xl);
+}
+
+@utility rounded-s-pill {
+  border-start-start-radius: var(--radius-pill);
+  border-end-start-radius: var(--radius-pill);
+}
+
+@utility rounded-e-pill {
+  border-start-end-radius: var(--radius-pill);
+  border-end-end-radius: var(--radius-pill);
+}
+
+@utility shadow-0 {
+  box-shadow: var(--shadow-0);
+}
+
+@utility shadow-1 {
+  box-shadow: var(--shadow-1);
+}
+
+@utility shadow-2 {
+  box-shadow: var(--shadow-2);
+}
+
+@utility shadow-3 {
+  box-shadow: var(--shadow-3);
+}
+
+@utility z-base {
+  z-index: var(--z-base);
+}
+
+@utility z-sticky {
+  z-index: var(--z-sticky);
+}
+
+@utility z-dropdown {
+  z-index: var(--z-dropdown);
+}
+
+@utility z-overlay {
+  z-index: var(--z-overlay);
+}
+
+@utility z-modal {
+  z-index: var(--z-modal);
+}
+
+@utility z-toast {
+  z-index: var(--z-toast);
+}
+
+/* Density variants: structure reads the density attribute set on <html>. */
+@custom-variant compact (&:where([data-density="compact"], [data-density="compact"] *));
+@custom-variant comfortable (&:where([data-density="comfortable"], [data-density="comfortable"] *));

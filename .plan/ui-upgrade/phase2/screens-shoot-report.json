@@ -1,0 +1,188 @@
+{
+  "generatedAt": "2026-11-30T13:40:46.906Z",
+  "base": "http://127.0.0.1:5176",
+  "options": {
+    "only": "report-findings,product-versions,login",
+    "themes": [
+      "studio",
+      "command"
+    ],
+    "langs": [
+      "he"
+    ],
+    "states": [
+      "default",
+      "loading"
+    ],
+    "density": [
+      "comfortable"
+    ],
+    "axe": true
+  },
+  "totals": {
+    "jobs": 12,
+    "failed": 0,
+    "seconds": 14.8,
+    "axeViolations": 0,
+    "axeSeriousOrCritical": 0,
+    "consoleErrors": 0
+  },
+  "results": [
+    {
+      "screen": "report-findings",
+      "area": "report",
+      "theme": "studio",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-findings-studio-he-default.png",
+      "height": 900,
+      "ms": 4802,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-findings",
+      "area": "report",
+      "theme": "studio",
+      "lang": "he",
+      "state": "loading",
+      "density": "comfortable",
+      "file": "report-report-findings-studio-he-loading.png",
+      "height": 900,
+      "ms": 4009,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-findings",
+      "area": "report",
+      "theme": "command",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "report-report-findings-command-he-default.png",
+      "height": 900,
+      "ms": 4749,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "report-findings",
+      "area": "report",
+      "theme": "command",
+      "lang": "he",
+      "state": "loading",
+      "density": "comfortable",
+      "file": "report-report-findings-command-he-loading.png",
+      "height": 900,
+      "ms": 3820,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "product-versions",
+      "area": "products",
+      "theme": "studio",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "products-product-versions-studio-he-default.png",
+      "height": 900,
+      "ms": 3578,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "product-versions",
+      "area": "products",
+      "theme": "studio",
+      "lang": "he",
+      "state": "loading",
+      "density": "comfortable",
+      "file": "products-product-versions-studio-he-loading.png",
+      "height": 900,
+      "ms": 2783,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "product-versions",
+      "area": "products",
+      "theme": "command",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "products-product-versions-command-he-default.png",
+      "height": 900,
+      "ms": 4086,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "product-versions",
+      "area": "products",
+      "theme": "command",
+      "lang": "he",
+      "state": "loading",
+      "density": "comfortable",
+      "file": "products-product-versions-command-he-loading.png",
+      "height": 900,
+      "ms": 3382,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "login",
+      "area": "auth",
+      "theme": "studio",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "auth-login-studio-he-default.png",
+      "height": 900,
+      "ms": 4128,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "login",
+      "area": "auth",
+      "theme": "studio",
+      "lang": "he",
+      "state": "loading",
+      "density": "comfortable",
+      "file": "auth-login-studio-he-loading.png",
+      "height": 900,
+      "ms": 3139,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "login",
+      "area": "auth",
+      "theme": "command",
+      "lang": "he",
+      "state": "default",
+      "density": "comfortable",
+      "file": "auth-login-command-he-default.png",
+      "height": 900,
+      "ms": 3233,
+      "consoleErrors": [],
+      "axe": []
+    },
+    {
+      "screen": "login",
+      "area": "auth",
+      "theme": "command",
+      "lang": "he",
+      "state": "loading",
+      "density": "comfortable",
+      "file": "auth-login-command-he-loading.png",
+      "height": 900,
+      "ms": 2796,
+      "consoleErrors": [],
+      "axe": []
+    }
+  ]
+}

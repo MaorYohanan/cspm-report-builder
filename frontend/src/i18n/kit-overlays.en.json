@@ -1,0 +1,19 @@
+{
+  "kit.overlays.close": "Close",
+  "kit.overlays.confirm": "Confirm",
+  "kit.overlays.cancel": "Cancel",
+  "kit.overlays.ok": "OK",
+  "kit.overlays.prompt.required": "A value is required",
+  "kit.overlays.toast.region": "Notifications",
+  "kit.overlays.toast.close": "Dismiss notification",
+  "kit.overlays.toast.info": "Info",
+  "kit.overlays.toast.success": "Success",
+  "kit.overlays.toast.warning": "Warning",
+  "kit.overlays.toast.error": "Error",
+  "kit.overlays.palette.label": "Command palette",
+  "kit.overlays.palette.placeholder": "Search pages, findings and actions…",
+  "kit.overlays.palette.empty": "No results found",
+  "kit.overlays.palette.navigate": "Navigate",
+  "kit.overlays.palette.open": "Open",
+  "kit.overlays.palette.close": "Close"
+}

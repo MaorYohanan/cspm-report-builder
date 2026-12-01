@@ -1,0 +1,19 @@
+{
+  "kit.overlays.close": "סגירה",
+  "kit.overlays.confirm": "אישור",
+  "kit.overlays.cancel": "ביטול",
+  "kit.overlays.ok": "הבנתי",
+  "kit.overlays.prompt.required": "יש להזין ערך",
+  "kit.overlays.toast.region": "התראות",
+  "kit.overlays.toast.close": "סגירת ההודעה",
+  "kit.overlays.toast.info": "מידע",
+  "kit.overlays.toast.success": "הצלחה",
+  "kit.overlays.toast.warning": "אזהרה",
+  "kit.overlays.toast.error": "שגיאה",
+  "kit.overlays.palette.label": "לוח פקודות",
+  "kit.overlays.palette.placeholder": "חיפוש עמודים, ממצאים ופעולות…",
+  "kit.overlays.palette.empty": "לא נמצאו תוצאות",
+  "kit.overlays.palette.navigate": "ניווט",
+  "kit.overlays.palette.open": "פתיחה",
+  "kit.overlays.palette.close": "סגירה"
+}

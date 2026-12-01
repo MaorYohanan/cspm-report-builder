@@ -1,0 +1,218 @@
+[
+ {
+  "label": "details-he-light",
+  "violations": []
+ },
+ {
+  "label": "details-he-light-menu-open",
+  "violations": []
+ },
+ {
+  "label": "findings-he-light",
+  "violations": []
+ },
+ {
+  "label": "findings-he-light-menu-open",
+  "violations": []
+ },
+ {
+  "label": "review-he-light",
+  "violations": []
+ },
+ {
+  "label": "review-he-light-menu-open",
+  "violations": []
+ },
+ {
+  "label": "export-he-light",
+  "violations": []
+ },
+ {
+  "label": "export-he-light-menu-open",
+  "violations": []
+ },
+ {
+  "label": "wiz-he-light",
+  "violations": []
+ },
+ {
+  "label": "details-he-soft",
+  "violations": []
+ },
+ {
+  "label": "details-he-soft-menu-open",
+  "violations": []
+ },
+ {
+  "label": "findings-he-soft",
+  "violations": []
+ },
+ {
+  "label": "findings-he-soft-menu-open",
+  "violations": []
+ },
+ {
+  "label": "review-he-soft",
+  "violations": []
+ },
+ {
+  "label": "review-he-soft-menu-open",
+  "violations": []
+ },
+ {
+  "label": "export-he-soft",
+  "violations": []
+ },
+ {
+  "label": "export-he-soft-menu-open",
+  "violations": []
+ },
+ {
+  "label": "wiz-he-soft",
+  "violations": []
+ },
+ {
+  "label": "details-he-dark",
+  "violations": []
+ },
+ {
+  "label": "details-he-dark-menu-open",
+  "violations": []
+ },
+ {
+  "label": "findings-he-dark",
+  "violations": []
+ },
+ {
+  "label": "findings-he-dark-menu-open",
+  "violations": []
+ },
+ {
+  "label": "review-he-dark",
+  "violations": []
+ },
+ {
+  "label": "review-he-dark-menu-open",
+  "violations": []
+ },
+ {
+  "label": "export-he-dark",
+  "violations": []
+ },
+ {
+  "label": "export-he-dark-menu-open",
+  "violations": []
+ },
+ {
+  "label": "wiz-he-dark",
+  "violations": []
+ },
+ {
+  "label": "details-en-light",
+  "violations": []
+ },
+ {
+  "label": "details-en-light-menu-open",
+  "violations": []
+ },
+ {
+  "label": "findings-en-light",
+  "violations": []
+ },
+ {
+  "label": "findings-en-light-menu-open",
+  "violations": []
+ },
+ {
+  "label": "review-en-light",
+  "violations": []
+ },
+ {
+  "label": "review-en-light-menu-open",
+  "violations": []
+ },
+ {
+  "label": "export-en-light",
+  "violations": []
+ },
+ {
+  "label": "export-en-light-menu-open",
+  "violations": []
+ },
+ {
+  "label": "wiz-en-light",
+  "violations": []
+ },
+ {
+  "label": "details-en-soft",
+  "violations": []
+ },
+ {
+  "label": "details-en-soft-menu-open",
+  "violations": []
+ },
+ {
+  "label": "findings-en-soft",
+  "violations": []
+ },
+ {
+  "label": "findings-en-soft-menu-open",
+  "violations": []
+ },
+ {
+  "label": "review-en-soft",
+  "violations": []
+ },
+ {
+  "label": "review-en-soft-menu-open",
+  "violations": []
+ },
+ {
+  "label": "export-en-soft",
+  "violations": []
+ },
+ {
+  "label": "export-en-soft-menu-open",
+  "violations": []
+ },
+ {
+  "label": "wiz-en-soft",
+  "violations": []
+ },
+ {
+  "label": "details-en-dark",
+  "violations": []
+ },
+ {
+  "label": "details-en-dark-menu-open",
+  "violations": []
+ },
+ {
+  "label": "findings-en-dark",
+  "violations": []
+ },
+ {
+  "label": "findings-en-dark-menu-open",
+  "violations": []
+ },
+ {
+  "label": "review-en-dark",
+  "violations": []
+ },
+ {
+  "label": "review-en-dark-menu-open",
+  "violations": []
+ },
+ {
+  "label": "export-en-dark",
+  "violations": []
+ },
+ {
+  "label": "export-en-dark-menu-open",
+  "violations": []
+ },
+ {
+  "label": "wiz-en-dark",
+  "violations": []
+ }
+]

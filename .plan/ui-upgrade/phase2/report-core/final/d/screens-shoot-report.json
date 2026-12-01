@@ -1,0 +1,43 @@
+{
+  "generatedAt": "2026-11-30T14:31:45.339Z",
+  "base": "http://127.0.0.1:5177",
+  "options": {
+    "only": "report-findings",
+    "themes": [
+      "command"
+    ],
+    "langs": [
+      "he"
+    ],
+    "states": [
+      "default"
+    ],
+    "density": [
+      "compact"
+    ],
+    "axe": true
+  },
+  "totals": {
+    "jobs": 1,
+    "failed": 0,
+    "seconds": 8,
+    "axeViolations": 0,
+    "axeSeriousOrCritical": 0,
+    "consoleErrors": 0
+  },
+  "results": [
+    {
+      "screen": "report-findings",
+      "area": "report",
+      "theme": "command",
+      "lang": "he",
+      "state": "default",
+      "density": "compact",
+      "file": "report-report-findings-command-he-default-compact.png",
+      "height": 900,
+      "ms": 5992,
+      "consoleErrors": [],
+      "axe": []
+    }
+  ]
+}

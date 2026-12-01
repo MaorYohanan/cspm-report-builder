@@ -1,0 +1,107 @@
+/* THEME light (default): clean white paper on a warm canvas, ink-navy chrome, indigo accent.
+   Values derived from the contrast-checked Report Studio exploration. Hex only here; the contrast gate parses this file.
+   [data-theme="studio"] is a legacy alias (the theme was called studio before 2026-11-30). */
+:root,
+[data-theme="light"],
+[data-theme="studio"] {
+  color-scheme: light;
+
+  --bg-base: #f3f1eb;
+  --bg-surface: #fff;
+  --bg-raised: #fff;
+  --bg-input: #fff;
+  --bg-sunken: #ece9e1;
+  --bg-hover: #eff1f8;
+  --bg-selected: #e0e4f9;
+  --bg-group-header: #e8e5dc;
+  --bg-dimmed: #f4f2ec;
+  --row-hover-indicator: #6a748c;
+  --row-selected-indicator: #2c3c9e;
+  --scrim: rgb(11 21 48 / 0.55);
+
+  --sidebar-bg: #101d3b;
+  --sidebar-text: #c7d0e4;
+  --sidebar-text-strong: #fff;
+  --sidebar-muted: #9daac8;
+  --sidebar-hover-bg: #182850;
+  --sidebar-active-bg: #1f3263;
+  --sidebar-border: #26386a;
+  --sidebar-indicator: #d9a441;
+  --sidebar-focus-ring: #b2bbff;
+  --sidebar-badge-danger-bg: #f97066;
+  --sidebar-badge-danger-fg: #101d3b;
+  --sidebar-badge-neutral-bg: #c7d0e4;
+  --sidebar-badge-neutral-fg: #101d3b;
+
+  --border: #e0dcd1;
+  --border-strong: #c7c2b4;
+  --border-input: #7d879e;
+
+  --text: #16213a;
+  --text-muted: #4b5772;
+  --text-subtle: #5a6580;
+  --text-dimmed: #59647e;
+  --text-heading: #0b1530;
+  --text-on-accent: #fff;
+
+  --accent: #2c3c9e;
+  --accent-hover: #212e80;
+  --accent-tint: #e6e8f7;
+  --focus-ring: #3d4fd1;
+
+  --success: #1b7547;
+  --success-tint: #e3f3ea;
+  --success-border: #a5d3bc;
+  --warning: #8f5400;
+  --warning-tint: #fdf1d8;
+  --warning-border: #e9ce8b;
+  --danger: #b42318;
+  --danger-hover: #912018;
+  --danger-tint: #fdebe9;
+  --danger-border: #f2b8b2;
+  --info: #1f5aa6;
+  --info-tint: #e4eefa;
+  --info-border: #b3cdeb;
+
+  --sev-critical-solid: #b42318;
+  --sev-critical-tint: #fdebe9;
+  --sev-critical-text: #8e1c13;
+  --sev-critical-border: #f2b8b2;
+  --sev-high-solid: #d4580b;
+  --sev-high-tint: #ffeedc;
+  --sev-high-text: #8a3705;
+  --sev-high-border: #f5c79e;
+  --sev-medium-solid: #b07f0a;
+  --sev-medium-tint: #fbf3d6;
+  --sev-medium-text: #6b4b00;
+  --sev-medium-border: #e8d28a;
+  --sev-low-solid: #2f7f58;
+  --sev-low-tint: #e4f3eb;
+  --sev-low-text: #1b593a;
+  --sev-low-border: #a9d5bc;
+  --sev-info-solid: #6b7a92;
+  --sev-info-tint: #edf0f5;
+  --sev-info-text: #40506a;
+  --sev-info-border: #c5cedb;
+
+  --tier-1: #2f7f58;
+  --tier-1-tint: #e4f3eb;
+  --tier-2: #c2640a;
+  --tier-2-tint: #ffeedc;
+  --tier-3: #b42318;
+  --tier-3-tint: #fdebe9;
+  --tier-4: #7a1230;
+  --tier-4-tint: #f9e6ec;
+
+  --radius-xs: 3px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  --shadow-0: none;
+  --shadow-1: 0 1px 2px rgb(16 29 59 / 0.06), 0 0 0 1px rgb(16 29 59 / 0.03);
+  --shadow-2: 0 6px 18px rgb(16 29 59 / 0.1);
+  --shadow-3: 0 24px 60px rgb(16 29 59 / 0.28);
+}

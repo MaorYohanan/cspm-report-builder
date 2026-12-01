@@ -1,0 +1,106 @@
+/* THEME dark: cool neutral, violet accent, crisp radii. Dark chrome sidebar.
+   Values derived from the contrast-checked Command Center exploration.
+   [data-theme="command"] is a legacy alias (the theme was called command before 2026-11-30). */
+[data-theme="dark"],
+[data-theme="command"] {
+  color-scheme: dark;
+
+  --bg-base: #0a0d13;
+  --bg-surface: #10141c;
+  --bg-raised: #171c27;
+  --bg-input: #0c1017;
+  --bg-sunken: #06080c;
+  --bg-hover: #1c2330;
+  --bg-selected: #231f4f;
+  --bg-group-header: #05070b;
+  --bg-dimmed: #171719;
+  --row-hover-indicator: #8c97ab;
+  --row-selected-indicator: #8f7fff;
+  --scrim: rgb(4 6 10 / 0.68);
+
+  --sidebar-bg: #0d1118;
+  --sidebar-text: #c3cbd9;
+  --sidebar-text-strong: #f3f5f9;
+  --sidebar-muted: #8c97ab;
+  --sidebar-hover-bg: #161c28;
+  --sidebar-active-bg: #1a1936;
+  --sidebar-border: #1c2230;
+  --sidebar-indicator: #8f7fff;
+  --sidebar-focus-ring: #a597ff;
+  --sidebar-badge-danger-bg: #ff6b86;
+  --sidebar-badge-danger-fg: #0a0d13;
+  --sidebar-badge-neutral-bg: #c3cbd9;
+  --sidebar-badge-neutral-fg: #0d1118;
+
+  --border: #222938;
+  --border-strong: #323c50;
+  --border-input: #66718a;
+
+  --text: #dfe4ec;
+  --text-muted: #a1abbc;
+  --text-subtle: #8993a6;
+  --text-dimmed: #838da0;
+  --text-heading: #f3f5f9;
+  --text-on-accent: #0a0d13;
+
+  --accent: #8f7fff;
+  --accent-hover: #a597ff;
+  --accent-tint: #1e1b3d;
+  --focus-ring: #8f7fff;
+
+  --success: #3fcf8e;
+  --success-tint: #0e2a22;
+  --success-border: #1b5a43;
+  --warning: #f0c230;
+  --warning-tint: #332a0c;
+  --warning-border: #6a5612;
+  --danger: #ff6b86;
+  --danger-hover: #ff8aa0;
+  --danger-tint: #3a1420;
+  --danger-border: #6d2536;
+  --info: #5eb0ff;
+  --info-tint: #0f2640;
+  --info-border: #1f4d82;
+
+  --sev-critical-solid: #ff5c7a;
+  --sev-critical-tint: #3a1420;
+  --sev-critical-text: #ffa3b4;
+  --sev-critical-border: #6d2536;
+  --sev-high-solid: #ff8f3f;
+  --sev-high-tint: #38200f;
+  --sev-high-text: #ffb67e;
+  --sev-high-border: #6c3c16;
+  --sev-medium-solid: #f0c230;
+  --sev-medium-tint: #332a0c;
+  --sev-medium-text: #f3d36a;
+  --sev-medium-border: #5f5012;
+  --sev-low-solid: #4fa8ff;
+  --sev-low-tint: #0f2640;
+  --sev-low-text: #92c8ff;
+  --sev-low-border: #1c4a7c;
+  --sev-info-solid: #8d98ab;
+  --sev-info-tint: #1f2531;
+  --sev-info-text: #b8c1d0;
+  --sev-info-border: #384255;
+
+  --tier-1: #3fcf8e;
+  --tier-1-tint: #0e2a22;
+  --tier-2: #ffa24a;
+  --tier-2-tint: #38220f;
+  --tier-3: #ff6464;
+  --tier-3-tint: #3b1517;
+  --tier-4: #f0589f;
+  --tier-4-tint: #3d1228;
+
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-pill: 999px;
+
+  --shadow-0: none;
+  --shadow-1: 0 1px 0 rgb(0 0 0 / 0.4);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px var(--border-strong);
+  --shadow-3: 0 24px 64px rgb(0 0 0 / 0.6), 0 0 0 1px var(--border-strong);
+}

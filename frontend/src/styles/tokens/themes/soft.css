@@ -1,0 +1,107 @@
+/* THEME soft (low-glare): warm greige page, tinted (never white) cards and inputs, charcoal-green chrome,
+   muted deep-teal accent, rounder shapes and diffuse shadows. Built to read as a different mood from Light at a glance
+   (see tokens.contrast.test.ts: bg-base / bg-surface / bg-input / sidebar-bg must stay far from Light in CIELAB).
+   Every text pair is still AA on these darker surfaces; severity solids are darkened to keep 3:1 on the page. */
+[data-theme="soft"],
+[data-theme="calm"] {
+  color-scheme: light;
+
+  --bg-base: #d6d1c5;
+  --bg-surface: #e4e0d5;
+  --bg-raised: #eae7de;
+  --bg-input: #ece9e1;
+  --bg-sunken: #c9c3b5;
+  --bg-hover: #f2f0ea;
+  --bg-selected: #c6dbd0;
+  --bg-group-header: #d0cbbd;
+  --bg-dimmed: #d9dcd8;
+  --row-hover-indicator: #6f6958;
+  --row-selected-indicator: #1f5f5b;
+  --scrim: rgb(38 33 24 / 0.5);
+
+  --sidebar-bg: #27332d;
+  --sidebar-text: #d3dbd0;
+  --sidebar-text-strong: #f8f9f4;
+  --sidebar-muted: #c3cdc1;
+  --sidebar-hover-bg: #33423a;
+  --sidebar-active-bg: #435850;
+  --sidebar-border: #394940;
+  --sidebar-indicator: #e2b65c;
+  --sidebar-focus-ring: #bfe3d4;
+  --sidebar-badge-danger-bg: #f28b78;
+  --sidebar-badge-danger-fg: #27332d;
+  --sidebar-badge-neutral-bg: #d3dbd0;
+  --sidebar-badge-neutral-fg: #27332d;
+
+  --border: #c2bcad;
+  --border-strong: #a8a191;
+  --border-input: #6f6958;
+
+  --text: #26231d;
+  --text-muted: #473f33;
+  --text-subtle: #50483a;
+  --text-dimmed: #554d3f;
+  --text-heading: #14120d;
+  --text-on-accent: #fff;
+
+  --accent: #1f5f5b;
+  --accent-hover: #174a47;
+  --accent-tint: #cbdfd6;
+  --focus-ring: #1f5f5b;
+
+  --success: #24603a;
+  --success-tint: #cbdfca;
+  --success-border: #9fc2a3;
+  --warning: #774700;
+  --warning-tint: #ecdcae;
+  --warning-border: #cfb673;
+  --danger: #9c2a1f;
+  --danger-hover: #7d2019;
+  --danger-tint: #ecc9c0;
+  --danger-border: #d3a095;
+  --info: #264f78;
+  --info-tint: #c9d9e6;
+  --info-border: #9ab4cb;
+
+  --sev-critical-solid: #a3271c;
+  --sev-critical-tint: #ecc9c0;
+  --sev-critical-text: #7a180f;
+  --sev-critical-border: #d3a095;
+  --sev-high-solid: #ad4a08;
+  --sev-high-tint: #eccfb2;
+  --sev-high-text: #763304;
+  --sev-high-border: #d2a97d;
+  --sev-medium-solid: #84590a;
+  --sev-medium-tint: #ecdcab;
+  --sev-medium-text: #5a3d00;
+  --sev-medium-border: #cdb46f;
+  --sev-low-solid: #3a6c93;
+  --sev-low-tint: #c8d9e7;
+  --sev-low-text: #224d70;
+  --sev-low-border: #99b3ca;
+  --sev-info-solid: #656a6f;
+  --sev-info-tint: #d6d6d0;
+  --sev-info-text: #40444a;
+  --sev-info-border: #b3b3ab;
+
+  --tier-1: #24603a;
+  --tier-1-tint: #cbdfca;
+  --tier-2: #9a4407;
+  --tier-2-tint: #ecd3b5;
+  --tier-3: #a3271c;
+  --tier-3-tint: #ecc9c0;
+  --tier-4: #7b1a37;
+  --tier-4-tint: #e6c5cd;
+
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  --shadow-0: none;
+  --shadow-1: 0 1px 3px rgb(60 50 30 / 0.12);
+  --shadow-2: 0 8px 24px rgb(60 50 30 / 0.16), 0 1px 3px rgb(60 50 30 / 0.08);
+  --shadow-3: 0 16px 56px rgb(40 33 20 / 0.3), 0 2px 8px rgb(40 33 20 / 0.12);
+}

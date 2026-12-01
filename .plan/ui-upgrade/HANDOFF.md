@@ -1,0 +1,35 @@
+# UI Upgrade: handoff for the next session (written 2026-12-01)
+
+Read this first, then `.plan/ui-upgrade.md` (master plan), `memory/roadmap-status.md` (bottom sections), `.plan/ui-upgrade/phase2/REVIEW.md`, `.plan/ui-upgrade/navigation-map.md`, `.plan/ui-upgrade/report-flow.md`.
+
+## State in one paragraph
+Phases 0 (spike only), 1 (design direction, tokens, themes, component kit) and 2 (23 interactive screen mocks over fixtures, plus 3 review rounds: themes Light/Soft/Dark, cleaner Findings toolbar, real navigation, row states, memory bulk actions, Details centring, report-step flow with shared header + persistent report card, scroll-containment fix) are DONE and user-approved ("looks great"). The new UI lives in `frontend/` (Vite 8, React 19, TS strict, Tailwind v4 over semantic tokens, Radix, TanStack, zustand, Vitest). It runs on mock data only: nothing is wired to the Flask backend yet and the live app (index.html, static/, backend/, templates/, DB) has NOT been touched.
+
+## How to run / verify
+    cd frontend && npm run dev            # http://127.0.0.1:5173/_screens (index of all 23 screens)
+    npm run typecheck && npm run lint && npm test     # last full run: 814 tests, 42 files, all green; npm run build OK
+    node scripts/check-doc-overflow.mjs 5173           # no screen may make the document scrollable
+URL params on any `/mock/...` screen: `?state=default|empty|loading|error|readonly`, `?role=admin|editor|viewer`. Theme/language/density: profile menu in the sidebar.
+Windows gotchas: ALWAYS `cd "C:/..."` with an UPPERCASE drive letter before vitest (lowercase breaks it); never start background dev servers you cannot stop (Bash/agents get "Access denied" killing them): use one foreground dev server, or let a script own the process.
+
+## Decisions already made (do not reopen without the user)
+React + TS + Vite (spike GO); flat 6-item sidebar IA (Overview, Current report, Products, Governance, Library, Admin) with section tabs; Heebo + JetBrains Mono self-hosted; three token-only themes `light` / `soft` / `dark` (legacy ids studio/calm/command are aliased in `src/lib/prefs.ts`); report steps = slim tab strip + sticky Back/Next bar + step menu in the breadcrumb + shared StepHeader + persistent Report card rail; backend stays Flask (API unchanged); strangler migration served at `/app/`; PDF builder `buildReportHtml` is extracted unchanged (golden-tested) and PDF/interactive-HTML restyle needs explicit approval; gap items G1-G10 included, G11 left internal, G12-G14 deferred; memory source version is backlog item BL-57 (needs a DB migration, user approval first).
+
+## Open items / decisions the user still owes
+1. Commit the work: everything (387 files in `frontend/`, `.plan/ui-upgrade*`, `.plan/backlog.md`, `.gitignore`, `memory/roadmap-status.md`) is UNCOMMITTED on `main`. Needs the user's explicit OK to create `feature/ui-upgrade` and commit (commit author identity: see memory "Commit Author Identity"; push only on explicit "push").
+2. Phase 0 remainder: DB backup (`instance/app.db` + -wal/-shm, the user runs or approves), tag `pre-ui-upgrade`, and the two backend fixes (B1: Wiz dropdown value `softwareSupplyChainFinding` should be the plural the server knows; B2: new non-admin read endpoint for active org templates, `GET /api/admin/templates` is admin-only so editors never see them).
+3. Independent parity audit: every `.plan/ui-upgrade/phase2/*/parity.md` was written from the plan/brief, NOT by re-reading the legacy source (`index.html`, `static/js/src/*.js`, `templates/`). Do this before wiring (recommended).
+4. Fixture fields with no legacy backing need keep/drop/defer decisions: filter-rule scope/note/created-by; user name/last login/status; template priority/owner/technical/policies.
+5. Report-flow open decisions in `.plan/ui-upgrade/report-flow.md` (report card step-section below the fold at 900px height; weighted "7 pending" vs open-item "5"; Findings goal line hidden <1088px; step menu uses radio items not links).
+6. Kit consolidation (local wrappers written by screen authors): selectable/sortable Table, MultiSelect, controlled SplitButton, creatable Combobox, promptText danger option, per-point tier-coloured LineTrend, Card `data-*`, icons (refresh, play, trash, copy, pin, funnel, mail, upload, eye-off, archive, grid/list, swap, Google mark); tokens wished: paper surface pair, inverse surface, danger panel border, dashed "coming soon" card, text-5xl.
+7. Docs not yet updated: `docs/architecture.md` (new `frontend/` project, blueprints unchanged), `CLAUDE.md` conventions ("no build step" no longer true for the new UI), `PRODUCTION_DEPLOY.md` (Docker needs a Node build stage; keep the corporate-CA handling), `docs/INDEX.md`, Findings `parity.md` (still describes the old controls).
+8. Stale local dev servers (Windows denies killing them): `node` PIDs 26656 (5177), 37848 (5186), 36516 (5187), 15212 (5188): user ends them in Task Manager.
+
+## Proposed next steps (in order)
+A. Settle git (item 1) and finish Phase 0 (item 2) with the user's approvals.
+B. Parity audit (item 3) as a read-only agent pass: legacy source vs the four parity.md files; output one master checklist `.plan/ui-upgrade/parity-master.md` with each legacy capability -> new control / dropped / new, and a list of gaps to fix.
+C. Phase 3 (read-mostly screens wired to the real API): typed API client from the route inventory in `.plan/ui-upgrade.md` 3.2, TanStack Query, auth/roles from `/api/me`, replace fixtures screen by screen starting with Overview, Exceptions, Products registry + product page, Audit log; Flask serves `frontend/dist` at `/app/` (touches `app.py`: ask first); Docker Node stage; keep `/mock/*` routes in dev only.
+D. Phases 4-8 as in `.plan/ui-upgrade.md` section 7 (Governance/Admin, Report workspace core, Wiz import, Review/Export with PDF golden test, cutover), each behind the user's approval gate.
+
+## Ready-to-paste starting prompt for the new session
+"Continue the UI upgrade. Read `.plan/ui-upgrade/HANDOFF.md` and the files it lists. First ask me about committing the work to a `feature/ui-upgrade` branch and the Phase 0 backups/tag; then run the parity audit (step B) before starting Phase 3 (wiring screens to the real backend)."

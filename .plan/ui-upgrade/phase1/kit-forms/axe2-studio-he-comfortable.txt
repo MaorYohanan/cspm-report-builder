@@ -1,0 +1,7 @@
+palette-empty: axe 0
+forms-select: aria-hidden-focus(serious) x37: .focus\:not-sr-only | aside
+   page-has-heading-one(moderate) x1: html
+   region(moderate) x1: div[data-radix-select-viewport=""]
+page-forms: axe 0
+page-overlays: axe 0
+forms-combo: region(moderate) x1: div[data-radix-popper-content-wrapper=""]

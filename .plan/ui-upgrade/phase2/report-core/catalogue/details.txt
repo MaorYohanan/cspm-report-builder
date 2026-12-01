@@ -1,0 +1,79 @@
+scr.report-details.description ;; הלקוח, התאריכים והמיתוג שמופיעים בעמוד השער ובכותרות הדוח. ;; The client, dates and branding that appear on the cover and in the report headers.
+scr.report-details.group.client ;; לקוח ;; Client
+scr.report-details.group.clientHint ;; מי נסרק, איפה, ומי אחראי על הדוח. ;; Who was scanned, where, and who owns the report.
+scr.report-details.group.dates ;; תאריכים והערכה ;; Dates and assessment
+scr.report-details.group.datesHint ;; טווח הסריקה, גרסת הדוח והערכת הסיכון הכוללת. ;; The scan range, the report version and the overall risk assessment.
+scr.report-details.group.branding ;; מיתוג ושפה ;; Branding and language
+scr.report-details.group.brandingHint ;; כותרת תחתונה, הערת שער, שפת הדוח ותמונת שער. ;; Footer, cover note, report language and cover image.
+scr.report-details.field.client ;; שם הלקוח ;; Client name
+scr.report-details.field.subscriptions ;; מזהי מנויים או פרויקטים ;; Subscription or project IDs
+scr.report-details.field.subscriptionsHint ;; הקלידו מזהה ולחצו Enter. אפשר להדביק כמה מזהים מופרדים בפסיק. ;; Type an ID and press Enter. You can paste several IDs separated by commas.
+scr.report-details.field.add ;; הוספה ;; Add
+scr.report-details.field.remove ;; הסרה ;; Remove
+scr.report-details.field.cloud ;; ענן ;; Cloud
+scr.report-details.field.envs ;; שלבי סביבה ;; Environment stages
+scr.report-details.field.consultant ;; יועץ ;; Consultant
+scr.report-details.field.team ;; צוות ;; Team
+scr.report-details.field.organization ;; ארגון ;; Organisation
+scr.report-details.field.organizationHint ;; מופיע בעמוד השער ובכותרת התחתונה של הדוח. ;; Shown on the cover and in the report footer.
+scr.report-details.field.reportDate ;; תאריך הדוח ;; Report date
+scr.report-details.field.today ;; היום ;; Today
+scr.report-details.field.scanFrom ;; תחילת הסריקה ;; Scan start
+scr.report-details.field.scanTo ;; סוף הסריקה ;; Scan end
+scr.report-details.field.endToday ;; עד היום ;; End today
+scr.report-details.field.overallRisk ;; הערכת סיכון כוללת ;; Overall risk
+scr.report-details.field.overallRiskHint ;; כברירת מחדל נגזרת מציון הסיכון של הממצאים. ;; By default derived from the risk score of the findings.
+scr.report-details.risk.auto ;; אוטומטית, לפי הציון ;; Automatic, from the score
+scr.report-details.field.version ;; גרסת הדוח ;; Report version
+scr.report-details.field.versionHint ;; למשל 2.1. גרסת משנה משווה לגרסה קודמת באותה גרסה ראשית. ;; For example 2.1. A minor version is compared with an earlier one of the same major version.
+scr.report-details.field.systemVersion ;; גרסת המערכת ;; System version
+scr.report-details.field.systemVersionHint ;; לקריאה בלבד ;; Read only
+scr.report-details.field.footer ;; טקסט כותרת תחתונה ;; Footer text
+scr.report-details.field.footerHint ;; {count} מתוך 120 תווים ;; {count} of 120 characters
+scr.report-details.field.coverNote ;; הערת שער ;; Cover note
+scr.report-details.field.coverNoteHint ;; משפט או שניים שמופיעים בתחתית עמוד השער (אופציונלי). ;; One or two sentences shown at the bottom of the cover (optional).
+scr.report-details.field.language ;; שפת הדוח ;; Report language
+scr.report-details.field.languageHint ;; קובעת את כיוון הכתיבה ואת הטקסטים הקבועים בקובץ ה-PDF. ;; Sets the writing direction and the fixed texts in the PDF.
+scr.report-details.field.coverImage ;; תמונת שער ;; Cover image
+scr.report-details.field.coverImageHint ;; PNG או JPG עד 5MB. התמונה מוצגת בתצוגה המקדימה. ;; PNG or JPG up to 5MB. The image shows in the preview.
+scr.report-details.field.noImage ;; לא נבחרה תמונה ;; No image selected
+scr.report-details.lang.he ;; עברית ;; Hebrew
+scr.report-details.lang.en ;; אנגלית ;; English
+scr.report-details.defaults.label ;; ברירות מחדל ;; Defaults
+scr.report-details.defaults.save ;; שמירה כברירת מחדל ;; Save as defaults
+scr.report-details.defaults.load ;; טעינת ברירות המחדל ;; Load defaults
+scr.report-details.defaults.clear ;; ניקוי ברירות המחדל ;; Clear defaults
+scr.report-details.defaults.saved ;; ברירות המחדל נשמרו: יועץ, צוות, ארגון, כותרת תחתונה, ענן ושפה ;; Defaults saved: consultant, team, organisation, footer, cloud and language
+scr.report-details.defaults.loaded ;; ברירות המחדל נטענו ;; Defaults loaded
+scr.report-details.defaults.cleared ;; ברירות המחדל נוקו ;; Defaults cleared
+scr.report-details.new.button ;; דוח חדש ;; New report
+scr.report-details.new.title ;; להתחיל דוח חדש? ;; Start a new report?
+scr.report-details.new.lose ;; הפעולה תנקה את הדוח הנוכחי ולא ניתן לבטל אותה. יאבדו: ;; This clears the current report and cannot be undone. You will lose:
+scr.report-details.new.loseDetails ;; כל פרטי הדוח שמולאו ;; Every report detail you filled in
+scr.report-details.new.loseFindings ;; {count} ממצאים, כולל הערות, הוכחות והחרגות ;; {count} findings, including notes, evidence and exceptions
+scr.report-details.new.loseSummary ;; תקציר המנהלים והנושאים המרכזיים ;; The executive summary and key topics
+scr.report-details.new.keep ;; לא יושפעו: זיכרון המוצר, גרסאות שפורסמו וקבצים בספרייה. ;; Not affected: product memory, published versions and files in the library.
+scr.report-details.new.confirm ;; התחלת דוח חדש ;; Start a new report
+scr.report-details.new.done ;; נפתח דוח חדש וריק ;; A new, empty report was started
+scr.report-details.complete.title ;; השלמת פרטי הדוח ;; Report details completeness
+scr.report-details.complete.summary ;; {done} מתוך {total} שדות הושלמו ;; {done} of {total} fields completed
+scr.report-details.complete.allDone ;; כל הפרטים הושלמו ;; All details are complete
+scr.report-details.complete.jump ;; מעבר לשדות החסרים ;; Jump to the missing fields
+scr.report-details.complete.missing_one ;; חסר שדה אחד ;; 1 field missing
+scr.report-details.complete.missing_two ;; חסרים {count} שדות ;; {count} fields missing
+scr.report-details.complete.missing_other ;; חסרים {count} שדות ;; {count} fields missing
+scr.report-details.err.required ;; שדה חובה ;; Required field
+scr.report-details.err.subscription ;; מזהה לא תקין: אותיות לטיניות, ספרות, נקודה, מקף וקו תחתון בלבד ;; Invalid ID: Latin letters, digits, dot, dash and underscore only
+scr.report-details.err.version ;; פורמט גרסה לא תקין (למשל 2.1) ;; Invalid version format (for example 2.1)
+scr.report-details.err.range ;; סוף הסריקה לפני תחילתה ;; The scan ends before it starts
+scr.report-details.err.footerLength ;; הכותרת התחתונה ארוכה מ-120 תווים ;; The footer is longer than 120 characters
+scr.report-details.rail.title ;; תצוגה מקדימה של השער ;; Cover preview
+scr.report-details.cover.title ;; דוח מצב אבטחת ענן ;; Cloud Security Posture Report
+scr.report-details.cover.noClient ;; שם הלקוח ;; Client name
+scr.report-details.cover.noOrg ;; שם הארגון ;; Organisation
+scr.report-details.cover.product ;; מוצר ;; Product
+scr.report-details.cover.scan ;; תקופת הסריקה ;; Scan period
+scr.report-details.cover.prepared ;; הוכן על ידי ;; Prepared by
+scr.report-details.cover.date ;; תאריך ;; Date
+scr.report-details.cover.aria ;; תצוגה מקדימה של עמוד השער עבור {client} ;; Preview of the cover page for {client}
+scr.report-details.cover.liveHint ;; מתעדכנת תוך כדי הקלדה ;; Updates as you type

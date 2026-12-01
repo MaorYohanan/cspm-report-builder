@@ -1,0 +1,114 @@
+[
+ {
+  "label": "data studio he",
+  "violations": []
+ },
+ {
+  "label": "data studio he table-Plain|רגיל",
+  "violations": []
+ },
+ {
+  "label": "data studio he table-Loading|טעינה",
+  "violations": []
+ },
+ {
+  "label": "data studio he table-Empty|ריק",
+  "violations": []
+ },
+ {
+  "label": "layout studio he",
+  "violations": []
+ },
+ {
+  "label": "layout studio he profile-menu-open (menu only)",
+  "violations": []
+ },
+ {
+  "label": "layout studio he sidebar-collapsed",
+  "violations": []
+ },
+ {
+  "label": "data studio en",
+  "violations": []
+ },
+ {
+  "label": "data studio en table-Plain|רגיל",
+  "violations": []
+ },
+ {
+  "label": "data studio en table-Loading|טעינה",
+  "violations": []
+ },
+ {
+  "label": "data studio en table-Empty|ריק",
+  "violations": []
+ },
+ {
+  "label": "layout studio en",
+  "violations": []
+ },
+ {
+  "label": "layout studio en profile-menu-open (menu only)",
+  "violations": []
+ },
+ {
+  "label": "layout studio en sidebar-collapsed",
+  "violations": []
+ },
+ {
+  "label": "data calm he",
+  "violations": []
+ },
+ {
+  "label": "data calm he table-Plain|רגיל",
+  "violations": []
+ },
+ {
+  "label": "data calm he table-Loading|טעינה",
+  "violations": []
+ },
+ {
+  "label": "data calm he table-Empty|ריק",
+  "violations": []
+ },
+ {
+  "label": "layout calm he",
+  "violations": []
+ },
+ {
+  "label": "layout calm he profile-menu-open (menu only)",
+  "violations": []
+ },
+ {
+  "label": "layout calm he sidebar-collapsed",
+  "violations": []
+ },
+ {
+  "label": "data command he",
+  "violations": []
+ },
+ {
+  "label": "data command he table-Plain|רגיל",
+  "violations": []
+ },
+ {
+  "label": "data command he table-Loading|טעינה",
+  "violations": []
+ },
+ {
+  "label": "data command he table-Empty|ריק",
+  "violations": []
+ },
+ {
+  "label": "layout command he",
+  "violations": []
+ },
+ {
+  "label": "layout command he profile-menu-open (menu only)",
+  "violations": []
+ },
+ {
+  "label": "layout command he sidebar-collapsed",
+  "violations": []
+ }
+]
