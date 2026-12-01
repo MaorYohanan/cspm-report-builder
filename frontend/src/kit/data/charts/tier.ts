@@ -1,14 +1,14 @@
+import { RISK_TIER_THRESHOLDS } from '../../../lib/riskTier';
 import type { Tier } from '../badgeClasses';
 
 /** Upper bounds (exclusive) of tiers 1..3; tier 4 is everything from the last bound up to `max`. */
 export type TierThresholds = readonly [number, number, number];
 
 /**
- * Default bands for the 0-100 score used by the design data (9 -> tier 1, 22 -> 2, 47 -> 3, 71 -> 4).
- * ASSUMPTION: the legacy backend risk score is an open-ended weighted sum (4/3/2/1 points), so real thresholds must be
- * supplied by the caller once the API contract defines them.
+ * Default bands = THE single risk-tier constant (`src/lib/riskTier.ts`, legacy pipeline badge: <=15 / <=35 / <=60 / above),
+ * expressed as exclusive upper bounds (15 -> tier 1, 16 -> tier 2, 61 -> tier 4).
  */
-export const DEFAULT_TIER_THRESHOLDS: TierThresholds = [20, 40, 70];
+export const DEFAULT_TIER_THRESHOLDS: TierThresholds = RISK_TIER_THRESHOLDS;
 
 export function tierForScore(score: number, thresholds: TierThresholds = DEFAULT_TIER_THRESHOLDS): Tier {
   if (score < thresholds[0]) return 1;

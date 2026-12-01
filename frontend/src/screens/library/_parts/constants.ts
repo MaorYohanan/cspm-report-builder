@@ -2,8 +2,6 @@ import type { MessageKey } from '../../../i18n';
 import type { LibraryKind } from '../../../mocks';
 
 export const PAGE_SIZE = 8;
-/** Under this many days left the retention badge turns warning. */
-export const WARN_DAYS = 7;
 
 export const KIND_KEY: Record<LibraryKind, MessageKey> = {
   state: 'scr.library.type.state',

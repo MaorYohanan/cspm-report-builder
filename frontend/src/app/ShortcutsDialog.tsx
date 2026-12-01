@@ -47,6 +47,7 @@ export function ShortcutsDialog() {
                 </li>
               ))}
             </ul>
+            {id === 'global' && <p className="mt-2 text-xs text-muted">{t('app.shortcuts.altNote')}</p>}
           </section>
         ))}
       </div>

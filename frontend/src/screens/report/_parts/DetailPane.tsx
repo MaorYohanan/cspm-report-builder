@@ -1,4 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { useAiSettings } from '../../../lib/aiSettings';
+import { priorityCode, priorityLabel } from '../../../lib/priority';
 import { useI18n } from '../../../i18n';
 import { Badge, Banner, CategoryBadge, IdPill, SeverityBadge, StateBadge, Tabs, type TabItem } from '../../../kit/data';
 import { Button, IconButton } from '../../../kit/forms';
@@ -7,14 +9,18 @@ import { DropdownMenu, Tooltip, type MenuEntry } from '../../../kit/overlays';
 import { CATEGORY_LABELS, TODAY, loc, type ExceptionKind } from '../../../mocks';
 import { Avatar } from './common';
 import { EvidenceTab, ExceptionTab, NotesTab, ReadingText, RecommendationsTab, StandardsTab, TechnicalTab } from './DetailTabs';
+import { blockedKinds } from './formModel';
 import { LIcon } from './icons';
 import { KIND_LABEL, type WorkFinding } from './model';
+import { APP_TIME_ZONE } from '../../../lib/tz';
 
 export interface DetailActions {
   onPrev: () => void;
   onNext: () => void;
   onEdit: () => void;
   onDismiss: (kind: ExceptionKind) => void;
+  /** Dismissed finding: change the kind in place, keeping the reason (legacy "other button while dismissed"). */
+  onSwitchKind: (kind: ExceptionKind) => void;
   onAddRule: () => void;
   onDuplicate: () => void;
   onCopy: () => void;
@@ -59,6 +65,9 @@ export function DetailPane({ finding: f, position, total, canWrite, focusMode, t
   const [checks, setChecks] = useState<Record<string, boolean[]>>({});
   const headingRef = useRef<HTMLHeadingElement>(null);
   const dismissed = f.state !== 'normal';
+  const aiEnabled = useAiSettings((st) => st.aiEnabled);
+  const currentKind: ExceptionKind | undefined = f.exception?.kind ?? (f.state === 'excluded' ? 'exclude' : f.state === 'acknowledged' ? 'acknowledge' : f.state === 'temporary' ? 'temporary' : undefined);
+  const blocked = blockedKinds(f.state);
 
   const dismissItems: MenuEntry[] = (['exclude', 'acknowledge', 'temporary'] as const).map((k) => ({
     id: k,
@@ -66,6 +75,15 @@ export function DetailPane({ finding: f, position, total, canWrite, focusMode, t
     description: t(`scr.report-findings.dismiss.${k}Hint`),
     onSelect: () => a.onDismiss(k),
   }));
+  const switchItems: MenuEntry[] = (['exclude', 'acknowledge', 'temporary'] as const)
+    .filter((k) => k !== currentKind)
+    .map((k) => ({
+      id: k,
+      label: t('scr.report-findings.switch.to', { kind: t(KIND_LABEL[k]) }),
+      description: blocked.includes(k) ? t('scr.report-findings.switch.tempBlocked') : t('scr.report-findings.switch.keepReason'),
+      disabled: blocked.includes(k),
+      onSelect: () => a.onSwitchKind(k),
+    }));
   const moreItems: MenuEntry[] = [
     { id: 'dup', label: t('scr.report-findings.detail.duplicate'), icon: <LIcon name="duplicate" size={16} />, onSelect: a.onDuplicate },
     { id: 'sep', type: 'separator' },
@@ -73,8 +91,8 @@ export function DetailPane({ finding: f, position, total, canWrite, focusMode, t
   ];
 
   const tabs: TabItem[] = [
-    { value: 'description', label: t('findings.detail.description'), content: <ReadingText>{f.description}</ReadingText> },
-    { value: 'impact', label: t('findings.detail.impact'), content: <ReadingText>{f.impact}</ReadingText> },
+    { value: 'description', label: t('findings.detail.description'), content: <ReadingText linked>{f.description}</ReadingText> },
+    { value: 'impact', label: t('findings.detail.impact'), content: <ReadingText linked>{f.impact}</ReadingText> },
     { value: 'technical', label: t('scr.report-findings.tab.technical'), content: <TechnicalTab finding={f} /> },
     {
       value: 'recommendations',
@@ -137,9 +155,21 @@ export function DetailPane({ finding: f, position, total, canWrite, focusMode, t
                 {t('common.edit')}
               </Button>
               {dismissed ? (
-                <Button variant="secondary" onClick={a.onRestore}>
-                  {t('scr.report-findings.exception.restore')}
-                </Button>
+                <div role="group" aria-label={t('scr.report-findings.switch.group')} className="inline-flex">
+                  <Button variant="secondary" className="[--kit-radius-se:0px] [--kit-radius-ee:0px] rounded-e-none" onClick={a.onRestore}>
+                    {t('scr.report-findings.exception.restore')}
+                  </Button>
+                  <DropdownMenu
+                    items={switchItems}
+                    align="start"
+                    aria-label={t('scr.report-findings.switch.menu')}
+                    trigger={
+                      <IconButton variant="secondary" aria-label={t('scr.report-findings.switch.menu')} className="[--kit-radius-ss:0px] [--kit-radius-es:0px] rounded-s-none border-s-0">
+                        <LIcon name="chevronDown" size={16} />
+                      </IconButton>
+                    }
+                  />
+                </div>
               ) : (
                 <div role="group" aria-label={t('scr.report-findings.dismiss.action')} className="inline-flex">
                   <Button variant="secondary" className="[--kit-radius-se:0px] [--kit-radius-ee:0px] rounded-e-none" onClick={() => a.onDismiss('exclude')} aria-keyshortcuts="D">
@@ -171,10 +201,13 @@ export function DetailPane({ finding: f, position, total, canWrite, focusMode, t
           </Tooltip>
           {canWrite && (
             <>
-              <Tooltip content={t('scr.report-findings.detail.ai')}>
-                <IconButton aria-label={t('scr.report-findings.detail.ai')} onClick={a.onAiImprove}>
-                  <LIcon name="sparkle" size={16} />
-                </IconButton>
+              <Tooltip content={aiEnabled ? t('scr.report-findings.detail.ai') : t('scr.report.ai.off')}>
+                {/* the span keeps the tooltip alive while the button is disabled (AI off) */}
+                <span className="inline-flex">
+                  <IconButton aria-label={t('scr.report-findings.detail.ai')} onClick={a.onAiImprove} disabled={!aiEnabled}>
+                    <LIcon name="sparkle" size={16} />
+                  </IconButton>
+                </span>
               </Tooltip>
               <DropdownMenu
                 items={moreItems}
@@ -196,10 +229,10 @@ export function DetailPane({ finding: f, position, total, canWrite, focusMode, t
             <span className="truncate">{f.owner}</span>
           </MetaItem>
           <MetaItem label={t('scr.report-findings.col.priority')}>
-            <span className="font-mono">{f.priority}</span>
+            <span className="font-mono">{priorityCode(f.priority) || '—'}</span>{f.priority ? <span className="ms-2 text-muted">{priorityLabel(f.priority, lang)}</span> : null}
           </MetaItem>
           <MetaItem label={t('findings.col.state')}>{f.state !== 'normal' ? <StateBadge state={f.state} /> : <Badge tone="success" dot>{t('scr.report-findings.status.active')}</Badge>}</MetaItem>
-          <MetaItem label={t('scr.report-findings.detail.firstSeen')}>{date(f.createdAt, { dateStyle: 'medium', timeZone: 'Asia/Jerusalem' })}</MetaItem>
+          <MetaItem label={t('scr.report-findings.detail.firstSeen')}>{date(f.createdAt, { dateStyle: 'medium', timeZone: APP_TIME_ZONE })}</MetaItem>
           <MetaItem label={t('scr.report-findings.dup.resources')}>
             <span className="tabular-nums">{n(f.resourceCount)}</span>
           </MetaItem>
@@ -225,6 +258,13 @@ export function DetailPane({ finding: f, position, total, canWrite, focusMode, t
             >
               {t('scr.report-findings.banner.loose.body')}
             </Banner>
+          )}
+          {f.wasTempActioned && f.state === 'normal' && (
+            <div data-testid="was-temp-banner">
+              <Banner tone="info" title={t('scr.report-findings.banner.wasTemp.title')}>
+                {t('scr.report-findings.banner.wasTemp.body')}
+              </Banner>
+            </div>
           )}
           {f.state === 'acknowledged' && <Banner tone="info">{t('scr.report-findings.banner.acknowledged')}</Banner>}
           {f.state === 'temporary' && <Banner tone="info" title={t('scr.report-findings.banner.temporary.title')}>{t('scr.report-findings.banner.temporary.body', { date: date(TODAY, { dateStyle: 'long' }) })}</Banner>}

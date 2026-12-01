@@ -1,12 +1,12 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { useI18n, type MessageKey } from '../../../i18n';
-import { Badge, Banner, EmptyState, IdPill, SeverityBadge } from '../../../kit/data';
+import { MEMORY_LIMITS } from '../../../lib/memoryKinds';
+import { Banner } from '../../../kit/data';
 import { Button, Field, Input, RadioGroup, Select, Textarea } from '../../../kit/forms';
 import { AppLink, Icon } from '../../../kit/layout';
 import { Dialog } from '../../../kit/overlays';
 import { FILTER_RULES, RULE_OPERATORS, RULE_TYPES, type ExceptionKind, type FilterRule, type RuleOperator, type RuleType } from '../../../mocks';
 import { useAiImprove } from './useAiImprove';
-import type { DuplicatePair } from '../../../mocks/ext-report-core';
 import { KIND_LABEL, type WorkFinding } from './model';
 
 /* ------------------------------------------------------------------ dismiss reason */
@@ -31,17 +31,16 @@ export interface ReasonDialogProps {
   onCancel: () => void;
 }
 
-/** Reason dialog of the three dismiss kinds: explains the effect, asks for a reason (AI can improve the wording). */
+/**
+ * Dialog of the three dismiss kinds. The reason is a HINT, never a blocker (legacy: "לא הוזנה סיבה", decision 1b); a
+ * TEMPORARY exception has no reason at all (findings.js 4288), so for it the dialog only explains the carry-forward.
+ */
 export function ReasonDialog({ kind, count, subject, initialReason = '', onConfirm, onCancel }: ReasonDialogProps) {
   const { t, tp } = useI18n();
   const [reason, setReason] = useState(initialReason);
-  const [touched, setTouched] = useState(false);
   const ai = useAiImprove(reason, setReason, { kind: 'reason' });
-  const invalid = reason.trim().length < 3;
-  const submit = () => {
-    setTouched(true);
-    if (!invalid) onConfirm(reason.trim());
-  };
+  const needsReason = kind !== 'temporary';
+  const submit = () => onConfirm(needsReason ? reason.trim() : '');
   return (
     <Dialog
       open
@@ -71,21 +70,24 @@ export function ReasonDialog({ kind, count, subject, initialReason = '', onConfi
             {t('scr.report-findings.reason.carry.body')}
           </Banner>
         )}
-        <Field label={t('scr.report-findings.reason.label')} hint={t('scr.report-findings.reason.hint')} required error={touched && invalid ? t('scr.report-findings.reason.required') : undefined}>
-          <Textarea
-            rows={4}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            maxLength={400}
-            showCounter
-            actions={ai.button}
-            invalid={touched && invalid}
-            onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') submit();
-            }}
-          />
-        </Field>
-        {ai.panel}
+        {needsReason && (
+          <>
+            <Field label={t('scr.report-findings.reason.label')} hint={t('scr.report-findings.reason.hint')}>
+              <Textarea
+                rows={4}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                maxLength={MEMORY_LIMITS.reasonMax}
+                showCounter
+                actions={ai.button}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') submit();
+                }}
+              />
+            </Field>
+            {ai.panel}
+          </>
+        )}
       </div>
     </Dialog>
   );
@@ -214,111 +216,6 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
           </Banner>
         )}
       </div>
-    </Dialog>
-  );
-}
-
-/* ------------------------------------------------------------------ duplicates */
-export interface DuplicatesDialogProps {
-  pairs: readonly DuplicatePair[];
-  findings: readonly WorkFinding[];
-  onKeep: (keepId: string, dropId: string) => void;
-  onClose: () => void;
-}
-
-/** Side-by-side comparison of suspected duplicates: similarity badge, differing rows highlighted, Keep A / Keep B / Skip. */
-export function DuplicatesDialog({ pairs, findings, onKeep, onClose }: DuplicatesDialogProps) {
-  const { t, n } = useI18n();
-  const [index, setIndex] = useState(0);
-  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
-  const byId = useMemo(() => new Map(findings.map((f) => [f.id, f])), [findings]);
-  const live = pairs.filter((p) => byId.has(p.a) && byId.has(p.b) && !skipped.has(`${p.a}|${p.b}`));
-  const total = pairs.length;
-  const pair = live[Math.min(index, live.length - 1)];
-  const a = pair ? byId.get(pair.a) : undefined;
-  const b = pair ? byId.get(pair.b) : undefined;
-  const firstRef = useRef<HTMLButtonElement>(null);
-
-  const rows: Array<{ key: string; label: string; value: (f: WorkFinding) => string; node?: (f: WorkFinding) => ReactNode }> = [
-    { key: 'title', label: t('scr.report-findings.dup.title'), value: (f) => f.title },
-    { key: 'severity', label: t('findings.col.severity'), value: (f) => f.severity, node: (f) => <SeverityBadge severity={f.severity} /> },
-    { key: 'category', label: t('scr.report-findings.dup.category'), value: (f) => f.category },
-    { key: 'owner', label: t('findings.col.owner'), value: (f) => f.owner },
-    { key: 'priority', label: t('scr.report-findings.col.priority'), value: (f) => f.priority },
-    { key: 'resources', label: t('scr.report-findings.dup.resources'), value: (f) => String(f.resourceCount), node: (f) => n(f.resourceCount) },
-    { key: 'description', label: t('findings.detail.description'), value: (f) => f.description },
-  ];
-
-  const next = () => setIndex((i) => Math.max(0, Math.min(i, live.length - 2)));
-
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={t('scr.report-findings.dup.dialogTitle')} description={t('scr.report-findings.dup.dialogHint')} size="lg" initialFocusRef={firstRef}>
-      {!a || !b || !pair ? (
-        <EmptyState icon="check-circle" title={t('scr.report-findings.dup.none')} hint={t('scr.report-findings.dup.noneHint')} actions={<Button ref={firstRef} variant="primary" onClick={onClose}>{t('scr.report-findings.dup.done')}</Button>} />
-      ) : (
-        <div className="flex flex-col gap-4 pb-4">
-          <div className="flex items-center justify-between gap-3">
-            <Badge tone="warning" icon="alert-triangle">
-              {t('scr.report-findings.dup.similarity', { pct: n(pair.similarity, { style: 'percent', maximumFractionDigits: 0 }) })}
-            </Badge>
-            <span className="text-sm text-muted tabular-nums">{t('scr.report-findings.dup.progress', { current: n(total - live.length + 1), total: n(total) })}</span>
-          </div>
-          <div className="grid grid-cols-[96px_minmax(0,1fr)_minmax(0,1fr)] overflow-hidden rounded-md border border-hairline text-md">
-            <div className="bg-sunken" />
-            {[a, b].map((f, i) => (
-              <div key={f.id} className="flex flex-col gap-1 border-s border-hairline bg-sunken px-3 py-2">
-                <span className="text-xs font-semibold text-muted">{i === 0 ? 'A' : 'B'}</span>
-                <IdPill>{f.id}</IdPill>
-              </div>
-            ))}
-            {rows.map((r) => {
-              const differs = r.value(a) !== r.value(b);
-              return (
-                <div key={r.key} className="contents">
-                  <div className="border-t border-hairline bg-sunken px-3 py-2 text-sm font-semibold text-muted">{r.label}</div>
-                  {[a, b].map((f) => (
-                    <div key={f.id} className={`min-w-0 border-s border-t border-hairline px-3 py-2 ${differs ? 'bg-warning-tint' : ''}`}>
-                      <bdi dir="auto" className={r.key === 'description' ? 'line-clamp-3 block' : 'block'}>
-                        {r.node ? r.node(f) : r.value(f)}
-                      </bdi>
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              ref={firstRef}
-              variant="primary"
-              onClick={() => {
-                onKeep(a.id, b.id);
-                next();
-              }}
-            >
-              {t('scr.report-findings.dup.keepA')}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                onKeep(b.id, a.id);
-                next();
-              }}
-            >
-              {t('scr.report-findings.dup.keepB')}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setSkipped(new Set([...skipped, `${pair.a}|${pair.b}`]));
-                next();
-              }}
-            >
-              {t('scr.report-findings.dup.skip')}
-            </Button>
-          </div>
-        </div>
-      )}
     </Dialog>
   );
 }

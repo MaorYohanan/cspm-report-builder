@@ -2,10 +2,15 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { AI_DEFAULT_MODEL, AI_MODEL_STORAGE_KEY, AI_MODELS, useAiSettings } from '../lib/aiSettings';
 import { initPrefs, usePrefs } from '../lib/prefs';
-import { NOTIFICATIONS, PALETTE_ENTRIES, SHORTCUTS } from '../mocks';
+import { NOTIFICATIONS, PALETTE_ENTRIES, SHORTCUTS, TODAY, countByScanStatus } from '../mocks';
+import { overdueNotificationsFrom } from '../mocks/shell';
 import { routes } from '../router';
+import { pipelineRowsFrom } from '../screens/overview/_parts/pipelineRows';
+import { useProductsStore } from '../screens/products/_parts/store';
 import { SCREENS } from '../screens/registry';
+import { SIDEBAR_KEY, migrateLegacySidebar } from './sidebarPref';
 import { useShellStore } from './shellStore';
 
 beforeAll(() => {
@@ -134,5 +139,122 @@ describe('global shell wiring', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-screen-id]').length).toBe(23));
     // 'שלד' is the stub chip label; Phase 2 finished, so none may remain.
     expect(screen.queryAllByText('שלד').length).toBe(0);
+  });
+});
+
+describe('AI settings in the shell (parity E12)', () => {
+  beforeEach(() => {
+    act(() => useAiSettings.setState({ aiEnabled: true, model: AI_DEFAULT_MODEL }));
+  });
+
+  it('offers the model picker from the topbar, bound to useAiSettings and persisted under the legacy key cspm.aiModel', async () => {
+    act(() => usePrefs.setState({ lang: 'en' }));
+    initPrefs();
+    const user = userEvent.setup();
+    setup('/mock/overview/dashboard');
+    const trigger = await screen.findByTestId('ai-trigger');
+    expect(trigger).toHaveTextContent(`AI: ${AI_DEFAULT_MODEL}`);
+    await user.click(trigger);
+    const pop = await screen.findByRole('dialog', { name: 'AI model' });
+    const radios = within(pop).getAllByRole('radio');
+    expect(radios.map((r) => r.getAttribute('value'))).toEqual([...AI_MODELS]);
+    expect(radios[0]).toBeChecked();
+    await user.click(radios[1] as HTMLElement);
+    expect(useAiSettings.getState().model).toBe(AI_MODELS[1]);
+    expect(localStorage.getItem(AI_MODEL_STORAGE_KEY)).toBe(AI_MODELS[1]);
+    expect(screen.getByTestId('ai-trigger')).toHaveTextContent(`AI: ${AI_MODELS[1]}`);
+  });
+
+  it('shows a visible "AI unavailable" state (and no model list) when the server has AI off (?ai=off)', async () => {
+    act(() => {
+      usePrefs.setState({ lang: 'en' });
+      useAiSettings.setState({ aiEnabled: false });
+    });
+    initPrefs();
+    const user = userEvent.setup();
+    setup('/mock/overview/dashboard');
+    const trigger = await screen.findByTestId('ai-trigger');
+    expect(trigger).toHaveTextContent('AI unavailable');
+    await user.click(trigger);
+    const pop = await screen.findByRole('dialog', { name: 'AI model' });
+    expect(within(pop).queryAllByRole('radio')).toHaveLength(0);
+    expect(within(pop).getByRole('status')).toHaveTextContent(/turned off on this server/);
+  });
+});
+
+describe('overdue scans: bell and sidebar badge read the products store', () => {
+  const overdueOf = () => countByScanStatus(pipelineRowsFrom(useProductsStore.getState().products, useProductsStore.getState().versions)).overdue;
+
+  beforeEach(() => {
+    act(() => useProductsStore.getState().reset());
+  });
+
+  it('the nav badge equals the store-derived overdue count and drops when a product is published (not the static fixtures)', async () => {
+    act(() => usePrefs.setState({ lang: 'en' }));
+    initPrefs();
+    setup('/mock/overview/dashboard');
+    const nav = await screen.findByRole('navigation', { name: 'Main navigation' });
+    const before = overdueOf();
+    expect(before).toBeGreaterThan(0);
+    expect(within(nav).getByText(`${before} overdue scans`)).toBeInTheDocument();
+    // publish a version of an overdue product: its last PUBLISHED date becomes today, so it is no longer overdue
+    const overdueRow = pipelineRowsFrom(useProductsStore.getState().products, useProductsStore.getState().versions).find((r) => r.status === 'overdue');
+    act(() => useProductsStore.setState((s) => ({ products: s.products.map((p) => (p.id === overdueRow?.productId ? { ...p, lastPublishedAt: TODAY } : p)) })));
+    expect(overdueOf()).toBe(before - 1);
+    if (before - 1 > 0) expect(await within(nav).findByText(`${before - 1} overdue scans`)).toBeInTheDocument();
+    else expect(within(nav).queryByText(/overdue scans/)).toBeNull();
+  });
+
+  it('the bell lists exactly the overdue scans of the store and says it shows nothing else', async () => {
+    act(() => usePrefs.setState({ lang: 'en' }));
+    initPrefs();
+    const user = userEvent.setup();
+    setup('/mock/overview/dashboard');
+    const items = overdueNotificationsFrom(pipelineRowsFrom(useProductsStore.getState().products, useProductsStore.getState().versions));
+    expect(items.length).toBe(NOTIFICATIONS.length);
+    await user.click(await screen.findByRole('button', { name: /Notifications/ }));
+    const pop = await screen.findByRole('dialog', { name: 'Notifications' });
+    expect(within(pop).getByText('The bell shows only scans that are overdue.')).toBeInTheDocument();
+    expect(within(pop).getAllByRole('listitem')).toHaveLength(items.length);
+    expect(within(pop).getAllByText(/^Scan overdue:/)).toHaveLength(items.length);
+  });
+});
+
+describe('shortcuts help', () => {
+  it('lists Ctrl+V and the arrow-key tab navigation, and warns that Alt+digit can collide with browser tab switching', async () => {
+    act(() => usePrefs.setState({ lang: 'en' }));
+    initPrefs();
+    const user = userEvent.setup();
+    setup('/mock/overview/dashboard');
+    await screen.findByRole('button', { name: /search or run a command/i });
+    await user.keyboard('?');
+    const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(within(dialog).getByText('Paste an evidence image from the clipboard')).toBeInTheDocument();
+    expect(within(dialog).getByText('Move between the finding detail tabs')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Alt\+1 to Alt\+4 can collide with the browser's tab switching on Linux/)).toBeInTheDocument();
+  });
+});
+
+describe('legacy sidebar preference (cspm_sidebar_collapsed)', () => {
+  const fake = (init: Record<string, string>) => {
+    const data = { ...init };
+    return { data, getItem: (k: string) => data[k] ?? null, setItem: (k: string, v: string) => void (data[k] = v) };
+  };
+
+  it('is carried over once when the new key was never written, and only read on the legacy key', () => {
+    const s = fake({ cspm_sidebar_collapsed: 'true' });
+    expect(migrateLegacySidebar(s)).toBe('collapsed');
+    expect(s.data[SIDEBAR_KEY]).toBe('collapsed');
+    expect(s.data.cspm_sidebar_collapsed).toBe('true'); // the legacy UI runs side by side: never changed
+    expect(migrateLegacySidebar(s)).toBeNull(); // idempotent
+  });
+
+  it('never overrides an own value and ignores an expanded or missing legacy value', () => {
+    expect(migrateLegacySidebar(fake({ cspm_sidebar_collapsed: 'true', [SIDEBAR_KEY]: 'open' }))).toBeNull();
+    const expanded = fake({ cspm_sidebar_collapsed: 'false' });
+    expect(migrateLegacySidebar(expanded)).toBeNull();
+    expect(expanded.data[SIDEBAR_KEY]).toBeUndefined();
+    expect(migrateLegacySidebar(fake({}))).toBeNull();
+    expect(migrateLegacySidebar(null)).toBeNull();
   });
 });

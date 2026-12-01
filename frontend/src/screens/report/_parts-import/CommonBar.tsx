@@ -1,18 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
 import { Badge, Banner } from '../../../kit/data';
 import { Button, Combobox, Field, type ComboboxOption } from '../../../kit/forms';
 import { AppLink, Icon } from '../../../kit/layout';
 import { FILTER_RULES } from '../../../mocks';
-import { searchWizProjects, type WizProject } from '../../../mocks/ext-import-export';
+import { WIZ_PROJECTS, resolveScope, searchWizProjects, type WizScope } from '../../../mocks/ext-import-export';
 import type { WizConnection } from './connection';
 import { Glyph } from './shared/icons';
 
-const SEARCH_DELAY_MS = 350;
+const TYPED = 'typed:';
 
-const toOption = (p: WizProject): ComboboxOption => ({ value: p.id, label: p.name, description: p.detail });
-
-/** Connection chip: connected / unreachable / rate-limited (429, with the Retry-After countdown). */
+/** Connection chip: connected / unreachable / rate-limited (429, with the Retry-After countdown) / not configured. */
 export function ConnectionChip({ connection }: { connection: WizConnection }) {
   const { t, n } = useI18n();
   if (connection.status === 'connected') {
@@ -29,6 +27,13 @@ export function ConnectionChip({ connection }: { connection: WizConnection }) {
       </Badge>
     );
   }
+  if (connection.status === 'not-configured') {
+    return (
+      <Badge tone="warning" icon="alert-triangle">
+        {t('scr.report-wiz-import.conn.notConfigured')}
+      </Badge>
+    );
+  }
   return (
     <Badge tone="danger" icon="x-circle">
       {connection.checking ? t('scr.report-wiz-import.conn.checking') : t('scr.report-wiz-import.conn.unreachable')}
@@ -36,7 +41,7 @@ export function ConnectionChip({ connection }: { connection: WizConnection }) {
   );
 }
 
-/** Banner under the bar for the two non-connected states; the actions of the page stay disabled meanwhile. */
+/** Banner under the bar for the three non-connected states; the actions of the page stay disabled meanwhile. */
 export function ConnectionBanner({ connection }: { connection: WizConnection }) {
   const { t, n } = useI18n();
   if (connection.status === 'connected') return null;
@@ -44,6 +49,13 @@ export function ConnectionBanner({ connection }: { connection: WizConnection }) 
     return (
       <Banner tone="warning" title={t('scr.report-wiz-import.conn.rate.title')} action={<span className="font-mono text-md font-semibold tabular-nums">{n(connection.retryAfter)}s</span>}>
         {t('scr.report-wiz-import.conn.rate.body', { seconds: n(connection.retryAfter) })}
+      </Banner>
+    );
+  }
+  if (connection.status === 'not-configured') {
+    return (
+      <Banner tone="warning" title={t('scr.report-wiz-import.conn.notConfigured.title')}>
+        {t('scr.report-wiz-import.conn.notConfigured.body')}
       </Banner>
     );
   }
@@ -66,45 +78,56 @@ interface CommonBarProps {
   /** The mode switch: it shares the toolbar row with the scope. */
   leading: ReactNode;
   connection: WizConnection;
-  scope: WizProject | null;
-  onScopeChange: (p: WizProject | null) => void;
+  scope: WizScope | null;
+  onScopeChange: (scope: WizScope | null) => void;
 }
 
-/** Shared by the three modes: subscription / project autocomplete (async, with loading and empty states) and the filter-rules link. */
+/**
+ * Shared by the three modes: the subscription field (free text allowed, as in the legacy page) with suggestions filtered in the
+ * browser (`/api/wizi/subscriptions` returns the whole list and has no search parameter) and the filter-rules link. A name chosen from the list carries its project, so the
+ * ids can be sent; a name typed and accepted as "free text" carries none and the server resolves it (and may warn).
+ */
 export function CommonBar({ leading, connection, scope, onScopeChange }: CommonBarProps) {
   const { t, tp, n } = useI18n();
-  const [options, setOptions] = useState<ComboboxOption[]>(() => searchWizProjects('').map(toOption));
-  const [loading, setLoading] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
+  const [query, setQuery] = useState('');
   const activeRules = FILTER_RULES.filter((r) => r.active).length;
+  const resolution = resolveScope(scope).state;
 
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  const onInput = (query: string) => {
-    window.clearTimeout(timer.current);
-    setLoading(true);
-    timer.current = window.setTimeout(() => {
-      setOptions(searchWizProjects(query).map(toOption));
-      setLoading(false);
-    }, SEARCH_DELAY_MS);
+  const typedOption = (text: string, list: readonly ComboboxOption[]): ComboboxOption[] => {
+    const trimmed = text.trim();
+    const exact = list.some((o) => o.label.toLowerCase() === trimmed.toLowerCase());
+    return trimmed === '' || exact ? [...list] : [{ value: `${TYPED}${trimmed}`, label: trimmed, description: t('scr.report-wiz-import.scope.useTyped') }, ...list];
   };
+
+  const select = (id: string | null) => {
+    setQuery('');
+    if (id === null) return onScopeChange(null);
+    if (id.startsWith(TYPED)) return onScopeChange({ name: id.slice(TYPED.length), pick: null });
+    const project = WIZ_PROJECTS.find((p) => p.id === id);
+    onScopeChange(project ? { name: project.name, pick: project } : null);
+  };
+
+  const hint =
+    resolution === 'picked' ? t('scr.report-wiz-import.scope.hintPicked') : resolution === 'resolved' ? t('scr.report-wiz-import.scope.hintResolved') : t('scr.report-wiz-import.scope.hint');
 
   return (
     <div className="flex flex-wrap items-end gap-x-6 gap-y-3 rounded-lg border border-hairline bg-surface px-5 py-4 shadow-1">
       {leading}
-      <Field label={t('scr.report-wiz-import.scope.label')} hint={t('scr.report-wiz-import.scope.hint')} className="w-[340px] max-w-full">
+      <Field
+        label={t('scr.report-wiz-import.scope.label')}
+        hint={resolution === 'unresolved' ? <span className="text-warning" data-testid="scope-unresolved">{t('scr.report-wiz-import.scope.unresolved', { name: scope?.name ?? '' })}</span> : hint}
+        className="w-[340px] max-w-full"
+      >
         <Combobox
-          value={scope?.id ?? null}
-          options={options}
-          loading={loading}
+          value={scope ? (scope.pick && scope.pick.name === scope.name ? scope.pick.id : `${TYPED}${scope.name}`) : null}
+          options={typedOption(query, searchWizProjects(query).map(toOption))}
           filter={false}
           clearable
           disabled={connection.status !== 'connected'}
           placeholder={t('scr.report-wiz-import.scope.placeholder')}
           emptyText={t('scr.report-wiz-import.scope.empty')}
-          loadingText={t('scr.report-wiz-import.scope.loading')}
-          onInputChange={onInput}
-          onValueChange={(id, opt) => onScopeChange(id && opt ? { id, name: opt.label, detail: opt.description ?? '' } : null)}
+          onInputChange={setQuery}
+          onValueChange={(id) => select(id)}
           selectedLabel={scope?.name ?? ''}
         />
       </Field>
@@ -124,3 +147,5 @@ export function CommonBar({ leading, connection, scope, onScopeChange }: CommonB
     </div>
   );
 }
+
+const toOption = (p: { id: string; name: string; detail: string }): ComboboxOption => ({ value: p.id, label: p.name, description: p.detail });

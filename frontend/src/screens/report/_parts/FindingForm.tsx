@@ -1,18 +1,21 @@
 import { useMemo, useRef, useState } from 'react';
+import { useAiSettings } from '../../../lib/aiSettings';
+import { defaultPriorityForSeverity, isKnownPriority, priorityCode, priorityLabel } from '../../../lib/priority';
 import { useI18n } from '../../../i18n';
 import { Banner, SeverityBadge, IdPill, SEV_BAR } from '../../../kit/data';
-import { Button, Checkbox, Combobox, Field, FileDropZone, FormSection, FORM_SPAN_FULL, IconButton, Input, Kbd, RadioGroup, Select, Textarea, useHotkeys } from '../../../kit/forms';
+import { Button, Checkbox, Field, FileDropZone, FormSection, FORM_SPAN_FULL, IconButton, Input, Kbd, RadioGroup, Select, Textarea, useHotkeys } from '../../../kit/forms';
 import { Icon } from '../../../kit/layout';
 import { confirm, Drawer, DropdownMenu, type MenuEntry } from '../../../kit/overlays';
 import { cx } from '../../../kit/shared/cx';
-import { CATEGORIES, CATEGORY_LABELS, SEVERITIES, loc, type Category, type ExceptionKind, type Priority, type Severity } from '../../../mocks';
-import { BUILTIN_TEMPLATES, PRIORITY_BY_SEVERITY, type SmartTemplate } from '../../../mocks/ext-report-core';
+import { CATEGORIES, CATEGORY_LABELS, SEVERITIES, loc, type Category, type ExceptionKind, type Severity } from '../../../mocks';
+import { BUILTIN_TEMPLATES, type SmartTemplate } from '../../../mocks/ext-report-core';
 import { ORG_TEMPLATES } from '../../../mocks';
 import { useAiImprove } from './useAiImprove';
 import { EvidenceThumb } from './DetailTabs';
-import { applyTemplate, dirtySignature, emptyValues, newRow, validateForm, valuesFromFinding, type FormErrors, type FormValues } from './formModel';
+import { applyTemplate, blockedKinds, dirtySignature, emptyValues, formHints, isPriorityManual, newRow, validateForm, valuesFromFinding, withCategory, withSeverity, type FormErrors, type FormValues } from './formModel';
 import { LIcon } from './icons';
 import { KIND_LABEL, PRIORITY_OPTIONS, nextId, type WorkFinding } from './model';
+import { OwnerCombobox } from './OwnerCombobox';
 
 const ORG_AS_TEMPLATES: SmartTemplate[] = ORG_TEMPLATES.filter((o) => o.active).map((o) => ({
   id: o.id,
@@ -20,10 +23,10 @@ const ORG_AS_TEMPLATES: SmartTemplate[] = ORG_TEMPLATES.filter((o) => o.active).
   name: o.name,
   category: o.category,
   severity: o.severity,
-  title: o.titlePattern,
-  description: o.body,
-  impact: '',
-  recommendations: [],
+  title: o.title,
+  description: o.description,
+  impact: o.impact,
+  recommendations: o.recommendations.split('\n').map((l) => l.trim()).filter(Boolean),
   technical: [],
 }));
 
@@ -34,10 +37,10 @@ const IDS = {
   recommendations: 'ff-recommendations',
   reason: 'ff-reason',
   refUrl: 'ff-ref-url',
-  technical: 'ff-tech-0',
 } as const;
 
-const ERROR_FIELD: Record<keyof FormErrors, string> = { title: IDS.title, description: IDS.description, exceptionReason: IDS.reason, refUrl: IDS.refUrl, technical: IDS.technical };
+/** Only the title can block a save (legacy rules), so it is the only field an error can point at. */
+const ERROR_FIELD: Record<keyof FormErrors, string> = { title: IDS.title };
 
 function AiTextarea({ id, label, hint, value, onChange, rows = 4, error }: { id: string; label: string; hint?: string; value: string; onChange: (v: string) => void; rows?: number; error?: string | undefined }) {
   const ai = useAiImprove(value, onChange);
@@ -65,6 +68,7 @@ export interface FindingDrawerProps {
  */
 export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: FindingDrawerProps) {
   const { t, tp, lang, n } = useI18n();
+  const aiEnabled = useAiSettings((st) => st.aiEnabled);
   const base = useMemo(() => {
     if (!finding) return emptyValues(all);
     const v = valuesFromFinding(finding);
@@ -77,6 +81,8 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
   const [submitted, setSubmitted] = useState(false);
   const [applied, setApplied] = useState<{ name: string; before: FormValues } | null>(null);
   const [standard, setStandard] = useState('');
+  // Legacy "other (free text)": explicit mode, so picking it with an empty text keeps the text box open.
+  const [customPriority, setCustomPriority] = useState(() => !isKnownPriority(base.priority) && base.priority !== '');
   const closing = useRef(false);
 
   const set = (patch: Partial<FormValues>) => {
@@ -114,8 +120,18 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
   useHotkeys('mod+enter', save, { allowInInputs: true });
 
   const errorCount = Object.keys(errors).length;
-  const setSeverity = (severity: Severity) => set({ severity, ...(v.priorityManual ? {} : { priority: PRIORITY_BY_SEVERITY[severity] }) });
-  const setCategory = (category: Category) => set({ category, ...(mode === 'add' ? { id: nextId(category, all) } : {}) });
+  const hints = formHints(v);
+  const blocked = blockedKinds(mode === 'edit' ? finding?.state : undefined);
+  // BL-39: the priority follows the severity only while empty or still the old severity's default.
+  const setSeverity = (severity: Severity) => {
+    const next = withSeverity(v, severity);
+    set({ severity: next.severity, priority: next.priority, priorityManual: next.priorityManual });
+  };
+  // The id follows the category (legacy findings.js 1083-1093): next free number of the new category, the original again when put back.
+  const setCategory = (category: Category) => {
+    const next = withCategory(v, category, mode, all, mode === 'edit' ? finding : null);
+    set({ category: next.category, id: next.id });
+  };
 
   const templateMenu: MenuEntry[] = useMemo(() => {
     const entries: MenuEntry[] = [];
@@ -150,7 +166,9 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
   const patchRow = (i: number, patch: Partial<(typeof v.technical)[number]>) => set({ technical: v.technical.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
 
   const reasonAi = useAiImprove(v.exceptionReason, (exceptionReason) => set({ exceptionReason }), { kind: 'reason' });
-  const priorityIsCustom = !PRIORITY_OPTIONS.includes(v.priority as Priority);
+  // Custom free text (legacy "other"): a non-empty unknown value, or an empty one the user chose by hand.
+  const priorityIsCustom = customPriority || (!isKnownPriority(v.priority) && v.priority !== '');
+  const priorityText = (p: string) => priorityLabel(p, lang) || t('scr.report-finding-edit.field.priorityNone');
 
   return (
     <Drawer
@@ -204,6 +222,12 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
           </Banner>
         )}
 
+        {!aiEnabled && (
+          <div data-testid="ai-off-banner">
+            <Banner tone="info">{t('scr.report.ai.off')}</Banner>
+          </div>
+        )}
+
         <section aria-label={t('scr.report-finding-edit.template.label')} className="flex flex-col gap-3 rounded-lg border border-hairline bg-sunken p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-col">
@@ -245,7 +269,7 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
         </section>
 
         <FormSection title={t('scr.report-finding-edit.section.basics')} columns={2}>
-          <Field label={t('scr.report-finding-edit.field.id')} hint={mode === 'add' ? t('scr.report-finding-edit.field.idAuto') : t('scr.report-finding-edit.field.idFixed')}>
+          <Field label={t('scr.report-finding-edit.field.id')} hint={mode === 'add' ? t('scr.report-finding-edit.field.idAuto') : finding && v.id !== finding.id ? t('scr.report-finding-edit.field.idFollows', { from: finding.id }) : t('scr.report-finding-edit.field.idFixed')}>
             <Input value={v.id} readOnly dir="ltr" className="font-mono" endAdornment={<Icon name="lock" width={14} height={14} />} />
           </Field>
           <Field label={t('scr.report-finding-edit.field.category')} required>
@@ -267,32 +291,40 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
               v.priorityManual ? (
                 <span className="inline-flex flex-wrap items-center gap-x-2">
                   <LIcon name="lock" size={12} className="inline" /> {t('scr.report-finding-edit.field.priorityManual')}
-                  <button type="button" className="kit-focus rounded-sm font-medium text-accent underline underline-offset-2" onClick={() => set({ priorityManual: false, priority: PRIORITY_BY_SEVERITY[v.severity] })}>
-                    {t('scr.report-finding-edit.field.priorityReset', { value: PRIORITY_BY_SEVERITY[v.severity] })}
+                  <button type="button" className="kit-focus rounded-sm font-medium text-accent underline underline-offset-2" onClick={() => {
+                    setCustomPriority(false);
+                    set({ priorityManual: false, priority: defaultPriorityForSeverity(v.severity) });
+                  }}>
+                    {t('scr.report-finding-edit.field.priorityReset', { value: priorityText(defaultPriorityForSeverity(v.severity)) })}
                   </button>
                 </span>
               ) : (
-                t('scr.report-finding-edit.field.priorityAuto', { value: PRIORITY_BY_SEVERITY[v.severity] })
+                t('scr.report-finding-edit.field.priorityAuto', { value: priorityText(defaultPriorityForSeverity(v.severity)) })
               )
             }
           >
             <div className="flex gap-2">
               <Select
                 className="min-w-0 flex-1"
-                value={priorityIsCustom ? 'custom' : v.priority}
-                onValueChange={(p) => set({ priorityManual: true, priority: p === 'custom' ? (priorityIsCustom ? v.priority : '') : p })}
-                options={[...PRIORITY_OPTIONS.map((p) => ({ value: p, label: p })), { value: 'custom', label: t('scr.report-finding-edit.field.priorityCustom') }]}
+                value={priorityIsCustom ? 'custom' : v.priority === '' ? 'none' : v.priority}
+                onValueChange={(p) => {
+                  const priority = p === 'none' ? '' : p === 'custom' ? (priorityIsCustom ? v.priority : '') : p;
+                  setCustomPriority(p === 'custom');
+                  // Picking the severity's own default hands control back to the severity; anything else is a manual choice.
+                  set({ priority, priorityManual: p === 'custom' || isPriorityManual(priority, v.severity) || (priority === '' && defaultPriorityForSeverity(v.severity) !== '') });
+                }}
+                options={[{ value: 'none', label: t('scr.report-finding-edit.field.priorityNone') }, ...PRIORITY_OPTIONS.map((p) => ({ value: p, label: `${priorityCode(p)} · ${priorityLabel(p, lang)}` })), { value: 'custom', label: t('scr.report-finding-edit.field.priorityCustom') }]}
               />
               {priorityIsCustom && <Input aria-label={t('scr.report-finding-edit.field.priorityCustom')} value={v.priority} onChange={(e) => set({ priorityManual: true, priority: e.target.value })} wrapperClassName="w-28" />}
             </div>
           </Field>
           <Field label={t('scr.report-finding-edit.field.owner')} className={FORM_SPAN_FULL}>
-            <Combobox value={v.owner || null} onValueChange={(o) => set({ owner: o ?? '' })} options={owners.map((o) => ({ value: o, label: o }))} clearable placeholder={t('scr.report-finding-edit.field.ownerPlaceholder')} />
+            <OwnerCombobox value={v.owner} onChange={(owner) => set({ owner })} owners={owners} placeholder={t('scr.report-finding-edit.field.ownerPlaceholder')} />
           </Field>
         </FormSection>
 
         <FormSection title={t('scr.report-finding-edit.section.texts')} columns={1}>
-          <AiTextarea id={IDS.description} label={t('findings.detail.description')} value={v.description} onChange={(description) => set({ description })} error={errors.description ? t(errors.description) : undefined} rows={5} />
+          <AiTextarea id={IDS.description} label={t('findings.detail.description')} value={v.description} onChange={(description) => set({ description })} rows={5} />
           <AiTextarea id={IDS.impact} label={t('findings.detail.impact')} value={v.impact} onChange={(impact) => set({ impact })} rows={3} />
           <AiTextarea id={IDS.recommendations} label={t('findings.detail.recommendations')} hint={t('scr.report-finding-edit.field.recommendationsHint')} value={v.recommendations} onChange={(recommendations) => set({ recommendations })} rows={4} />
         </FormSection>
@@ -302,7 +334,7 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
             <div className="flex flex-col gap-2" role="list" aria-label={t('scr.report-finding-edit.section.technical')}>
             {v.technical.map((r, i) => (
               <div key={r.key} role="listitem" className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-2">
-                <Input id={`ff-tech-${i}`} aria-label={`${t('scr.report-finding-edit.technical.label')} ${n(i + 1)}`} placeholder={t('scr.report-finding-edit.technical.label')} value={r.label} onChange={(e) => patchRow(i, { label: e.target.value })} invalid={!!errors.technical && !!r.value.trim() && !r.label.trim()} />
+                <Input id={`ff-tech-${i}`} aria-label={`${t('scr.report-finding-edit.technical.label')} ${n(i + 1)}`} placeholder={t('scr.report-finding-edit.technical.label')} value={r.label} onChange={(e) => patchRow(i, { label: e.target.value })} />
                 <Input aria-label={`${t('scr.report-finding-edit.technical.value')} ${n(i + 1)}`} placeholder={t('scr.report-finding-edit.technical.value')} value={r.value} onChange={(e) => patchRow(i, { value: e.target.value })} dir="ltr" className="font-mono" />
                 <span className="flex items-center">
                   <IconButton size="sm" aria-label={t('scr.report-finding-edit.technical.up')} disabled={i === 0} onClick={() => moveRow(i, -1)}>
@@ -323,7 +355,6 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
                 {t('scr.report-finding-edit.technical.add')}
               </Button>
             </div>
-            {errors.technical && <p className="text-xs font-medium text-danger">{t(errors.technical)}</p>}
             <div className="mt-1 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-start gap-2 rounded-md border border-dashed border-hairline-strong bg-sunken p-2.5">
               <div className="flex flex-col gap-1">
                 <span className="flex items-center gap-1.5 text-sm font-semibold text-heading">
@@ -334,7 +365,7 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
               </div>
               <div className="flex flex-col gap-2">
                 <Input aria-label={t('scr.report-finding-edit.technical.refName')} placeholder={t('scr.report-finding-edit.technical.refName')} value={v.refName} onChange={(e) => set({ refName: e.target.value })} />
-                <Field label={t('scr.report-finding-edit.technical.refUrl')} hideLabel error={errors.refUrl ? t(errors.refUrl) : undefined} id={IDS.refUrl}>
+                <Field label={t('scr.report-finding-edit.technical.refUrl')} hideLabel hint={hints.refUrl ? t(hints.refUrl) : undefined} id={IDS.refUrl}>
                   <Input placeholder="https://" value={v.refUrl} onChange={(e) => set({ refUrl: e.target.value })} dir="ltr" className="font-mono" />
                 </Field>
               </div>
@@ -395,7 +426,7 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
               ))}
             </ul>
           )}
-          <FileDropZone value={v.files} onChange={(files) => set({ files })} multiple maxFiles={10} accept={['image/png', 'image/jpeg', '.log', '.txt', '.json', '.yaml']} maxSize={10 * 1024 * 1024} pasteScope="document" hint={t('scr.report-findings.evidence.hint')} />
+          <FileDropZone value={v.files} onChange={(files) => set({ files })} multiple maxFiles={10} accept={['image/png', 'image/jpeg']} maxSize={10 * 1024 * 1024} pasteScope="document" hint={t('scr.report-findings.evidence.hint')} />
         </FormSection>
 
         <section aria-label={t('scr.report-finding-edit.section.exception')} className={cx('flex flex-col gap-4 rounded-lg border p-4', v.isException ? 'border-accent bg-accent-tint' : 'border-hairline bg-sunken')}>
@@ -404,12 +435,16 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
             <div className="flex flex-col gap-4">
               <fieldset className="flex flex-col gap-2">
                 <legend className="mb-1 text-sm font-medium text-heading">{t('scr.report-finding-edit.exception.kind')}</legend>
-                <RadioGroup aria-label={t('scr.report-finding-edit.exception.kind')} orientation="horizontal" value={v.exceptionKind} onValueChange={(k) => set({ exceptionKind: k as ExceptionKind })} options={(['exclude', 'acknowledge', 'temporary'] as const).map((k) => ({ value: k, label: t(KIND_LABEL[k]) }))} />
+                <RadioGroup aria-label={t('scr.report-finding-edit.exception.kind')} orientation="horizontal" value={v.exceptionKind} onValueChange={(k) => set({ exceptionKind: k as ExceptionKind })} options={(['exclude', 'acknowledge', 'temporary'] as const).map((k) => ({ value: k, label: t(KIND_LABEL[k]), disabled: blocked.includes(k), ...(blocked.includes(k) ? { description: t('scr.report-findings.switch.tempBlocked') } : {}) }))} />
               </fieldset>
-              <Field id={IDS.reason} label={t('scr.report-findings.reason.label')} required error={errors.exceptionReason ? t(errors.exceptionReason) : undefined}>
-                <Textarea rows={3} value={v.exceptionReason} onChange={(e) => set({ exceptionReason: e.target.value })} actions={reasonAi.button} dir="auto" />
-                {reasonAi.panel}
-              </Field>
+              {v.exceptionKind === 'temporary' ? (
+                <p className="text-sm text-muted">{t('scr.report-finding-edit.exception.tempNoReason')}</p>
+              ) : (
+                <Field id={IDS.reason} label={t('scr.report-findings.reason.label')} hint={hints.exceptionReason ? t(hints.exceptionReason) : t('scr.report-findings.reason.hint')}>
+                  <Textarea rows={3} value={v.exceptionReason} onChange={(e) => set({ exceptionReason: e.target.value })} actions={reasonAi.button} dir="auto" />
+                  {reasonAi.panel}
+                </Field>
+              )}
             </div>
           )}
         </section>

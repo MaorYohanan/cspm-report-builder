@@ -3,21 +3,11 @@ import { Badge, EmptyState, Pagination } from '../../../kit/data';
 import { Button, Checkbox, IconButton, KitIcon, SearchField, Select } from '../../../kit/forms';
 import { Icon } from '../../../kit/layout';
 import { Tooltip } from '../../../kit/overlays';
-import { PRODUCT_BY_ID, type LibraryFile, type LibraryKind } from '../../../mocks';
+import { type LibraryFile, type LibraryKind } from '../../../mocks';
 import { formatBytes } from '../../report/_parts-import/shared/format';
+import { APP_TIME_ZONE } from '../../../lib/tz';
 import { KindIcon } from '../../report/_parts-import/shared/KindIcon';
-import { KIND_KEY, PAGE_SIZE, WARN_DAYS, type PaneView } from './constants';
-
-/** Countdown to the automatic deletion of a generated output: neutral, warning under 7 days. */
-export function DaysLeftBadge({ days }: { days: number }) {
-  const { tp } = useI18n();
-  const urgent = days < WARN_DAYS;
-  return (
-    <Badge tone={urgent ? 'warning' : 'neutral'} icon={urgent ? 'alert-triangle' : 'clock'}>
-      {tp('scr.library.daysLeft', days)}
-    </Badge>
-  );
-}
+import { KIND_KEY, PAGE_SIZE, type PaneView } from './constants';
 
 interface FilesPaneProps {
   origin: LibraryFile['origin'];
@@ -30,15 +20,17 @@ interface FilesPaneProps {
   onDownload: (f: LibraryFile) => void;
   onDelete: (f: LibraryFile) => void;
   onBulkDelete: (ids: readonly string[]) => void;
+  /** A throttled bulk delete is running (done of total). */
+  bulkRun: { done: number; total: number } | null;
 }
 
 /** One table of the library (saved states or generated outputs): search, type filter, bulk select, paging, row actions. */
-export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, onLoad, onDownload, onDelete, onBulkDelete }: FilesPaneProps) {
+export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, onLoad, onDownload, onDelete, onBulkDelete, bulkRun }: FilesPaneProps) {
   const { t, n, lang, date } = useI18n();
   const q = view.query.trim().toLowerCase();
   const filtered = [...files]
-    .filter((f) => (view.type === 'all' || f.kind === view.type) && (q === '' || `${f.name} ${PRODUCT_BY_ID.get(f.productId ?? '')?.name ?? ''}`.toLowerCase().includes(q)))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    // The list endpoints return no date (decision 3b): the order is the server's (by file name).
+    .filter((f) => (view.type === 'all' || f.kind === view.type) && (q === '' || `${f.name} ${f.client ?? ''}`.toLowerCase().includes(q)));
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const page = Math.min(view.page, pageCount);
   const slice = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -68,7 +60,7 @@ export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, 
         <div className="w-72">
           <SearchField
             aria-label={t('scr.library.search')}
-            placeholder={t('scr.library.searchPlaceholder')}
+            placeholder={t(isOutputs ? 'scr.library.searchPlaceholderOutputs' : 'scr.library.searchPlaceholderStates')}
             value={view.query}
             onValueChange={(v) => onViewChange({ query: v, page: 1 })}
             onClear={() => onViewChange({ query: '', page: 1 })}
@@ -90,12 +82,17 @@ export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, 
           <span className="text-md font-semibold text-heading" aria-live="polite">
             {t('scr.library.bulk.selected', { count: n(selectedAll.length) })}
           </span>
-          <Button size="sm" variant="danger" disabled={!canWrite} iconStart={<Icon name="x" width={14} height={14} />} onClick={() => onBulkDelete(selectedAll.map((f) => f.id))}>
+          <Button size="sm" variant="danger" disabled={!canWrite || bulkRun !== null} loading={bulkRun !== null} iconStart={<Icon name="x" width={14} height={14} />} onClick={() => onBulkDelete(selectedAll.map((f) => f.id))}>
             {t('scr.library.bulk.delete')}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => onViewChange({ selected: new Set() })}>
+          <Button size="sm" variant="ghost" disabled={bulkRun !== null} onClick={() => onViewChange({ selected: new Set() })}>
             {t('scr.library.bulk.clear')}
           </Button>
+          {bulkRun !== null && (
+            <span role="status" aria-live="polite" className="text-sm text-muted tabular-nums" data-testid="bulk-delete-progress">
+              {t('scr.library.bulk.progress', { done: n(bulkRun.done), total: n(bulkRun.total) })}
+            </span>
+          )}
         </div>
       )}
 
@@ -118,10 +115,9 @@ export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, 
                   <Checkbox aria-label={t('common.selectAll')} checked={allOn ? true : selectedHere.length > 0 ? 'indeterminate' : false} onCheckedChange={toggleAll} />
                 </th>
                 <th scope="col" className="px-2 py-2 text-start">{t('scr.library.col.name')}</th>
-                <th scope="col" className="px-2 py-2 text-start">{t('scr.library.col.product')}</th>
-                <th scope="col" className="px-2 py-2 text-start">{t('scr.library.col.date')}</th>
+                {!isOutputs && <th scope="col" className="px-2 py-2 text-start">{t('scr.library.col.client')}</th>}
+                {!isOutputs && <th scope="col" className="px-2 py-2 text-start">{t('scr.library.col.reportDate')}</th>}
                 <th scope="col" className="px-2 py-2 text-end">{t('scr.library.col.size')}</th>
-                {isOutputs && <th scope="col" className="px-2 py-2 text-start">{t('scr.library.col.retention')}</th>}
                 <th scope="col" className="px-3 py-2 text-end">
                   <span className="sr-only">{t('scr.library.col.actions')}</span>
                 </th>
@@ -129,7 +125,6 @@ export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, 
             </thead>
             <tbody>
               {slice.map((f) => {
-                const product = f.productId ? PRODUCT_BY_ID.get(f.productId) : undefined;
                 return (
                   <tr key={f.id} data-file-id={f.id} className={view.selected.has(f.id) ? 'border-b border-hairline bg-accent-tint last:border-b-0' : 'border-b border-hairline last:border-b-0 hover:bg-hover'}>
                     <td className="px-3 py-2.5 align-middle">
@@ -142,22 +137,21 @@ export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, 
                           <p className="font-mono text-sm font-medium break-words text-ink" dir="ltr">
                             {f.name}
                           </p>
-                          <p className="text-xs text-muted">{t(KIND_KEY[f.kind])}{f.version ? ` · v${f.version}` : ''}</p>
+                          <p className="text-xs text-muted">{t(KIND_KEY[f.kind])}</p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-2 py-2.5 align-middle whitespace-nowrap text-muted">{product ? <bdi dir="ltr">{product.name}</bdi> : '—'}</td>
-                    <td className="px-2 py-2.5 align-middle whitespace-nowrap text-muted tabular-nums">
-                      <time dateTime={f.createdAt}>{date(f.createdAt, { dateStyle: 'medium', timeZone: 'Asia/Jerusalem' })}</time>
-                    </td>
+                    {!isOutputs && <td className="px-2 py-2.5 align-middle text-muted">{f.corrupted ? <Badge tone="warning" icon="alert-triangle">{t('scr.library.corrupted')}</Badge> : f.client ? <bdi dir="auto">{f.client}</bdi> : '—'}</td>}
+                    {!isOutputs && (
+                      <td className="px-2 py-2.5 align-middle whitespace-nowrap text-muted tabular-nums">{f.reportDate ? <time dateTime={f.reportDate}>{date(f.reportDate, { dateStyle: 'medium', timeZone: APP_TIME_ZONE })}</time> : '—'}</td>
+                    )}
                     <td className="px-2 py-2.5 text-end align-middle whitespace-nowrap text-muted tabular-nums">
                       <bdi dir="ltr">{formatBytes(f.sizeBytes, lang)}</bdi>
                     </td>
-                    {isOutputs && <td className="px-2 py-2.5 align-middle">{f.retentionDaysLeft !== null && <DaysLeftBadge days={f.retentionDaysLeft} />}</td>}
                     <td className="px-3 py-2.5 align-middle">
                       <div className="flex items-center justify-end gap-1">
                         {!isOutputs && (
-                          <Button size="sm" variant="secondary" disabled={!canWrite} onClick={() => onLoad(f)} aria-label={t('scr.library.loadAria', { name: f.name })}>
+                          <Button size="sm" variant="secondary" disabled={f.corrupted === true} onClick={() => onLoad(f)} aria-label={t('scr.library.loadAria', { name: f.name })}>
                             {t('scr.library.load')}
                           </Button>
                         )}

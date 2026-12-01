@@ -9,7 +9,7 @@ import { memoryTitle } from '../../../mocks/ext-products';
 import { MoreIcon } from './common';
 import type { MemoryActions } from './MemoryDrawer';
 import { SOURCE_KEY } from './helpers';
-import { KindBadge, StatusChips } from './memoryUi';
+import { KindBadge } from './memoryUi';
 
 interface Props {
   rows: MemoryEntry[];
@@ -22,7 +22,7 @@ interface Props {
 
 /** Native semantic table (selectable rows, row menu): the memory list is short, so no virtualization is needed. */
 export function MemoryTable({ rows, selected, onSelectedChange, onOpen, actions, caption }: Props) {
-  const { t, date } = useI18n();
+  const { t } = useI18n();
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const someSelected = rows.some((r) => selected.has(r.id)) && !allSelected;
   const toggle = (id: string, on: boolean) => {
@@ -36,7 +36,6 @@ export function MemoryTable({ rows, selected, onSelectedChange, onOpen, actions,
     ...(actions.canWrite
       ? ([
           { id: 'edit', label: t('scr.product-memory.action.edit'), icon: <Icon name="edit" width={16} height={16} />, onSelect: () => actions.onEdit(e) },
-          ...(e.looseMatch ? [{ id: 'review', label: t('scr.product-memory.action.review'), icon: <Icon name="check-circle" width={16} height={16} />, onSelect: () => actions.onReview(e) }] : []),
           { id: 'sep', type: 'separator' },
           { id: 'remove', label: t('scr.product-memory.action.remove'), icon: <KitIcon name="trash" size={16} />, destructive: true, onSelect: () => actions.onRemove(e) },
         ] as MenuEntry[])
@@ -45,7 +44,7 @@ export function MemoryTable({ rows, selected, onSelectedChange, onOpen, actions,
   const th = 'px-3 py-2 text-start text-xs font-semibold text-muted';
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[880px] table-fixed border-collapse text-md">
+      <table className="w-full min-w-[720px] table-fixed border-collapse text-md">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-hairline bg-sunken">
@@ -58,7 +57,7 @@ export function MemoryTable({ rows, selected, onSelectedChange, onOpen, actions,
                 />
               </th>
             )}
-            <th scope="col" className={cx(th, 'w-[34%]')}>
+            <th scope="col" className={cx(th, 'w-[40%]')}>
               {t('scr.product-memory.col.entry')}
             </th>
             <th scope="col" className={cx(th, 'w-40')}>
@@ -67,12 +66,6 @@ export function MemoryTable({ rows, selected, onSelectedChange, onOpen, actions,
             <th scope="col" className={th}>
               {t('scr.product-memory.col.reason')}
             </th>
-            <th scope="col" className={cx(th, 'w-36')}>
-              {t('scr.product-memory.col.status')}
-            </th>
-            <th scope="col" className={cx(th, 'w-32')}>
-              {t('scr.product-memory.col.lastSeen')}
-            </th>
             <th scope="col" className="w-12 pe-3">
               <span className="sr-only">{t('scr.product-memory.col.actions')}</span>
             </th>
@@ -80,7 +73,6 @@ export function MemoryTable({ rows, selected, onSelectedChange, onOpen, actions,
         </thead>
         <tbody>
           {rows.map((e) => {
-            const dimmed = e.status === 'tempConsumed';
             const title = memoryTitle(e);
             return (
               <tr key={e.id} data-testid={`memory-row-${e.id}`} aria-selected={selected.has(e.id)} className={cx('border-b border-hairline align-top last:border-b-0', selected.has(e.id) ? 'bg-accent-tint' : 'hover:bg-hover')}>
@@ -91,7 +83,7 @@ export function MemoryTable({ rows, selected, onSelectedChange, onOpen, actions,
                 )}
                 <td className="px-3 py-[var(--pad-block)]">
                   <button type="button" onClick={() => onOpen(e)} className="kit-focus block w-full rounded-sm text-start" aria-label={t('scr.product-memory.openEntry', { title })}>
-                    <span dir="auto" className={cx('line-clamp-2 font-semibold', dimmed ? 'text-dimmed' : 'text-heading')}>
+                    <span dir="auto" className={'line-clamp-2 font-semibold text-heading'}>
                       {title}
                     </span>
                   </button>
@@ -99,9 +91,11 @@ export function MemoryTable({ rows, selected, onSelectedChange, onOpen, actions,
                     <span className="mono-pill shrink-0">
                       <bdi dir="ltr">{e.subscription}</bdi>
                     </span>
-                    <bdi dir="ltr" className="truncate font-mono" title={e.ruleKey}>
-                      {e.ruleKey}
-                    </bdi>
+                    {e.ruleKey && (
+                      <bdi dir="ltr" className="truncate font-mono" title={e.ruleKey}>
+                        {e.ruleKey}
+                      </bdi>
+                    )}
                   </p>
                 </td>
                 <td className="px-3 py-[var(--pad-block)]">
@@ -111,17 +105,10 @@ export function MemoryTable({ rows, selected, onSelectedChange, onOpen, actions,
                   </div>
                 </td>
                 <td className="px-3 py-[var(--pad-block)]">
-                  <p dir="auto" className={cx('line-clamp-2 text-md', dimmed ? 'text-dimmed' : 'text-ink')}>
+                  <p dir="auto" className="line-clamp-2 text-md text-ink">
                     {e.reason || t('scr.product-memory.noReason')}
                   </p>
-                  <p className="mt-1 text-xs text-muted">
-                    {t('scr.product-memory.createdBy', { by: e.createdBy, date: date(e.createdAt) })}
-                  </p>
                 </td>
-                <td className="px-3 py-[var(--pad-block)]">
-                  <StatusChips entry={e} stacked />
-                </td>
-                <td className="px-3 py-[var(--pad-block)] whitespace-nowrap text-muted">{e.lastSeen ? date(e.lastSeen) : t('scr.product-memory.never')}</td>
                 <td className="pe-3 pt-[calc(var(--pad-block)-2px)] text-end">
                   <DropdownMenu
                     align="end"

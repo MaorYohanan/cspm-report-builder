@@ -4,6 +4,7 @@ import { cx } from '../../../kit/shared/cx';
 import { REPORT } from '../../../mocks';
 import { REPORT_STEP_PATHS, useReportSteps } from '../../_layouts';
 import { useReportSummary } from '../../_lib';
+import { APP_TIME_ZONE } from '../../../lib/tz';
 
 /** Mini stepper bar colours on the navy "chrome" surface (sidebar tokens double as the inverse surface of the theme). */
 const BAR = { done: 'bg-sidebar-strong', current: 'bg-sidebar-strong', attention: 'bg-sidebar-indicator', todo: 'bg-sidebar-border', disabled: 'bg-sidebar-border' } as const;
@@ -17,8 +18,8 @@ export function ContinueCard({ canWrite, onNewReport }: { canWrite: boolean; onN
   const summary = useReportSummary();
   const next = steps.find((s) => s.state !== 'done' && s.state !== 'disabled') ?? steps[1];
   const nextStep = next?.id;
-  const saved = date(REPORT.savedAt, { timeStyle: 'short', timeZone: 'Asia/Jerusalem' });
-  const savedDay = date(REPORT.savedAt, { dateStyle: 'medium', timeZone: 'Asia/Jerusalem' });
+  const saved = date(REPORT.savedAt, { timeStyle: 'short', timeZone: APP_TIME_ZONE });
+  const savedDay = date(REPORT.savedAt, { dateStyle: 'medium', timeZone: APP_TIME_ZONE });
   return (
     <section aria-labelledby="ov-continue-h" className="chrome grid gap-x-8 gap-y-5 rounded-xl border border-sidebar-border bg-sidebar p-6 text-sidebar-text shadow-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_auto] lg:items-center">
       <div className="min-w-0">

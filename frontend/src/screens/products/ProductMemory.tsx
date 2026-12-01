@@ -1,18 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useI18n } from '../../i18n';
-import { Card, EmptyState, Skeleton } from '../../kit/data';
+import { Banner, Card, EmptyState, Skeleton } from '../../kit/data';
 import { Button, SearchField, Select } from '../../kit/forms';
-import { confirm, promptText, toast } from '../../kit/overlays';
+import { promptText, toast } from '../../kit/overlays';
+import { MEMORY_LIMITS, MEMORY_SOURCES } from '../../lib/memoryKinds';
 import type { MemoryEntry } from '../../mocks';
-import { memoryKind, memoryTitle, type MemoryKind } from '../../mocks/ext-products';
+import { memoryTitle } from '../../mocks/ext-products';
 import { ProductLayout } from '../_layouts';
 import { StateGate, useProductParam, useScreenState } from '../_lib';
-import { MemoryBulkBar, MemoryStatusFilter, StaleCleanupBanner, confirmRemoveEntries, countMemory, effectiveSelection, matchesFilter, type MemoryFilterId } from '../_shared-memory';
+import { MemoryBulkBar, MemoryStatusFilter, countMemory, effectiveSelection, matchesFilter, type MemoryFilterId } from '../_shared-memory';
 import { CarryForwardBanner } from './_parts/CarryForwardBanner';
 import { MemoryDrawer, type MemoryActions } from './_parts/MemoryDrawer';
 import { MemoryTable } from './_parts/MemoryTable';
+import { SOURCE_KEY } from './_parts/helpers';
+import { confirmRemoveFromProduct } from './_parts/memoryConfirm';
+import { capLevel, removalReach, sweepIds } from './_parts/memoryModel';
 import { useProductsStore } from './_parts/store';
+import { UnmatchedMemoryPanel } from './_parts/UnmatchedMemoryPanel';
 
 function MemorySkeleton() {
   const { t } = useI18n();
@@ -36,9 +41,11 @@ function MemorySkeleton() {
 
 export function ProductMemory() {
   const i18n = useI18n();
-  const { t, tp, n } = i18n;
+  const { t, tp, n, date } = i18n;
   const navigate = useNavigate();
   const { canWrite } = useScreenState();
+  const scans = useProductsStore((s) => s.scans);
+  const unmatched = useProductsStore((s) => s.unmatched);
   const { product } = useProductParam();
   const memory = useProductsStore((s) => s.memory);
   const updateMemory = useProductsStore((s) => s.updateMemory);
@@ -46,35 +53,31 @@ export function ProductMemory() {
 
   const entries = useMemo(() => memory.filter((m) => m.productId === product.id), [memory, product.id]);
   const [query, setQuery] = useState('');
-  const [kind, setKind] = useState<'all' | MemoryKind>('all');
   const [source, setSource] = useState<'all' | MemoryEntry['source']>('all');
+  // The kind filter (chips with counts): backed by the stored source, one control for it (no second kind select).
   const [filter, setFilter] = useState<MemoryFilterId>('all');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(null);
-  const [cleanupDismissed, setCleanupDismissed] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
-  const [focusBar, setFocusBar] = useState(0);
-  useEffect(() => {
-    if (focusBar > 0) barRef.current?.focus();
-  }, [focusBar]);
+  // The unmatched-at-scan list is not stored with the versions: the latest scan that reported one is its persisted replacement.
+  const latestUnmatchedScan = useMemo(() => scans.filter((x) => x.productId === product.id && x.status !== 'running' && (unmatched[x.id]?.length ?? 0) > 0).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0], [scans, unmatched, product.id]);
+  const cap = capLevel(entries.length);
 
   const counts = countMemory(entries);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return entries.filter((e) => {
-      if (kind !== 'all' && memoryKind(e.source) !== kind) return false;
       if (source !== 'all' && e.source !== source) return false;
       if (!matchesFilter(e, filter)) return false;
-      if (q && !`${memoryTitle(e)} ${e.ruleKey} ${e.reason} ${e.subscription} ${e.createdBy}`.toLowerCase().includes(q)) return false;
+      if (q && !`${memoryTitle(e)} ${e.ruleKey ?? ''} ${e.reason} ${e.subscription}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [entries, query, kind, source, filter]);
+  }, [entries, query, source, filter]);
 
-  const filtered = query.trim() !== '' || kind !== 'all' || source !== 'all' || filter !== 'all';
+  const filtered = query.trim() !== '' || source !== 'all' || filter !== 'all';
   const clearFilters = () => {
     setQuery('');
-    setKind('all');
     setSource('all');
     setFilter('all');
   };
@@ -83,23 +86,15 @@ export function ProductMemory() {
   const picked = effectiveSelection(rows, selected);
   const pickedIds = new Set(picked.map((e) => e.id));
   const allPagePicked = rows.length > 0 && rows.every((e) => pickedIds.has(e.id));
-  const staleEntries = entries.filter((e) => e.status === 'stale');
 
-  /** Clean-up suggestion: show every stale entry, select them all and hand focus to the bulk bar; nothing is removed yet. */
-  const reviewStale = () => {
-    setQuery('');
-    setKind('all');
-    setSource('all');
-    setFilter('stale');
-    setSelected(new Set(staleEntries.map((e) => e.id)));
-    setFocusBar((k) => k + 1);
-  };
-
-  const forget = (ids: readonly string[]) => {
-    removeMemory(ids);
-    if (!entries.some((e) => !ids.includes(e.id) && matchesFilter(e, filter))) setFilter('all'); // the chip just emptied: go back to All
-    setSelected((s) => new Set([...s].filter((id) => !ids.includes(id))));
-    setOpenId((id) => (id && ids.includes(id) ? null : id));
+  /** Removes the entries; the server also sweeps same-rule / same-source entries, so the number gone can exceed `ids`. Returns it. */
+  const forget = (ids: readonly string[]): number => {
+    const gone = sweepIds(entries, ids);
+    const count = removeMemory(ids);
+    if (!entries.some((e) => !gone.includes(e.id) && matchesFilter(e, filter))) setFilter('all'); // the chip just emptied: go back to All
+    setSelected((s) => new Set([...s].filter((id) => !gone.includes(id))));
+    setOpenId((id) => (id && gone.includes(id) ? null : id));
+    return count;
   };
 
   const actions: MemoryActions = {
@@ -110,31 +105,20 @@ export function ProductMemory() {
       updateMemory(e.id, { reason: next.trim() });
       toast.success(t('scr.product-memory.toast.edited'));
     },
-    onReview: (e) => {
-      updateMemory(e.id, { looseMatch: false });
-      toast.success(t('scr.product-memory.toast.reviewed'));
-    },
     onRemove: async (e) => {
-      const ok = await confirm({
-        title: t('scr.product-memory.remove.title'),
-        message: [memoryTitle(e), t('scr.product-memory.remove.body')],
-        danger: true,
-        confirmLabel: t('scr.product-memory.remove.confirm'),
-        cancelLabel: t('common.cancel'),
-      });
+      const ok = await confirmRemoveFromProduct(i18n, [e], removalReach(entries, [e.id]), memoryTitle);
       if (!ok) return;
-      forget([e.id]);
-      toast.success(t('scr.product-memory.toast.removed'));
+      toast.success(tp('scr.product-memory.toast.removedCount', forget([e.id])));
     },
   };
 
   const bulkRemove = async () => {
     const target = picked;
     if (target.length === 0) return;
-    const ok = await confirmRemoveEntries(i18n, target, memoryTitle);
+    const ids = target.map((e) => e.id);
+    const ok = await confirmRemoveFromProduct(i18n, target, removalReach(entries, ids), memoryTitle);
     if (!ok) return;
-    forget(target.map((e) => e.id));
-    toast.success(tp('scr.memory-ui.toast.removed', target.length));
+    toast.success(tp('scr.product-memory.toast.removedCount', forget(ids)));
   };
 
   const open = entries.find((e) => e.id === openId) ?? null;
@@ -157,32 +141,31 @@ export function ProductMemory() {
         <div className="flex flex-col gap-4">
           <CarryForwardBanner />
 
-          {canWrite && !cleanupDismissed && counts.stale > 0 && <StaleCleanupBanner count={counts.stale} onReview={reviewStale} onDismiss={() => setCleanupDismissed(true)} />}
+          {latestUnmatchedScan && <UnmatchedMemoryPanel key={latestUnmatchedScan.id} scanId={latestUnmatchedScan.id} canWrite={canWrite} scanDate={date(latestUnmatchedScan.startedAt)} />}
+
+          {cap !== 'ok' && (
+            <Banner tone={cap === 'full' ? 'danger' : 'warning'} title={cap === 'full' ? t('scr.product-memory.cap.fullTitle') : t('scr.product-memory.cap.nearTitle')}>
+              {cap === 'full' ? t('scr.product-memory.cap.fullBody', { max: n(MEMORY_LIMITS.maxEntriesPerProduct) }) : t('scr.product-memory.cap.nearBody', { count: n(entries.length), max: n(MEMORY_LIMITS.maxEntriesPerProduct) })}
+            </Banner>
+          )}
 
           <div role="search" aria-label={t('scr.product-memory.toolbar')} className="flex flex-wrap items-center gap-3">
             <div className="w-96 max-w-full"><SearchField aria-label={t('scr.product-memory.search')} placeholder={t('scr.product-memory.search')} value={query} onValueChange={setQuery} /></div>
-            <div className="w-40">
-              <Select
-                aria-label={t('scr.product-memory.filter.kind')}
-                value={kind}
-                onValueChange={(v) => setKind(v as typeof kind)}
-                options={[{ value: 'all', label: t('scr.product-memory.filter.kindAll') }, ...(['exclude', 'acknowledge', 'temporary'] as const).map((k) => ({ value: k, label: t(`scr.product-memory.kind.${k}`) }))]}
-              />
-            </div>
             <div className="w-44">
               <Select
                 aria-label={t('scr.product-memory.filter.source')}
                 value={source}
                 onValueChange={(v) => setSource(v as typeof source)}
-                options={[{ value: 'all', label: t('scr.product-memory.filter.sourceAll') }, ...(['delete', 'exception', 'temp_excepted', 'manual'] as const).map((s) => ({ value: s, label: t(`scr.product-memory.source.${s}`) }))]}
+                options={[{ value: 'all', label: t('scr.product-memory.filter.sourceAll') }, ...MEMORY_SOURCES.map((s) => ({ value: s, label: t(SOURCE_KEY[s]) }))]}
               />
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <MemoryStatusFilter label={t('scr.product-memory.filter.status')} value={filter} onChange={setFilter} counts={counts} />
+            <MemoryStatusFilter label={t('scr.product-memory.filter.kindChips')} value={filter} onChange={setFilter} counts={counts} />
             <p aria-live="polite" className="flex items-center gap-3 text-sm text-muted">
               <span>{t('scr.product-memory.count', { shown: n(rows.length), total: n(entries.length) })}</span>
+              <span className="text-subtle">{t('scr.product-memory.cap.count', { count: n(entries.length), max: n(MEMORY_LIMITS.maxEntriesPerProduct) })}</span>
               {filtered && (
                 <button type="button" onClick={clearFilters} className="kit-focus rounded-sm font-medium text-accent underline underline-offset-2 hover:text-accent-hover">
                   {t('scr.product-memory.filter.clear')}

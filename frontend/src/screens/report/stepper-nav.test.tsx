@@ -62,7 +62,7 @@ describe('slim step strip', () => {
     expect(markers).toEqual(['attention', 'attention', 'attention', 'current']);
     expect(links[0]).toHaveTextContent('2 fields missing');
     expect(links[1]).toHaveTextContent('7 pending');
-    expect(links[2]).toHaveTextContent('2 warnings');
+    expect(links[2]).toHaveTextContent('One warning');
     expect(links[1]!.querySelector('[data-marker] bdi')).toHaveTextContent('7');
     expect(within(strip()).getByTestId('stepper-summary')).toHaveTextContent('0/4 ready');
     // the whole strip is ONE slim row
@@ -183,7 +183,7 @@ describe('sticky Back / Next bar', () => {
     setup('/mock/report/findings');
     await ready();
     const links = within(bar()).getAllByRole('link');
-    expect(links.map(label)).toEqual(['Back: Details', 'Next: Review (2 warnings)']);
+    expect(links.map(label)).toEqual(['Back: Details', 'Next: Review (One warning)']);
     expect(links.map((l) => l.getAttribute('href'))).toEqual(['/mock/report/details', '/mock/report/review']);
   });
 
@@ -244,7 +244,7 @@ describe('sticky Back / Next bar', () => {
     setup('/mock/report/findings', 'he');
     await ready();
     const links = within(bar('ניווט בין השלבים')).getAllByRole('link');
-    expect(links.map(label)).toEqual(['חזרה: פרטים', 'הבא: סקירה (2 אזהרות)']);
+    expect(links.map(label)).toEqual(['חזרה: פרטים', 'הבא: סקירה (אזהרה אחת)']);
   });
 
   it('the bar is the LAST thing of the page column (in flow: content can never hide under it) and main keeps scroll padding', async () => {
@@ -300,7 +300,7 @@ describe('breadcrumb step menu', () => {
     await user.click(trigger);
     const menu = await screen.findByRole('menu', { name: 'Findings' });
     const items = within(menu).getAllByRole('menuitemradio');
-    expect(items.map((i) => i.textContent)).toEqual(['Details 2 fields missing', 'Findings 7 pending', 'Review 2 warnings', 'Export Not started']);
+    expect(items.map((i) => i.textContent)).toEqual(['Details 2 fields missing', 'Findings 7 pending', 'Review One warning', 'Export Not started']);
     expect(items.map((i) => i.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false']);
   });
 
@@ -378,7 +378,7 @@ describe('Overview "continue your report" card uses the same step model', () => 
     const card = (await screen.findByRole('heading', { name: /payments-platform/ })).closest('section') as HTMLElement;
     const steps = within(card).getByRole('list', { name: 'Report steps' });
     const items = within(steps).getAllByRole('listitem');
-    expect(items.map((i) => i.textContent)).toEqual(['Details2 fields missing', 'Findings7 pending', 'Review2 warnings', 'ExportNot started']);
+    expect(items.map((i) => i.textContent)).toEqual(['Details2 fields missing', 'Findings7 pending', 'ReviewOne warning', 'ExportNot started']);
     expect(within(steps).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(PATHS);
   });
 });

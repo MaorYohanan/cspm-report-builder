@@ -32,7 +32,6 @@ function SettingsForm({ product }: { product: Product }) {
   const products = useProductsStore((s) => s.products);
   const versions = useProductsStore((s) => s.versions);
   const memory = useProductsStore((s) => s.memory);
-  const scans = useProductsStore((s) => s.scans);
   const updateProduct = useProductsStore((s) => s.updateProduct);
   const deleteProduct = useProductsStore((s) => s.deleteProduct);
 
@@ -53,7 +52,7 @@ function SettingsForm({ product }: { product: Product }) {
     setValues(saved);
     setErrors({});
   };
-  const impact = { versions: versions.filter((v) => v.productId === product.id).length, memory: memory.filter((m) => m.productId === product.id).length, scans: scans.filter((s) => s.productId === product.id).length };
+  const impact = { versions: versions.filter((v) => v.productId === product.id).length, memory: memory.filter((m) => m.productId === product.id).length };
 
   return (
     <div className="flex flex-col gap-5">

@@ -1,18 +1,20 @@
 import { useRef, useState } from 'react';
 import { useI18n } from '../../../../i18n';
-import { Badge, Card, EmptyState } from '../../../../kit/data';
+import { Card, EmptyState } from '../../../../kit/data';
 import { Button } from '../../../../kit/forms';
 import { AppLink, Icon } from '../../../../kit/layout';
-import { promptText, toast } from '../../../../kit/overlays';
-import { REPORT } from '../../../../mocks';
+import { confirm, toast } from '../../../../kit/overlays';
 import { formatBytes } from '../shared/format';
 import { Glyph } from '../shared/icons';
 import { KindIcon } from '../shared/KindIcon';
 import type { ExportEntry } from './model';
 
-/** Recent outputs of this product, linked to the Library where retention is managed. */
+/**
+ * PDF files the server stored for this product, linked to the Library. Only the PDF is written to `output/`, and the list
+ * endpoint returns just name, type and size: no date, no countdown. Cleanup runs once, at server start.
+ */
 export function HistoryCard({ entries }: { entries: readonly ExportEntry[] }) {
-  const { t, tp, lang, date } = useI18n();
+  const { t, lang } = useI18n();
   const shown = entries.slice(0, 5);
   return (
     <Card
@@ -37,65 +39,59 @@ export function HistoryCard({ entries }: { entries: readonly ExportEntry[] }) {
                   {e.name}
                 </p>
                 <p className="text-xs text-muted">
-                  <time dateTime={e.at}>{date(e.at, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jerusalem' })}</time>
-                  <span aria-hidden="true"> · </span>
                   <bdi dir="ltr">{formatBytes(e.sizeBytes, lang)}</bdi>
                 </p>
               </div>
-              <Badge tone={e.daysLeft < 7 ? 'warning' : 'neutral'} icon="clock">
-                {tp('scr.report-export.hist.daysLeft', e.daysLeft)}
-              </Badge>
             </li>
           ))}
         </ul>
       )}
+      <p className="mt-3 text-xs text-muted" data-testid="hist-retention">
+        {t('scr.report-export.hist.retention')}
+      </p>
     </Card>
   );
 }
 
+/** A state id the way the server assigns it: `state_` + 12 lowercase hex characters (`uuid4().hex[:12]`). */
+const stateName = (): string => `state_${Date.now().toString(16).padStart(12, '0').slice(-12)}.json`;
+
 interface ServerCardProps {
   canWrite: boolean;
-  onSaved: (entry: ExportEntry) => void;
 }
 
-/** Save to the server, import a CSV, load a baseline for comparison (all write actions, disabled for viewers). */
-export function ServerCard({ canWrite, onSaved }: ServerCardProps) {
+/** Save the report state on the server (the server names the file) and import a CSV into the report. Both need an editor. */
+export function ServerCard({ canWrite }: ServerCardProps) {
   const { t } = useI18n();
   const csvRef = useRef<HTMLInputElement>(null);
-  const baseRef = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
-  const [baseline, setBaseline] = useState<string | null>(null);
 
-  const saveToServer = async () => {
-    const name = await promptText({
-      title: t('scr.report-export.srv.promptTitle'),
-      message: t('scr.report-export.srv.promptMessage'),
-      label: t('scr.report-export.srv.promptLabel'),
-      defaultValue: `${REPORT.productId}-${REPORT.version}${REPORT.status === 'draft' ? '-draft' : ''}.json`,
-      required: true,
-      validate: (v) => (/[\\/:*?"<>|]/.test(v) ? t('scr.report-export.srv.badName') : null),
-      confirmLabel: t('common.save'),
-    });
-    if (!name) return;
+  const saveToServer = () => {
     setSaving(true);
     window.setTimeout(() => {
       setSaving(false);
-      onSaved({ id: `state-${Date.now()}`, name: name.trim(), kind: 'state', at: new Date().toISOString(), sizeBytes: 1_482_000, daysLeft: 30 });
-      toast.success(t('scr.report-export.srv.saved', { name: name.trim() }));
+      toast.success(t('scr.report-export.srv.saved', { name: stateName() }));
     }, 800);
+  };
+
+  const onCsv = async (file: File | undefined) => {
+    if (!file) return;
+    const ok = await confirm({
+      title: t('scr.report-export.srv.csvTitle'),
+      message: [t('scr.report-export.srv.csvBody', { file: file.name }), t('scr.report-export.srv.csvHint')],
+      confirmLabel: t('scr.report-export.srv.csvYes'),
+    });
+    if (ok) toast.success(t('scr.report-export.srv.csvDone', { file: file.name }));
   };
 
   return (
     <Card title={t('scr.report-export.srv.title')} subtitle={t('scr.report-export.srv.subtitle')}>
       <div className="flex flex-wrap items-center gap-3">
-        <Button loading={saving} disabled={!canWrite} iconStart={<Glyph name="server" size={16} />} onClick={() => void saveToServer()}>
+        <Button loading={saving} disabled={!canWrite} iconStart={<Glyph name="server" size={16} />} onClick={saveToServer}>
           {t('scr.report-export.srv.save')}
         </Button>
         <Button disabled={!canWrite} iconStart={<Glyph name="table" size={16} />} onClick={() => csvRef.current?.click()}>
           {t('scr.report-export.srv.importCsv')}
-        </Button>
-        <Button disabled={!canWrite} iconStart={<Glyph name="layers" size={16} />} onClick={() => baseRef.current?.click()}>
-          {t('scr.report-export.srv.baseline')}
         </Button>
         <input
           ref={csvRef}
@@ -106,41 +102,13 @@ export function ServerCard({ canWrite, onSaved }: ServerCardProps) {
           aria-label={t('scr.report-export.srv.importCsv')}
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) toast.success(t('scr.report-export.srv.csvDone', { file: f.name }));
             e.target.value = '';
-          }}
-        />
-        <input
-          ref={baseRef}
-          type="file"
-          accept=".json,application/json"
-          className="sr-only"
-          tabIndex={-1}
-          aria-label={t('scr.report-export.srv.baseline')}
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) {
-              setBaseline(f.name);
-              toast.success(t('scr.report-export.srv.baselineDone', { file: f.name }));
-            }
-            e.target.value = '';
+            void onCsv(f);
           }}
         />
       </div>
-      {baseline && (
-        <p className="mt-3 flex items-center gap-2 text-sm text-muted">
-          <Badge tone="info" icon="link">
-            {t('scr.report-export.srv.baselineChip')}
-          </Badge>
-          <bdi dir="ltr" className="font-mono">
-            {baseline}
-          </bdi>
-          <button type="button" className="text-accent hover:underline" onClick={() => setBaseline(null)}>
-            {t('scr.report-export.srv.baselineClear')}
-          </button>
-        </p>
-      )}
-      {!canWrite && <p className="mt-3 text-xs text-muted">{t('scr.report-export.viewerNote')}</p>}
+      <p className="mt-3 text-xs text-muted">{t('scr.report-export.srv.saveHint')}</p>
+      {!canWrite && <p className="mt-2 text-xs text-muted">{t('scr.report-export.viewerNote')}</p>}
     </Card>
   );
 }

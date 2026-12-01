@@ -9,7 +9,7 @@ import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
 import { GIcon } from '../governance/_parts/common/GIcon';
 import { ManageTable, TableSkeleton, type MColumn } from '../governance/_parts/common/ManageTable';
-import { LtrTitle, NoResults, PersonCell, ResultsBar, Toolbar } from '../governance/_parts/common/bits';
+import { LtrTitle, NoResults, ResultsBar, Toolbar } from '../governance/_parts/common/bits';
 import { useFmt } from '../governance/_parts/common/format';
 import { useOpenParam, usePagedSorted, useRetry } from '../governance/_parts/common/hooks';
 import { AdminGate } from './_parts/AdminGate';
@@ -25,7 +25,6 @@ const SORTERS = {
   active: (x: FullTemplate) => (x.active ? 1 : 0),
   created: (x: FullTemplate) => x.createdAt,
 };
-const CURRENT_USER = 'דנה כהן';
 
 export function Templates() {
   return (
@@ -93,7 +92,7 @@ function TemplatesScreen() {
     let name = t('scr.admin-templates.copyName', { name: item.name });
     for (let i = 2; items.some((x) => x.name === name); i += 1) name = t('scr.admin-templates.copyNameN', { name: item.name, n: i });
     const id = `tpl-${String(items.length + 20)}`;
-    setItems((prev) => [...prev, { ...item, id, name, active: false, createdAt: TODAY, createdBy: CURRENT_USER }]);
+    setItems((prev) => [...prev, { ...item, id, name, active: false, createdAt: TODAY }]);
     toast.success(t('scr.admin-templates.toast.duplicated'));
     setDrawer((d) => ({ open: true, session: d.session + 1, editingId: id }));
   };
@@ -103,7 +102,7 @@ function TemplatesScreen() {
       setItems((prev) => prev.map((x) => (x.id === editingId ? { ...x, ...draft, name: draft.name.trim(), title: draft.title.trim() } : x)));
       toast.success(t('scr.admin-templates.toast.updated'));
     } else {
-      setItems((prev) => [...prev, { ...draft, name: draft.name.trim(), title: draft.title.trim(), id: `tpl-${String(prev.length + 20)}`, createdAt: TODAY, createdBy: CURRENT_USER }]);
+      setItems((prev) => [...prev, { ...draft, name: draft.name.trim(), title: draft.title.trim(), id: `tpl-${String(prev.length + 20)}`, createdAt: TODAY }]);
       toast.success(t('scr.admin-templates.toast.created'));
     }
     setDrawer((d) => ({ ...d, open: false }));
@@ -136,7 +135,7 @@ function TemplatesScreen() {
       className: 'w-24',
       cell: (x) => <Switch aria-label={t('scr.admin-templates.toggleLabel', { name: x.name })} checked={x.active} onCheckedChange={(v) => toggle(x, v)} />,
     },
-    { id: 'created', header: t('scr.admin-templates.col.created'), sortable: true, className: 'w-44', cell: (x) => <PersonCell name={x.createdBy} sub={fmt.date(x.createdAt)} /> },
+    { id: 'created', header: t('scr.admin-templates.col.created'), sortable: true, className: 'w-44', cell: (x) => <span className="text-md tabular-nums">{fmt.date(x.createdAt)}</span> },
     {
       id: 'actions',
       header: t('scr.ga.details'),

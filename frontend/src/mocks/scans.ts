@@ -1,6 +1,11 @@
 import type { ScanResult } from './types';
 
-/** Server-side Wiz scans into a draft (pipeline). One ok, one partial (failed query types), one running, one failed. */
+/**
+ * Server-side Wiz scans into a draft (pipeline). One ok, one partial (failed query types), one running, one failed.
+ * A scan always creates a MAJOR draft ((X+1).0 of the last version, src/lib/versioning.ts planScanDraft) and never moves the
+ * pipeline status: that only changes when a draft is published. `draftVersion` below is that Major label of the version the
+ * scan started from; the draft may have been published, deleted or replaced since (the history then shows it as plain text).
+ */
 export const SCAN_RESULTS: readonly ScanResult[] = [
   {
     id: 'scan-2026-11-14-portal',
@@ -21,7 +26,7 @@ export const SCAN_RESULTS: readonly ScanResult[] = [
       { type: 'secretInstances', status: 'ok', count: 0 },
       { type: 'excessiveAccessFindings', status: 'ok', count: 6 },
     ],
-    draftVersion: '1.4',
+    draftVersion: '2.0',
     triggeredBy: 'רוני לוי',
   },
   {
@@ -49,7 +54,7 @@ export const SCAN_RESULTS: readonly ScanResult[] = [
       { type: 'networkExposures', status: 'skipped', count: 0 },
       { type: 'endOfLifeFindings', status: 'failed', count: 0, error: 'GraphQL error: field "endOfLifeFindings" timed out' },
     ],
-    draftVersion: '2.1',
+    draftVersion: '3.0',
     triggeredBy: 'דנה כהן',
   },
   {
@@ -92,3 +97,13 @@ export const SCAN_BY_ID: ReadonlyMap<string, ScanResult> = new Map(SCAN_RESULTS.
 export function scansOf(productId: string): ScanResult[] {
   return SCAN_RESULTS.filter((s) => s.productId === productId);
 }
+
+/**
+ * Product Memory entries that matched no finding at scan time (`_unmatched_memory`). The API returns them with the scan result
+ * only: they are not stored in versions, so the Memory tab shows the ones of the LATEST scan as the persisted replacement.
+ * Values are memory entry ids of the same product; an entry that was removed since simply drops out of the list.
+ */
+export const UNMATCHED_BY_SCAN: Readonly<Record<string, readonly string[]>> = {
+  'scan-2026-11-14-portal': ['mem-011'],
+  'scan-2026-11-28-payments': ['mem-005', 'mem-008'],
+};

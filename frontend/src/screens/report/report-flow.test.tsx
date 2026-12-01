@@ -172,36 +172,35 @@ describe('one readiness model', () => {
     const notes = stripNotes();
     expect(notes[0]).toContain('2 fields missing');
     expect(notes[1]).toContain('7 pending');
-    expect(notes[2]).toContain('2 warnings');
+    expect(notes[2]).toContain('One warning');
     expect(notes[3]).toContain('Not started');
     expect(within(screen.getByRole('navigation', { name: T('scr.nav.bar.label') })).getByText(/7 pending/)).toBeInTheDocument();
     const summary = within(rail()).getByTestId('rail-readiness-summary').textContent;
-    expect(summary).toBe('5 warnings');
+    expect(summary).toBe('4 warnings');
     for (const path of ['/mock/report/review', '/mock/report/export']) {
       cleanup();
       setup(path);
       await ready();
       expect(within(rail()).getByTestId('rail-readiness-summary').textContent).toBe(summary);
-      expect(within(strip()).getAllByRole('link').slice(0, 3).map((l) => l.querySelector('[data-marker]')?.textContent)).toEqual(['2', '7', '2']);
+      expect(within(strip()).getAllByRole('link').slice(0, 3).map((l) => l.querySelector('[data-marker]')?.textContent)).toEqual(['2', '7', '1']);
     }
     cleanup();
     setup('/mock/overview/dashboard');
     await screen.findByRole('heading', { name: /payments-platform/ });
     const card = screen.getByRole('list', { name: T('steps.label') });
-    expect(within(card).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Details2 fields missing', 'Findings7 pending', 'Review2 warnings', 'ExportNot started']);
+    expect(within(card).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Details2 fields missing', 'Findings7 pending', 'ReviewOne warning', 'ExportNot started']);
   });
 
   it('the readiness list shows open items first, folds the passed checks behind a count, and every open item has a jump link', async () => {
     const { user } = setup('/mock/report/export');
     await ready();
     const open = within(rail()).getByTestId('readiness-open');
-    expect(within(open).getAllByRole('listitem').map((li) => li.getAttribute('data-item'))).toEqual(['details-missing', 'loose', 'duplicates', 'drafts', 'memory', 'dismissed']);
+    expect(within(open).getAllByRole('listitem').map((li) => li.getAttribute('data-item'))).toEqual(['details-missing', 'loose', 'duplicates', 'drafts', 'dismissed']);
     expect(within(open).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
       '/mock/report/details#rd-organization',
       '/mock/report/findings',
       '/mock/report/findings',
       '/mock/report/review#review-summary',
-      '/mock/governance/memory',
       '/mock/report/findings',
     ]);
     const toggle = within(rail()).getByRole('button', { name: /checks passed/ });
@@ -289,12 +288,12 @@ describe('live continuity through the report store', () => {
   it('Review writes the summary approval: approving it clears the warning on the other steps, and the strip count drops', async () => {
     const { user, router } = setup('/mock/report/review');
     await ready();
-    expect(stripNotes()[2]).toContain('2 warnings');
+    expect(stripNotes()[2]).toContain('One warning');
     await user.click(screen.getByRole('checkbox', { name: T('scr.report-review.summary.approve') }));
-    await waitFor(() => expect(stripNotes()[2]).toContain('One warning'));
+    await waitFor(() => expect(stripNotes()[2]).not.toContain('warning'));
     await act(() => router.navigate('/mock/report/export'));
     await screen.findByTestId('report-card');
-    expect(within(rail()).getByTestId('rail-readiness-summary').textContent).toBe('4 warnings');
+    expect(within(rail()).getByTestId('rail-readiness-summary').textContent).toBe('3 warnings');
   });
 });
 

@@ -1,30 +1,34 @@
 import { useMemo, useState } from 'react';
 import { useI18n } from '../../i18n';
-import { Pagination, SeverityBadge, StateBadge, IdPill } from '../../kit/data';
+import { CategoryBadge, IdPill, Pagination, SeverityBadge, StateBadge } from '../../kit/data';
 import { Button, ChipGroup, SearchField, Select } from '../../kit/forms';
 import { AppLink } from '../../kit/layout';
-import { Popover, toast } from '../../kit/overlays';
-import { CURRENT_PRODUCT_ID, EXCEPTIONS, NOW, PRODUCT_BY_ID, SEVERITIES, type ExceptionKind, type ExceptionRecord, type Severity } from '../../mocks';
+import { toast } from '../../kit/overlays';
+import { EXCEPTIONS, NOW, PRODUCTS_WITHOUT_PUBLISHED, PRODUCT_BY_ID, SEVERITIES, type ExceptionRecord, type Severity } from '../../mocks';
 import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
 import { KindHelp } from './_parts/KindHelp';
 import { GIcon } from './_parts/common/GIcon';
 import { ManageTable, TableSkeleton, type MColumn } from './_parts/common/ManageTable';
-import { LtrTitle, NoResults, PersonCell, ProductLink, ResultsBar, Toolbar } from './_parts/common/bits';
+import { LtrTitle, NoResults, ProductLink, ResultsBar, Toolbar } from './_parts/common/bits';
 import { useFmt } from './_parts/common/format';
 import { usePagedSorted, useRetry, useTimeouts } from './_parts/common/hooks';
 
 const PAGE_SIZE = 15;
-const KIND_BADGE = { exclude: 'excluded', acknowledge: 'acknowledged', temporary: 'temporary' } as const;
-const KIND_ORDER: Record<ExceptionKind, number> = { exclude: 0, acknowledge: 1, temporary: 2 };
+/** The filter chips: two kinds plus the independent `temporary` flag (a temporary exception is also an exclude or an acknowledge). */
+const FILTER_KINDS = ['exclude', 'acknowledge', 'temporary'] as const;
+type FilterKind = (typeof FILTER_KINDS)[number];
+const KIND_BADGE = { exclude: 'excluded', acknowledge: 'acknowledged' } as const;
 const SEV_RANK: Record<Severity, number> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
 const SORTERS = {
-  kind: (r: ExceptionRecord) => KIND_ORDER[r.kind],
+  kind: (r: ExceptionRecord) => (r.kind === 'exclude' ? 0 : 1) + (r.temporary ? 2 : 0),
   finding: (r: ExceptionRecord) => r.title.toLowerCase(),
   severity: (r: ExceptionRecord) => SEV_RANK[r.severity],
+  category: (r: ExceptionRecord) => r.category,
   product: (r: ExceptionRecord) => PRODUCT_BY_ID.get(r.productId)?.name ?? r.productId,
-  date: (r: ExceptionRecord) => r.date,
+  published: (r: ExceptionRecord) => r.publishedAt,
 };
+const matchesKind = (r: ExceptionRecord, k: FilterKind): boolean => (k === 'temporary' ? r.temporary : r.kind === k);
 
 export function Exceptions() {
   const { state } = useScreenState();
@@ -48,8 +52,8 @@ function ExceptionsScreen() {
 
   const q = query.trim().toLowerCase();
   const kindCounts = useMemo(() => {
-    const out: Record<ExceptionKind, number> = { exclude: 0, acknowledge: 0, temporary: 0 };
-    for (const r of data) out[r.kind] += 1;
+    const out: Record<FilterKind, number> = { exclude: 0, acknowledge: 0, temporary: 0 };
+    for (const r of data) for (const k of FILTER_KINDS) if (matchesKind(r, k)) out[k] += 1;
     return out;
   }, [data]);
   const productOptions = useMemo(() => {
@@ -61,15 +65,15 @@ function ExceptionsScreen() {
     () =>
       data.filter(
         (r) =>
-          (kinds.length === 0 || kinds.includes(r.kind)) &&
+          (kinds.length === 0 || kinds.some((k) => matchesKind(r, k as FilterKind))) &&
           (severity === 'all' || r.severity === severity) &&
           (product === 'all' || r.productId === product) &&
-          (!q || `${r.title} ${r.findingId} ${r.reason} ${r.by}`.toLowerCase().includes(q)),
+          (!q || `${r.title} ${r.findingId} ${r.reason} ${PRODUCT_BY_ID.get(r.productId)?.name ?? ''}`.toLowerCase().includes(q)),
       ),
     [data, kinds, severity, product, q],
   );
   const filterKey = `${q}|${severity}|${product}|${kinds.join(',')}`;
-  const paged = usePagedSorted(filtered, SORTERS, PAGE_SIZE, filterKey, { id: 'date', dir: 'desc' });
+  const paged = usePagedSorted(filtered, SORTERS, PAGE_SIZE, filterKey, { id: 'published', dir: 'desc' });
   const hasFilters = filterKey !== '|all|all|';
   const clear = () => {
     setQuery('');
@@ -89,61 +93,46 @@ function ExceptionsScreen() {
   };
 
   const columns: MColumn<ExceptionRecord>[] = [
-    { id: 'kind', header: t('scr.gov-exceptions.col.kind'), sortable: true, className: 'w-32', cell: (r) => <StateBadge state={KIND_BADGE[r.kind]} /> },
+    {
+      id: 'kind',
+      header: t('scr.gov-exceptions.col.kind'),
+      sortable: true,
+      className: 'w-40',
+      cell: (r) => (
+        <span className="flex flex-wrap items-center gap-1.5">
+          <StateBadge state={KIND_BADGE[r.kind]} />
+          {r.temporary && <StateBadge state="temporary" />}
+        </span>
+      ),
+    },
     {
       id: 'finding',
       header: t('scr.gov-exceptions.col.finding'),
       sortable: true,
-      className: 'w-[34%] max-w-0 min-w-56',
+      className: 'w-[32%] max-w-0 min-w-56',
       cell: (r) => (
         <div className="flex min-w-0 flex-col gap-1">
           <span className="flex">
-            {r.productId === CURRENT_PRODUCT_ID ? (
-              <AppLink to={`/mock/report/findings?finding=${r.findingId}`} className="kit-focus rounded-sm [--kit-radius:var(--radius-sm)]" aria-label={t('scr.gov-exceptions.openFinding', { id: r.findingId })}>
-                <IdPill>{r.findingId}</IdPill>
-              </AppLink>
-            ) : (
-              <IdPill>{r.findingId}</IdPill>
-            )}
+            <IdPill>{r.findingId}</IdPill>
           </span>
           <LtrTitle className="text-md text-heading">{r.title}</LtrTitle>
         </div>
       ),
     },
     { id: 'severity', header: t('scr.gov-exceptions.col.severity'), sortable: true, className: 'w-28', cell: (r) => <SeverityBadge severity={r.severity} /> },
+    { id: 'category', header: t('scr.gov-exceptions.col.category'), sortable: true, className: 'w-24', cell: (r) => <CategoryBadge code={r.category} /> },
     { id: 'product', header: t('scr.gov-exceptions.col.product'), sortable: true, className: 'w-40', cell: (r) => <ProductLink id={r.productId} /> },
     {
       id: 'reason',
       header: t('scr.gov-exceptions.col.reason'),
-      className: 'w-[24%] max-w-0 min-w-48',
+      className: 'w-[22%] max-w-0 min-w-48',
       cell: (r) => (
-        <Popover
-          label={t('scr.gov-exceptions.reasonLabel', { id: r.findingId })}
-          title={t('scr.gov-exceptions.col.reason')}
-          showClose
-          trigger={
-            <button type="button" className="kit-focus line-clamp-2 w-full rounded-sm text-start text-md text-ink [--kit-radius:var(--radius-sm)] hover:text-heading hover:underline" title={t('scr.gov-exceptions.reasonOpen')}>
-              <bdi dir="auto">{r.reason}</bdi>
-            </button>
-          }
-        >
-          <p className="text-md text-ink">
-            <bdi dir="auto">{r.reason}</bdi>
-          </p>
-          <p className="mt-3 text-xs text-muted">
-            {r.by} · {fmt.date(r.date)}
-            {r.reportVersion ? ` · ${t('scr.gov-exceptions.reportVersion', { version: r.reportVersion })}` : ''}
-          </p>
-        </Popover>
+        <span className="line-clamp-2 text-md text-ink" title={r.reason}>
+          <bdi dir="auto">{r.reason || '–'}</bdi>
+        </span>
       ),
     },
-    {
-      id: 'date',
-      header: t('scr.gov-exceptions.col.when'),
-      sortable: true,
-      className: 'w-44',
-      cell: (r) => <PersonCell name={r.by} sub={r.reportVersion ? `${fmt.date(r.date)} · ${t('scr.gov-exceptions.reportVersion', { version: r.reportVersion })}` : fmt.date(r.date)} />,
-    },
+    { id: 'published', header: t('scr.gov-exceptions.col.published'), sortable: true, className: 'w-36', cell: (r) => <span className="text-md tabular-nums">{fmt.date(r.publishedAt)}</span> },
   ];
 
   const description = (
@@ -205,7 +194,7 @@ function ExceptionsScreen() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <ChipGroup
                   aria-label={t('scr.gov-exceptions.filter.kind')}
-                  options={(['exclude', 'acknowledge', 'temporary'] as const).map((k) => ({
+                  options={FILTER_KINDS.map((k) => ({
                     value: k,
                     label: t(`scr.gov-exceptions.kind.${k}`),
                     count: kindCounts[k],
@@ -233,6 +222,11 @@ function ExceptionsScreen() {
                 )
               }
             />
+            {PRODUCTS_WITHOUT_PUBLISHED.length > 0 && (
+              <p className="text-sm text-muted" data-testid="no-published">
+                {t('scr.gov-exceptions.noPublished', { names: PRODUCTS_WITHOUT_PUBLISHED.map((id) => PRODUCT_BY_ID.get(id)?.name ?? id).join(', ') })}
+              </p>
+            )}
           </div>
         )}
       </StateGate>

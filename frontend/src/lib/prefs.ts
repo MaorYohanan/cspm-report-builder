@@ -29,6 +29,36 @@ export const KEYS = {
 /** Legacy (static/js) keys, read once for migration and never deleted (the legacy UI runs side by side until cutover). */
 export const LEGACY_KEYS = { theme: 'cspm_theme', lang: 'ui-lang' } as const;
 
+/**
+ * Every localStorage key the legacy app writes (source file in the comment). Typed registry only: this module offers
+ * read-compatible helpers below; wiring them into features is a later task. Values are the legacy formats.
+ */
+export const LEGACY_STORAGE_KEYS = {
+  /** ui.js: 'light' | 'dark'. */
+  theme: 'cspm_theme',
+  /** i18n.js: 'he' | 'en'. */
+  lang: 'ui-lang',
+  /** products.js: 'grid' | 'list' (default grid). */
+  productsViewMode: 'products-view-mode',
+  /** export.js AUTOSAVE_KEY: JSON of the whole report state (quota errors are possible: images). */
+  reportAutosave: 'cspm_report_autosave',
+  /** export.js DEFAULTS_KEY: JSON { 'report-client', 'report-cloud', ..., 'report-env-stage': 'prod,dev' }. */
+  reportDefaults: 'cspm_report_defaults',
+  /** export.js: the AI model id chosen in the picker (string; '' = server default). */
+  aiModel: 'cspm.aiModel',
+  /** export.js: report language of the PDF, 'he' | 'en' (default he). */
+  exportPdfLang: 'export-pdf-lang',
+  /** export.js: 'true' | 'false'; absent = true. */
+  exportGolden5: 'export-golden5-enabled',
+  /** export.js: 'true' | 'false'; absent = false. */
+  exportSeveritySort: 'export-severity-sort-enabled',
+  /** wizi.js: JSON array of saved Wiz query presets. */
+  wiziPresets: 'cspm_wizi_presets',
+  /** ui.js: 'true' | 'false' (sidebar collapsed). */
+  sidebarCollapsed: 'cspm_sidebar_collapsed',
+} as const;
+export type LegacyStorageKey = keyof typeof LEGACY_STORAGE_KEYS;
+
 const FALLBACK_THEME: ThemeName = 'light';
 export const DEFAULT_PREFS: Prefs = { theme: FALLBACK_THEME, density: 'comfortable', lang: 'he' };
 
@@ -36,7 +66,7 @@ type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
 const isOneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
 
-function safeGet(storage: StorageLike, key: string): string | null {
+function safeGet(storage: Pick<Storage, 'getItem'>, key: string): string | null {
   try {
     return storage.getItem(key);
   } catch {
@@ -105,6 +135,56 @@ export function resolveTheme(pref: ThemePref, prefersDark: boolean): ThemeName {
   const p = normalizeThemePref(pref) ?? FALLBACK_THEME;
   if (p === 'auto') return prefersDark ? 'dark' : 'light';
   return p;
+}
+
+/* ------------------------------------------------------------------ legacy key read helpers (read-only, never throw) */
+const readLegacy = (storage: Pick<Storage, 'getItem'>, key: LegacyStorageKey): string | null => safeGet(storage, LEGACY_STORAGE_KEYS[key]);
+
+function parseJson(raw: string | null): unknown {
+  if (raw === null) return null;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+const parseBool = (raw: string | null, fallback: boolean): boolean => (raw === 'true' ? true : raw === 'false' ? false : fallback);
+
+export interface LegacyPrefs {
+  productsViewMode: 'grid' | 'list';
+  /** Raw model id; '' = server default. */
+  aiModel: string;
+  exportPdfLang: Lang;
+  /** Absent in storage = on (legacy default). */
+  exportGolden5: boolean;
+  /** Absent in storage = off (legacy default). */
+  exportSeveritySort: boolean;
+  sidebarCollapsed: boolean;
+  /** Parsed JSON of the autosave / defaults / presets keys; null when absent or unparseable. */
+  reportAutosave: Record<string, unknown> | null;
+  reportDefaults: Record<string, unknown> | null;
+  wiziPresets: unknown[];
+}
+
+const asRecord = (v: unknown): Record<string, unknown> | null => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+
+/** Read every legacy key once (a one-time migration read; nothing is written or deleted). Invalid values fall back to the legacy defaults. */
+export function readLegacyPrefs(storage: Pick<Storage, 'getItem'>): LegacyPrefs {
+  const view = readLegacy(storage, 'productsViewMode');
+  const lang = readLegacy(storage, 'exportPdfLang');
+  const presets = parseJson(readLegacy(storage, 'wiziPresets'));
+  return {
+    productsViewMode: view === 'list' ? 'list' : 'grid',
+    aiModel: readLegacy(storage, 'aiModel') ?? '',
+    exportPdfLang: isOneOf(LANGS, lang) ? lang : 'he',
+    exportGolden5: parseBool(readLegacy(storage, 'exportGolden5'), true),
+    exportSeveritySort: parseBool(readLegacy(storage, 'exportSeveritySort'), false),
+    sidebarCollapsed: parseBool(readLegacy(storage, 'sidebarCollapsed'), false),
+    reportAutosave: asRecord(parseJson(readLegacy(storage, 'reportAutosave'))),
+    reportDefaults: asRecord(parseJson(readLegacy(storage, 'reportDefaults'))),
+    wiziPresets: Array.isArray(presets) ? presets : [],
+  };
 }
 
 export function dirFor(lang: Lang): 'rtl' | 'ltr' {

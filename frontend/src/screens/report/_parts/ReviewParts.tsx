@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
+import { useAiSettings } from '../../../lib/aiSettings';
 import { Banner, Card, IdPill, ProgressBar, RiskTierBadge, SEV_BAR, SeverityBadge, Skeleton, Table, TierGauge, type TableColumn } from '../../../kit/data';
-import { Button, Checkbox, IconButton, Input, SegmentedControl, Select, Switch, Textarea } from '../../../kit/forms';
-import { Icon } from '../../../kit/layout';
-import { FINDINGS, REPORT, RISK_TIER_THRESHOLDS, diffFor, riskBreakdown, riskTier, versionsOf, type Finding, type KeyTopic } from '../../../mocks';
-import { AI_MODEL, AI_SUMMARY_VARIANTS, AI_TOPIC_SUGGESTIONS } from '../../../mocks/ext-report-core';
+import { Button, Checkbox, Select, Textarea } from '../../../kit/forms';
+import { AppLink, Icon } from '../../../kit/layout';
+import { FINDINGS, REPORT, RISK_TIER_THRESHOLDS, diffFor, riskBreakdown, riskTier, versionsOf, type Finding } from '../../../mocks';
+import { AI_SUMMARY_VARIANTS, AI_TOPIC_SUGGESTIONS } from '../../../mocks/ext-report-core';
 import { TitleText } from './common';
 import { LIcon } from './icons';
-import { useReportFindings, useReportStore } from '../../_lib';
-import { baselineVersions, goldenIds, initialGolden, trendApplies, zombiesFor, type GoldenRow } from './reviewModel';
+import { useExportOptions, useReportFindings, useReportStore } from '../../_lib';
+import { baselineVersions, linesToTopics, topicsToLines, trendApplies, zombiesFor } from './reviewModel';
+import { pickGolden5 } from './model';
 import { READING } from './DetailTabs';
 
 /** Timer that is cleared on unmount (the AI progress simulations). */
@@ -111,6 +113,11 @@ const STEPS = ['scr.report-review.summary.step1', 'scr.report-review.summary.ste
 
 export function SummaryCard({ canWrite, approved, onApprovedChange }: { canWrite: boolean; approved: boolean; onApprovedChange: (v: boolean) => void }) {
   const { t, n } = useI18n();
+  const aiEnabled = useAiSettings((st) => st.aiEnabled);
+  const model = useAiSettings((st) => st.model);
+  // Legacy guard (export.js 1171-1238): nothing to summarise without findings, and AI needs the server to have it (501 otherwise).
+  const findingCount = useReportFindings().length;
+  const aiBlocked = !aiEnabled ? t('scr.report.ai.off') : findingCount === 0 ? t('scr.report-review.summary.noFindings') : null;
   const [text, setText] = useState(() => useReportStore.getState().summaryText ?? REPORT.execSummary);
   const setSummary = useReportStore((st) => st.setSummary);
   // The report card reads "summary present" from the store: this card only mirrors its text.
@@ -145,7 +152,7 @@ export function SummaryCard({ canWrite, approved, onApprovedChange }: { canWrite
       subtitle={t('scr.report-review.summary.subtitle')}
       actions={
         canWrite ? (
-          <Button variant="secondary" size="sm" iconStart={<LIcon name="sparkle" size={14} />} onClick={generate} loading={phase === 'working'}>
+          <Button variant="secondary" size="sm" iconStart={<LIcon name="sparkle" size={14} />} onClick={generate} loading={phase === 'working'} disabled={aiBlocked !== null} {...(aiBlocked ? { title: aiBlocked } : {})}>
             {phase === 'idle' && attempt === 0 ? t('scr.report-review.summary.generate') : t('scr.report-review.summary.regenerate')}
           </Button>
         ) : undefined
@@ -195,13 +202,11 @@ export function SummaryCard({ canWrite, approved, onApprovedChange }: { canWrite
         onChange={(e) => edit(e.target.value)}
         dir="auto"
         className={READING}
-        showCounter
-        maxLength={2000}
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="flex items-center gap-1.5 text-sm text-muted">
           <LIcon name="sparkle" size={14} />
-          {t('scr.report-review.summary.model', { model: AI_MODEL })}
+          {aiBlocked ?? t('scr.report-review.summary.model', { model })}
         </p>
         <Checkbox checked={approved} disabled={!canWrite} onCheckedChange={onApprovedChange} label={t('scr.report-review.summary.approve')} />
       </div>
@@ -213,35 +218,22 @@ export function SummaryCard({ canWrite, approved, onApprovedChange }: { canWrite
 }
 
 /* ------------------------------------------------------------------ key topics */
+/**
+ * Key topics are LINES (legacy textarea; the report builder prints one topic per line, decision 4 / parity gap C11): the
+ * UI edits exactly that, one topic per line, so what you type is what the PDF shows.
+ */
 export function TopicsCard({ canWrite }: { canWrite: boolean }) {
   const { t, n } = useI18n();
-  const [topics, setTopics] = useState<KeyTopic[]>(() => (useReportStore.getState().topics ?? REPORT.keyTopics).map((k) => ({ ...k })));
+  const aiEnabled = useAiSettings((st) => st.aiEnabled);
+  const [text, setText] = useState(() => topicsToLines(useReportStore.getState().topics ?? REPORT.keyTopics));
   const storeTopics = useReportStore((st) => st.setTopics);
-  useEffect(() => storeTopics(topics), [topics, storeTopics]);
+  const topics = linesToTopics(text);
+  useEffect(() => storeTopics(topics), [text]); // eslint-disable-line react-hooks/exhaustive-deps
   const [suggestions, setSuggestions] = useState(AI_TOPIC_SUGGESTIONS);
-  const patch = (id: string, p: Partial<KeyTopic>) => setTopics((l) => l.map((x) => (x.id === id ? { ...x, ...p } : x)));
-  const move = (i: number, d: number) =>
-    setTopics((l) => {
-      const j = i + d;
-      if (j < 0 || j >= l.length) return l;
-      const next = [...l];
-      [next[i], next[j]] = [next[j] as KeyTopic, next[i] as KeyTopic];
-      return next;
-    });
+  const addLine = (line: string) => setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, '')}\n${line}` : line));
   return (
-    <Card headingLevel={2}
-      title={t('scr.report-review.topics.title')}
-      subtitle={t('scr.report-review.topics.subtitle', { count: n(topics.length) })}
-      actions={
-        canWrite ? (
-          <Button size="sm" variant="secondary" iconStart={<Icon name="plus" width={14} height={14} />} onClick={() => setTopics((l) => [...l, { id: `kt-new-${l.length + 1}-${Date.now()}`, title: '', body: '' }])}>
-            {t('scr.report-review.topics.add')}
-          </Button>
-        ) : undefined
-      }
-      bodyClassName="flex flex-col gap-4"
-    >
-      {canWrite && suggestions.length > 0 && (
+    <Card headingLevel={2} title={t('scr.report-review.topics.title')} subtitle={t('scr.report-review.topics.subtitle', { count: n(topics.length) })} bodyClassName="flex flex-col gap-4">
+      {canWrite && suggestions.length > 0 && aiEnabled && (
         <div className="flex flex-col gap-2" role="group" aria-label={t('scr.report-review.topics.suggestions')}>
           <p className="flex items-center gap-1.5 text-xs font-semibold text-muted">
             <LIcon name="sparkle" size={13} />
@@ -253,7 +245,7 @@ export function TopicsCard({ canWrite }: { canWrite: boolean }) {
                 <button
                   type="button"
                   onClick={() => {
-                    setTopics((l) => [...l, { id: `kt-${s.id}`, title: s.title, body: s.body }]);
+                    addLine(`${s.title}: ${s.body}`);
                     setSuggestions((l) => l.filter((x) => x.id !== s.id));
                   }}
                   className="kit-focus inline-flex items-center gap-1.5 rounded-pill border border-accent bg-accent-tint px-3 py-1 text-sm font-medium text-heading hover:bg-hover [--kit-radius:var(--radius-pill)]"
@@ -266,125 +258,114 @@ export function TopicsCard({ canWrite }: { canWrite: boolean }) {
           </ul>
         </div>
       )}
-      <ol className="flex flex-col gap-3">
-        {topics.map((k, i) => (
-          <li key={k.id} className="flex gap-3 rounded-md border border-hairline bg-surface p-3">
-            <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-pill bg-sunken text-xs font-bold text-heading">
-              {n(i + 1)}
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
-              <Input aria-label={`${t('scr.report-review.topics.topicTitle')} ${n(i + 1)}`} value={k.title} readOnly={!canWrite} onChange={(e) => patch(k.id, { title: e.target.value })} dir="auto" className="font-semibold" placeholder={t('scr.report-review.topics.topicTitle')} />
-              <Textarea aria-label={`${t('scr.report-review.topics.topicBody')} ${n(i + 1)}`} rows={2} value={k.body} readOnly={!canWrite} onChange={(e) => patch(k.id, { body: e.target.value })} dir="auto" placeholder={t('scr.report-review.topics.topicBody')} />
-            </div>
-            {canWrite && (
-              <span className="flex flex-col">
-                <IconButton size="sm" aria-label={t('scr.report-review.topics.up')} disabled={i === 0} onClick={() => move(i, -1)}>
-                  <LIcon name="chevronUp" size={16} />
-                </IconButton>
-                <IconButton size="sm" aria-label={t('scr.report-review.topics.down')} disabled={i === topics.length - 1} onClick={() => move(i, 1)}>
-                  <LIcon name="chevronDown" size={16} />
-                </IconButton>
-                <IconButton size="sm" aria-label={t('scr.report-review.topics.remove')} onClick={() => setTopics((l) => l.filter((x) => x.id !== k.id))}>
-                  <LIcon name="trash" size={14} />
-                </IconButton>
-              </span>
-            )}
-          </li>
-        ))}
-      </ol>
+      {canWrite && !aiEnabled && <p className="text-xs text-muted">{t('scr.report.ai.off')}</p>}
+      <Textarea aria-label={t('scr.report-review.topics.title')} rows={6} value={text} readOnly={!canWrite} onChange={(e) => setText(e.target.value)} dir="auto" placeholder={t('scr.report-review.topics.placeholder')} className={READING} />
+      <p className="text-xs text-muted">{t('scr.report-review.topics.linesHint')}</p>
     </Card>
   );
 }
 
 /* ------------------------------------------------------------------ Golden 5 */
-export function GoldenCard({ canWrite }: { canWrite: boolean }) {
+/**
+ * Golden 5: AUTOMATIC and read-only (decision 4). The report builder takes no input here, so there is nothing to pin,
+ * reorder or exclude: the card previews exactly what the PDF will print (the top 5 findings without an exception, by severity).
+ * The only control is whether the chapter is included, and that lives in the Export step (one place for the export options).
+ */
+export function GoldenCard() {
   const { t, n } = useI18n();
   const reportFindings = useReportFindings();
-  const [rows, setRows] = useState<GoldenRow[]>(() => initialGolden(reportFindings));
-  const byId = new Map(FINDINGS.map((f) => [f.id, f]));
-  const picked = goldenIds(rows);
-  const patch = (id: string, p: Partial<GoldenRow>) => setRows((l) => l.map((r) => (r.id === id ? { ...r, ...p } : r)));
-  const move = (i: number, d: number) =>
-    setRows((l) => {
-      const j = i + d;
-      if (j < 0 || j >= l.length) return l;
-      const next = [...l];
-      [next[i], next[j]] = [next[j] as GoldenRow, next[i] as GoldenRow];
-      return next;
-    });
+  const [options] = useExportOptions();
+  const byId = new Map(reportFindings.map((f) => [f.id, f]));
+  const picked = pickGolden5(reportFindings);
   return (
-    <Card headingLevel={2} title={t('scr.report-review.golden.title')} subtitle={t('scr.report-review.golden.subtitle')} bodyClassName="grid grid-cols-[minmax(0,1fr)_240px] gap-5">
-      <ul className="flex flex-col gap-1.5" aria-label={t('scr.report-review.golden.title')}>
-        {rows.map((r, i) => {
-          const f = byId.get(r.id);
-          if (!f) return null;
-          const rank = picked.indexOf(r.id);
-          return (
-            <li key={r.id} data-in-golden={rank >= 0} className={`flex items-center gap-2 rounded-md border py-1.5 ps-2 pe-1 ${rank >= 0 ? 'border-hairline-strong bg-surface' : 'border-hairline bg-sunken'}`}>
-              <span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center rounded-pill text-xs font-bold ${rank >= 0 ? 'bg-heading text-surface' : 'bg-sunken text-muted'}`}>
-                {rank >= 0 ? n(rank + 1) : '–'}
-              </span>
-              <span aria-hidden="true" className={`h-5 w-1 shrink-0 rounded-pill ${SEV_BAR[f.severity]}`} />
-              <TitleText className={`flex-1 text-md ${r.excluded ? 'text-dimmed line-through' : 'text-ink'}`}>{f.title}</TitleText>
-              <IdPill className="hidden text-xs @2xl:inline-block">{f.id}</IdPill>
-              {canWrite && (
-                <span className="flex items-center">
-                  <IconButton size="sm" aria-label={`${r.pinned ? t('scr.report-review.golden.unpin') : t('scr.report-review.golden.pin')}: ${f.id}`} aria-pressed={r.pinned} onClick={() => patch(r.id, { pinned: !r.pinned })} className={r.pinned ? 'text-accent' : ''}>
-                    <LIcon name="pin" size={15} />
-                  </IconButton>
-                  <IconButton size="sm" aria-label={`${t('scr.report-review.golden.up')}: ${f.id}`} disabled={i === 0} onClick={() => move(i, -1)}>
-                    <LIcon name="chevronUp" size={15} />
-                  </IconButton>
-                  <IconButton size="sm" aria-label={`${t('scr.report-review.golden.down')}: ${f.id}`} disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
-                    <LIcon name="chevronDown" size={15} />
-                  </IconButton>
-                  <IconButton size="sm" aria-label={`${r.excluded ? t('scr.report-review.golden.include') : t('scr.report-review.golden.exclude')}: ${f.id}`} aria-pressed={r.excluded} onClick={() => patch(r.id, { excluded: !r.excluded })}>
-                    <LIcon name={r.excluded ? 'undo' : 'eyeOff'} size={15} />
-                  </IconButton>
+    <Card headingLevel={2} title={t('scr.report-review.golden.title')} subtitle={t('scr.report-review.golden.subtitle')} bodyClassName="flex flex-col gap-4">
+      {!options.golden5 && (
+        <div data-testid="golden-off">
+          <Banner tone="info" action={<AppLink to="/mock/report/export" className="kit-focus rounded-xs text-sm font-medium text-accent underline underline-offset-2">{t('scr.report-review.options.edit')}</AppLink>}>
+            {t('scr.report-review.golden.off')}
+          </Banner>
+        </div>
+      )}
+      <div className="grid grid-cols-[minmax(0,1fr)_240px] gap-5">
+        <ol className="flex flex-col gap-1.5" aria-label={t('scr.report-review.golden.title')} data-testid="golden-list">
+          {picked.map((id, i) => {
+            const f = byId.get(id);
+            if (!f) return null;
+            return (
+              <li key={id} className="flex items-center gap-2 rounded-md border border-hairline-strong bg-surface py-1.5 ps-2 pe-2">
+                <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-pill bg-heading text-xs font-bold text-surface">
+                  {n(i + 1)}
                 </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <div aria-label={t('scr.report-review.golden.preview')} role="group" className="flex flex-col gap-2" data-testid="golden-preview">
-        <p className="text-xs font-semibold text-muted">{t('scr.report-review.golden.preview')}</p>
-        <div className="flex flex-col gap-2 rounded-sm border border-hairline-strong bg-raised p-3 shadow-2">
-          <span className="h-1 w-1/2 rounded-pill bg-accent" aria-hidden="true" />
-          <p className="text-sm font-bold text-heading">{t('scr.report-review.golden.previewTitle')}</p>
-          <ol className="flex flex-col gap-1.5">
-            {picked.map((id, i) => {
-              const f = byId.get(id);
-              return f ? (
-                <li key={id} className="flex items-center gap-1.5 text-xs text-ink">
-                  <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-pill ${SEV_BAR[f.severity]}`} />
-                  <span className="font-semibold tabular-nums">{n(i + 1)}.</span>
-                  <TitleText>{f.title}</TitleText>
-                </li>
-              ) : null;
-            })}
-          </ol>
+                <span aria-hidden="true" className={`h-5 w-1 shrink-0 rounded-pill ${SEV_BAR[f.severity]}`} />
+                <TitleText className="flex-1 text-md text-ink">{f.title}</TitleText>
+                <IdPill className="hidden text-xs @2xl:inline-block">{f.id}</IdPill>
+              </li>
+            );
+          })}
+          {picked.length === 0 && <li className="text-md text-muted">{t('scr.report-review.golden.none')}</li>}
+        </ol>
+        <div aria-label={t('scr.report-review.golden.preview')} role="group" className="flex flex-col gap-2" data-testid="golden-preview">
+          <p className="text-xs font-semibold text-muted">{t('scr.report-review.golden.preview')}</p>
+          <div className="flex flex-col gap-2 rounded-sm border border-hairline-strong bg-raised p-3 shadow-2">
+            <span className="h-1 w-1/2 rounded-pill bg-accent" aria-hidden="true" />
+            <p className="text-sm font-bold text-heading">{t('scr.report-review.golden.previewTitle')}</p>
+            <ol className="flex flex-col gap-1.5">
+              {picked.map((id, i) => {
+                const f = byId.get(id);
+                return f ? (
+                  <li key={id} className="flex items-center gap-1.5 text-xs text-ink">
+                    <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-pill ${SEV_BAR[f.severity]}`} />
+                    <span className="font-semibold tabular-nums">{n(i + 1)}.</span>
+                    <TitleText>{f.title}</TitleText>
+                  </li>
+                ) : null;
+              })}
+            </ol>
+          </div>
         </div>
       </div>
+      <p className="text-sm text-muted">{t('scr.report-review.golden.auto')}</p>
     </Card>
   );
 }
 
 /* ------------------------------------------------------------------ report options */
-export function OptionsCard({ canWrite }: { canWrite: boolean }) {
+/**
+ * READ-ONLY summary of the export options. Language, severity sort, Golden 5 and the regression chapter are ONE setting
+ * (`useExportOptions`) and the Export step is the only place that edits it (parity gap A18 / C1).
+ */
+export function OptionsCard() {
   const { t } = useI18n();
-  const [sort, setSort] = useState(true);
-  const [regression, setRegression] = useState(true);
-  const [lang, setLang] = useState<'he' | 'en'>(REPORT.language);
+  const [options] = useExportOptions();
+  const on = (v: boolean) => (v ? t('scr.report-review.options.on') : t('scr.report-review.options.off'));
+  const rows: Array<{ id: string; label: string; value: string }> = [
+    { id: 'language', label: t('scr.report-review.options.language'), value: options.language === 'he' ? t('scr.report-details.lang.he') : t('scr.report-details.lang.en') },
+    { id: 'sort', label: t('scr.report-review.options.sort'), value: on(options.severitySort) },
+    { id: 'golden5', label: t('scr.report-review.golden.title'), value: on(options.golden5) },
+    { id: 'regression', label: t('scr.report-review.options.regression'), value: on(options.regressionChapter) },
+  ];
   return (
-    <Card headingLevel={2} title={t('scr.report-review.options.title')} bodyClassName="grid grid-cols-1 gap-5 @2xl:grid-cols-3">
-      <Switch checked={sort} disabled={!canWrite} onCheckedChange={setSort} label={t('scr.report-review.options.sort')} description={t('scr.report-review.options.sortHint')} />
-      <Switch checked={regression} disabled={!canWrite} onCheckedChange={setRegression} label={t('scr.report-review.options.regression')} description={t('scr.report-review.options.regressionHint')} />
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[length:var(--fs-ui)] text-ink">{t('scr.report-review.options.language')}</span>
-        <SegmentedControl size="sm" aria-label={t('scr.report-review.options.language')} value={lang} disabled={!canWrite} onValueChange={(v) => setLang(v as 'he' | 'en')} options={[{ value: 'he', label: t('scr.report-details.lang.he') }, { value: 'en', label: t('scr.report-details.lang.en') }]} />
-        <span className="text-xs text-muted">{t('scr.report-review.options.languageHint')}</span>
-      </div>
+    <Card
+      headingLevel={2}
+      title={t('scr.report-review.options.title')}
+      subtitle={t('scr.report-review.options.readOnly')}
+      actions={
+        <AppLink to="/mock/report/export" className="kit-focus inline-flex items-center gap-1 rounded-xs text-sm font-medium text-accent underline underline-offset-2">
+          {t('scr.report-review.options.edit')}
+          <Icon name="external-link" width={14} height={14} />
+        </AppLink>
+      }
+      bodyClassName="flex flex-col gap-3"
+    >
+      <dl className="grid grid-cols-2 gap-3 @2xl:grid-cols-4" data-testid="options-summary">
+        {rows.map((r) => (
+          <div key={r.id} data-option={r.id} className="flex min-w-0 flex-col gap-0.5 rounded-md border border-hairline bg-sunken px-3 py-2">
+            <dt className="text-xs font-semibold text-muted">{r.label}</dt>
+            <dd className="text-md font-semibold text-heading">{r.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {options.language === 'en' && <p className="text-xs text-muted">{t('scr.report-review.options.enNote')}</p>}
     </Card>
   );
 }

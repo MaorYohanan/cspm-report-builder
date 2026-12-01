@@ -5,12 +5,12 @@ import { Badge, Card, EmptyState, Skeleton, SkeletonText, StatCard, Tabs } from 
 import { Button, ChipGroup, Field, IconButton, SearchField, Select } from '../../kit/forms';
 import { Icon } from '../../kit/layout';
 import { SEVERITIES, riskTier, type DiffFinding, type Severity } from '../../mocks';
-import { compareVersions, fullDiff, unchangedCount } from '../../mocks/ext-products';
+import { fullDiff, unchangedCount } from '../../mocks/ext-products';
 import { ProductLayout } from '../_layouts';
 import { StateGate, useProductParam } from '../_lib';
 import { DiffList } from './_parts/DiffList';
 import { LocalIcon } from './_parts/common';
-import { useProductsStore } from './_parts/store';
+import { useProductsStore, versionsFor } from './_parts/store';
 
 const NARRATIVE_MS = 1100;
 
@@ -51,7 +51,7 @@ export function ProductCompare() {
   const { product } = useProductParam();
   const [search, setSearch] = useSearchParams();
   const allVersions = useProductsStore((s) => s.versions);
-  const versions = useMemo(() => allVersions.filter((v) => v.productId === product.id).sort((a, b) => compareVersions(a.version, b.version)), [allVersions, product.id]);
+  const versions = useMemo(() => versionsFor(allVersions, product.id), [allVersions, product.id]);
   const labels = versions.map((v) => v.version);
 
   const defFrom = versions[versions.length - 2]?.version ?? '';
@@ -153,7 +153,15 @@ export function ProductCompare() {
                     </span>
                   }
                   actions={<Badge tone="neutral">{t('scr.product-compare.ai.badge')}</Badge>}
-                  footer={narrative === 'ready' ? <p className="text-xs text-muted">{t('scr.product-compare.ai.note')}</p> : undefined}
+                  footer={
+                    narrative === 'ready' ? (
+                      <div className="flex flex-col gap-1 text-xs text-muted">
+                        <p>{t('scr.product-compare.ai.note')}</p>
+                        {/* The endpoint has no language parameter: the text is always Hebrew. */}
+                        {lang === 'en' && <p data-testid="narrative-hebrew-note">{t('scr.product-compare.ai.hebrewNote')}</p>}
+                      </div>
+                    ) : undefined
+                  }
                 >
                   {narrative === 'loading' ? (
                     <div role="status" aria-busy="true" data-testid="narrative-loading">
@@ -162,7 +170,8 @@ export function ProductCompare() {
                     </div>
                   ) : (
                     <p dir="auto" className="max-w-4xl text-md leading-relaxed text-ink" data-testid="narrative-text">
-                      {lang === 'he' ? diff.narrative.he : diff.narrative.en}
+                      {/* /api/generate-diff-summary has no language parameter: the text is Hebrew whatever the UI language. */}
+                      {diff.narrative.he}
                     </p>
                   )}
                 </Card>
@@ -191,6 +200,9 @@ export function ProductCompare() {
                     { value: 'changed', label: t('scr.product-compare.tab.changed'), count: changed.length, content: <DiffList rows={changed} kind="changed" emptyTitle={t('scr.product-compare.tab.emptyChanged')} /> },
                   ]}
                 />
+                <p className="border-t border-hairline px-5 py-3 text-xs text-muted" data-testid="diff-identity-note">
+                  {t('scr.product-compare.idNote')}
+                </p>
               </Card>
             </>
           )}

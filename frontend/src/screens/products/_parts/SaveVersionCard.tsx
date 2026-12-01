@@ -1,46 +1,73 @@
 import { useState } from 'react';
 import { useI18n } from '../../../i18n';
-import { Card, RiskTierBadge, type Tier } from '../../../kit/data';
+import { Banner, Card, RiskTierBadge, type Tier } from '../../../kit/data';
 import { Button, Field, SegmentedControl, Textarea } from '../../../kit/forms';
-import { nextVersionLabel } from '../../../mocks/ext-products';
+import { VERSION_NOTES_MAX, draftExists, planNextVersion, type VersionLike, type VersionSaveKind } from '../../../lib/versioning';
 
-export const NOTE_MAX = 300;
+export const NOTE_MAX = VERSION_NOTES_MAX;
 
-/** Major / Minor save with the next version number previewed before anything is written. */
-export function SaveVersionCard({ labels, summary, onSave }: { labels: readonly string[]; summary: { findings: number; risk: number; tier: Tier }; onSave: (label: string, note: string) => void }) {
+interface Props {
+  /** The product's latest version (draft or published) or undefined when it has none: every preview is counted from it. */
+  latest: (VersionLike & { note: string }) | undefined;
+  summary: { findings: number; risk: number; tier: Tier };
+  onSave: (kind: VersionSaveKind, note: string) => void;
+}
+
+const labelOf = (latest: Props['latest'], kind: VersionSaveKind): string => {
+  const plan = planNextVersion(latest, kind);
+  return plan.ok ? plan.version : '';
+};
+
+/**
+ * Save the current report as a version. Always a DRAFT (publishing is a separate, confirmed action on the row).
+ * With a draft open the server refuses a new Major/Minor (409), so the only legal save is "update the draft": Major / Minor
+ * are hidden and the reason is stated. Otherwise the next number is previewed from the latest version with the x.9 -> (x+1).0 rollover.
+ */
+export function SaveVersionCard({ latest, summary, onSave }: Props) {
   const { t, n } = useI18n();
+  const hasDraft = draftExists(latest);
   const [kind, setKind] = useState<'major' | 'minor'>('minor');
-  const [note, setNote] = useState('');
-  const next = nextVersionLabel(labels, kind);
-  const minorLabel = nextVersionLabel(labels, 'minor');
-  const majorLabel = nextVersionLabel(labels, 'major');
+  // Updating the draft overwrites its notes, so the field starts with the current ones.
+  const [note, setNote] = useState(hasDraft ? (latest?.note ?? '') : '');
+  const saveKind: VersionSaveKind = hasDraft ? 'draft' : kind;
+  const next = labelOf(latest, saveKind);
+  const minorLabel = labelOf(latest, 'minor');
+  const majorLabel = labelOf(latest, 'major');
   return (
-    <Card title={t('scr.product-versions.save.title')} subtitle={t('scr.product-versions.save.subtitle')}>
+    <Card title={t('scr.product-versions.save.title')} subtitle={hasDraft ? t('scr.product-versions.save.subtitleDraft') : t('scr.product-versions.save.subtitle')}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          onSave(next, note.trim());
-          setNote('');
+          onSave(saveKind, note.trim());
+          if (!hasDraft) setNote('');
         }}
       >
-        <div className="flex flex-wrap items-center gap-4">
-          <SegmentedControl
-            aria-label={t('scr.product-versions.save.kind')}
-            value={kind}
-            onValueChange={(v) => setKind(v as 'major' | 'minor')}
-            options={[
-              { value: 'minor', label: <span>{t('scr.product-versions.save.minor')} <bdi dir="ltr" className="font-mono text-xs">{minorLabel}</bdi></span> },
-              { value: 'major', label: <span>{t('scr.product-versions.save.major')} <bdi dir="ltr" className="font-mono text-xs">{majorLabel}</bdi></span> },
-            ]}
-          />
-          <p className="flex items-baseline gap-2 text-sm text-muted" aria-live="polite">
-            {t('scr.product-versions.save.next')}
-            <span className="font-mono text-2xl font-bold text-heading" data-testid="next-version">
-              <bdi dir="ltr">v{next}</bdi>
-            </span>
-          </p>
-        </div>
+        {hasDraft ? (
+          <Banner tone="info" title={t('scr.product-versions.save.draftOpenTitle', { version: latest?.version ?? '' })}>
+            {t('scr.product-versions.save.draftOpenBody')}
+          </Banner>
+        ) : (
+          <div className="flex flex-wrap items-center gap-4">
+            {latest && (
+              <SegmentedControl
+                aria-label={t('scr.product-versions.save.kind')}
+                value={kind}
+                onValueChange={(v) => setKind(v as 'major' | 'minor')}
+                options={[
+                  { value: 'minor', label: <span>{t('scr.product-versions.save.minor')} <bdi dir="ltr" className="font-mono text-xs">{minorLabel}</bdi></span> },
+                  { value: 'major', label: <span>{t('scr.product-versions.save.major')} <bdi dir="ltr" className="font-mono text-xs">{majorLabel}</bdi></span> },
+                ]}
+              />
+            )}
+            <p className="flex items-baseline gap-2 text-sm text-muted" aria-live="polite">
+              {latest ? t('scr.product-versions.save.next') : t('scr.product-versions.save.first')}
+              <span className="font-mono text-2xl font-bold text-heading" data-testid="next-version">
+                <bdi dir="ltr">v{next}</bdi>
+              </span>
+            </p>
+          </div>
+        )}
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-sunken px-3 py-2 text-sm text-muted" data-testid="save-summary">
           <span className="font-semibold text-heading">{t('scr.product-versions.save.contents')}</span>
           <span>{t('scr.product-versions.row.findings', { count: n(summary.findings) })}</span>
@@ -51,9 +78,9 @@ export function SaveVersionCard({ labels, summary, onSave }: { labels: readonly 
         </Field>
         <div className="flex items-center gap-3">
           <Button type="submit" variant="primary">
-            {t('scr.product-versions.save.submit', { version: next })}
+            {hasDraft ? t('scr.product-versions.save.submitDraft', { version: next }) : t('scr.product-versions.save.submit', { version: next })}
           </Button>
-          <span className="text-xs text-muted">{t('scr.product-versions.save.draftNote')}</span>
+          <span className="text-xs text-muted">{hasDraft ? t('scr.product-versions.save.draftUpdateNote') : t('scr.product-versions.save.draftNote')}</span>
         </div>
       </form>
     </Card>

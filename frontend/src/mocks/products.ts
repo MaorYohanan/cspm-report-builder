@@ -1,5 +1,7 @@
 import { FINDINGS } from './findings';
 import { RISK_WEIGHTS, countBySeverity, riskScore, riskTier, scanDue } from './selectors';
+import { lastPublished } from '../lib/versioning';
+import type { ScanFrequency } from '../lib/productRules';
 import type { Cloud, Env, PipelineRow, Product, ProductVersion, Severity, VersionDiff, WizSubscription } from './types';
 
 /* ------------------------------------------------------------------ Wiz subscriptions */
@@ -28,8 +30,7 @@ interface ProductSeed {
   version: string;
   /** Overrides the weighted sum (the current report's score also accounts for dismissed findings). */
   risk?: number;
-  lastScan: string | null;
-  scanFrequencyDays: number;
+  scanFrequency: ScanFrequency;
   subscriptionIds: string[];
   severity: Record<Severity, number>;
 }
@@ -43,42 +44,15 @@ export const CURRENT_RISK = riskScore(FINDINGS);
 const weighted = (d: Record<Severity, number>): number => (Object.keys(d) as Severity[]).reduce((n, k) => n + d[k] * RISK_WEIGHTS[k], 0);
 
 const SEEDS: ProductSeed[] = [
-  { id: 'payments-platform', name: 'payments-platform', description: 'פלטפורמת סליקה ותשלומים: API, עיבוד אצווה ומסד נתונים ראשי', owner: 'דנה כהן', ownerEmail: 'dana.cohen@acme.example', env: 'prod', cloud: 'GCP', version: '2.1', risk: CURRENT_RISK, lastScan: '2026-10-02', scanFrequencyDays: 30, subscriptionIds: ['sub-acme-prod', 'sub-acme-preprod'], severity: CURRENT_SEVERITY },
-  { id: 'customer-portal', name: 'customer-portal', description: 'פורטל לקוחות: אתר, שירות התחברות וחשבונות', owner: 'רוני לוי', ownerEmail: 'roni.levi@acme.example', env: 'prod', cloud: 'GCP', version: '1.4', lastScan: '2026-11-14', scanFrequencyDays: 21, subscriptionIds: ['sub-acme-portal'], severity: sev(0, 2, 5, 6, 3) },
-  { id: 'data-lake', name: 'data-lake', description: 'אגם נתונים ארגוני: BigQuery, Dataflow ודליי Cloud Storage', owner: 'מיכל ברק', ownerEmail: 'michal.barak@acme.example', env: 'preprod', cloud: 'GCP', version: '3.0', lastScan: '2026-11-24', scanFrequencyDays: 30, subscriptionIds: ['sub-acme-data'], severity: sev(0, 0, 2, 3, 4) },
-  { id: 'internal-tools', name: 'internal-tools', description: 'כלי עבודה פנימיים: ניהול תקלות, לוחות בקרה ואוטומציות', owner: 'איתי שמש', ownerEmail: 'itai.shemesh@acme.example', env: 'dev', cloud: 'GCP', version: '1.0', lastScan: null, scanFrequencyDays: 30, subscriptionIds: ['sub-acme-tools'], severity: sev(5, 9, 10, 5, 2) },
-  { id: 'auth-gateway', name: 'auth-gateway', description: 'שער הזדהות מרכזי: OIDC, SSO ו-API gateway', owner: 'אורי דהן', ownerEmail: 'uri.dahan@acme.example', env: 'prod', cloud: 'GCP', version: '2.3', lastScan: '2026-11-20', scanFrequencyDays: 30, subscriptionIds: ['sub-acme-auth'], severity: sev(0, 1, 3, 4, 2) },
-  { id: 'mobile-api', name: 'mobile-api', description: 'שרת ה-backend של אפליקציית הנייד, ריצה ב-AWS', owner: 'נועה אברהם', ownerEmail: 'noa.abraham@acme.example', env: 'prod', cloud: 'AWS', version: '4.2', lastScan: '2026-11-09', scanFrequencyDays: 30, subscriptionIds: ['sub-acme-mobile'], severity: sev(1, 3, 6, 5, 2) },
-  { id: 'analytics-warehouse', name: 'analytics-warehouse', description: 'מחסן נתונים אנליטי ב-Azure Synapse עם צינורות ETL', owner: 'יובל מזרחי', ownerEmail: 'yuval.mizrahi@acme.example', env: 'prod', cloud: 'Azure', version: '1.8', lastScan: '2026-11-02', scanFrequencyDays: 60, subscriptionIds: ['sub-acme-analytics'], severity: sev(1, 2, 5, 7, 1) },
-  { id: 'legacy-billing', name: 'legacy-billing', description: 'מערכת חיוב ישנה בתהליך פרישה, ריצה ב-AWS', owner: 'דנה כהן', ownerEmail: 'dana.cohen@acme.example', env: 'prod', cloud: 'AWS', version: '5.7', lastScan: '2026-09-15', scanFrequencyDays: 60, subscriptionIds: ['sub-acme-billing'], severity: sev(2, 6, 8, 3, 1) },
+  { id: 'payments-platform', name: 'payments-platform', description: 'פלטפורמת סליקה ותשלומים: API, עיבוד אצווה ומסד נתונים ראשי', owner: 'דנה כהן', ownerEmail: 'dana.cohen@acme.example', env: 'prod', cloud: 'GCP', version: '2.1', risk: CURRENT_RISK, scanFrequency: 'quarterly', subscriptionIds: ['sub-acme-prod', 'sub-acme-preprod'], severity: CURRENT_SEVERITY },
+  { id: 'customer-portal', name: 'customer-portal', description: 'פורטל לקוחות: אתר, שירות התחברות וחשבונות', owner: 'רוני לוי', ownerEmail: 'roni.levi@acme.example', env: 'prod', cloud: 'GCP', version: '1.4', scanFrequency: 'monthly', subscriptionIds: ['sub-acme-portal'], severity: sev(0, 2, 5, 6, 3) },
+  { id: 'data-lake', name: 'data-lake', description: 'אגם נתונים ארגוני: BigQuery, Dataflow ודליי Cloud Storage', owner: 'מיכל ברק', ownerEmail: 'michal.barak@acme.example', env: 'preprod', cloud: 'GCP', version: '3.0', scanFrequency: 'quarterly', subscriptionIds: ['sub-acme-data'], severity: sev(0, 0, 2, 3, 4) },
+  { id: 'internal-tools', name: 'internal-tools', description: 'כלי עבודה פנימיים: ניהול תקלות, לוחות בקרה ואוטומציות', owner: 'איתי שמש', ownerEmail: 'itai.shemesh@acme.example', env: 'dev', cloud: 'GCP', version: '1.0', scanFrequency: 'monthly', subscriptionIds: ['sub-acme-tools'], severity: sev(5, 9, 10, 5, 2) },
+  { id: 'auth-gateway', name: 'auth-gateway', description: 'שער הזדהות מרכזי: OIDC, SSO ו-API gateway', owner: 'אורי דהן', ownerEmail: 'uri.dahan@acme.example', env: 'prod', cloud: 'GCP', version: '2.3', scanFrequency: 'quarterly', subscriptionIds: ['sub-acme-auth'], severity: sev(0, 1, 3, 4, 2) },
+  { id: 'mobile-api', name: 'mobile-api', description: 'שרת ה-backend של אפליקציית הנייד, ריצה ב-AWS', owner: 'נועה אברהם', ownerEmail: 'noa.abraham@acme.example', env: 'prod', cloud: 'AWS', version: '4.2', scanFrequency: 'monthly', subscriptionIds: ['sub-acme-mobile'], severity: sev(1, 3, 6, 5, 2) },
+  { id: 'analytics-warehouse', name: 'analytics-warehouse', description: 'מחסן נתונים אנליטי ב-Azure Synapse עם צינורות ETL', owner: 'יובל מזרחי', ownerEmail: 'yuval.mizrahi@acme.example', env: 'prod', cloud: 'Azure', version: '1.8', scanFrequency: 'quarterly', subscriptionIds: ['sub-acme-analytics'], severity: sev(1, 2, 5, 7, 1) },
+  { id: 'legacy-billing', name: 'legacy-billing', description: 'מערכת חיוב ישנה בתהליך פרישה, ריצה ב-AWS', owner: 'דנה כהן', ownerEmail: 'dana.cohen@acme.example', env: 'prod', cloud: 'AWS', version: '5.7', scanFrequency: 'monthly', subscriptionIds: ['sub-acme-billing'], severity: sev(2, 6, 8, 3, 1) },
 ];
-
-export const PRODUCTS: readonly Product[] = SEEDS.map((s) => {
-  const due = scanDue(s.lastScan, s.scanFrequencyDays);
-  return {
-    id: s.id,
-    name: s.name,
-    description: s.description,
-    owner: s.owner,
-    ownerEmail: s.ownerEmail,
-    env: s.env,
-    cloud: s.cloud,
-    version: s.version,
-    risk: s.risk ?? weighted(s.severity),
-    tier: riskTier(s.risk ?? weighted(s.severity)),
-    lastScan: s.lastScan,
-    scanFrequencyDays: s.scanFrequencyDays,
-    scanStatus: due.status,
-    subscriptionIds: s.subscriptionIds,
-    openFindings: Object.values(s.severity).reduce((a, b) => a + b, 0),
-    severity: s.severity,
-  };
-});
-
-export const PRODUCT_BY_ID: ReadonlyMap<string, Product> = new Map(PRODUCTS.map((p) => [p.id, p]));
-
-/** Mock "current user" owns payments-platform and legacy-billing. */
-export const CURRENT_PRODUCT_ID = 'payments-platform';
 
 /* ------------------------------------------------------------------ versions */
 function v(productId: string, version: string, status: 'draft' | 'published', risk: number, findingsCount: number, date: string, author: string, note: string): ProductVersion {
@@ -111,6 +85,38 @@ export function versionsOf(productId: string): ProductVersion[] {
   return PRODUCT_VERSIONS.filter((x) => x.productId === productId);
 }
 
+export const PRODUCTS: readonly Product[] = SEEDS.map((s) => {
+  const versions = PRODUCT_VERSIONS.filter((x) => x.productId === s.id);
+  const published = lastPublished(versions);
+  const lastPublishedAt = published?.date ?? null;
+  const due = scanDue(lastPublishedAt, s.scanFrequency);
+  return {
+    id: s.id,
+    name: s.name,
+    description: s.description,
+    owner: s.owner,
+    ownerEmail: s.ownerEmail,
+    env: s.env,
+    cloud: s.cloud,
+    version: s.version,
+    risk: s.risk ?? weighted(s.severity),
+    tier: riskTier(s.risk ?? weighted(s.severity)),
+    lastPublishedAt,
+    lastPublishedVersion: published?.version ?? null,
+    draftExists: versions.at(-1)?.status === 'draft',
+    scanFrequency: s.scanFrequency,
+    scanStatus: due.status,
+    subscriptionIds: s.subscriptionIds,
+    openFindings: Object.values(s.severity).reduce((a, b) => a + b, 0),
+    severity: s.severity,
+  };
+});
+
+export const PRODUCT_BY_ID: ReadonlyMap<string, Product> = new Map(PRODUCTS.map((p) => [p.id, p]));
+
+/** Mock "current user" owns payments-platform and legacy-billing. */
+export const CURRENT_PRODUCT_ID = 'payments-platform';
+
 /* ------------------------------------------------------------------ diff (payments-platform 2.0 -> 2.1) */
 export const VERSION_DIFFS: readonly VersionDiff[] = [
   {
@@ -121,7 +127,7 @@ export const VERSION_DIFFS: readonly VersionDiff[] = [
       { id: 'CSPM-002', title: 'Cloud Storage bucket allows public access to allUsers', severity: 'critical' },
       { id: 'SECR-005', title: 'Cloud API key found in container image layer', severity: 'high' },
       { id: 'DSPM-001', title: 'Sensitive data (credit card numbers) stored in a publicly reachable database snapshot', severity: 'high' },
-      { id: 'CSPM-093', title: 'Publicly exposed internal admin panel reachable on port 8443', severity: 'medium' },
+      { id: 'NEXP-001', title: 'Publicly exposed internal admin panel reachable on port 8443', severity: 'medium' },
     ],
     removed: [
       { id: 'CSPM-010', title: 'Cloud SQL instance has a public IP address', severity: 'high' },
@@ -162,17 +168,17 @@ export function diffFor(productId: string, from: string, to: string): VersionDif
 
 /* ------------------------------------------------------------------ pipeline rows */
 export const PIPELINE: readonly PipelineRow[] = PRODUCTS.map((p) => {
-  const due = scanDue(p.lastScan, p.scanFrequencyDays);
+  const due = scanDue(p.lastPublishedAt, p.scanFrequency);
   return {
     productId: p.id,
     name: p.name,
     owner: p.owner,
     env: p.env,
     status: due.status,
-    lastScan: p.lastScan,
+    lastPublishedAt: p.lastPublishedAt,
     daysOverdue: due.daysOverdue,
     nextDue: due.nextDue,
-    frequencyDays: p.scanFrequencyDays,
+    frequency: p.scanFrequency,
     risk: p.risk,
     tier: p.tier,
     trend: versionsOf(p.id).map((x) => x.risk),

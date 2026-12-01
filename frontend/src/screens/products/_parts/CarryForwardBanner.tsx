@@ -1,20 +1,29 @@
 import { useI18n } from '../../../i18n';
-import { StateBadge } from '../../../kit/data';
+import { Badge, StateBadge } from '../../../kit/data';
 import { Icon, useStoredString } from '../../../kit/layout';
 import { cx } from '../../../kit/shared/cx';
 
 /**
- * Explains the carry-forward semantics once, in place: the three kinds (exclude, acknowledge, temporary) and the
- * matching order (rule key first, title as fallback). Collapsible; the choice is remembered.
+ * Explains the carry-forward semantics once, in place: the four stored kinds (exclude, acknowledge, dropped, temporary), the
+ * matching order (rule key first, title as fallback) and what removing an entry also does. Collapsible; the choice is remembered.
  */
 export function CarryForwardBanner() {
   const { t } = useI18n();
   const [state, setState] = useStoredString('cspm2_memory_help', 'open');
   const open = state !== 'closed';
   const kinds = [
-    { badge: 'excluded' as const, body: t('scr.product-memory.help.exclude') },
-    { badge: 'acknowledged' as const, body: t('scr.product-memory.help.acknowledge') },
-    { badge: 'temporary' as const, body: t('scr.product-memory.help.temporary') },
+    { id: 'exclude', badge: <StateBadge state="excluded" />, body: t('scr.product-memory.help.exclude') },
+    { id: 'acknowledge', badge: <StateBadge state="acknowledged" />, body: t('scr.product-memory.help.acknowledge') },
+    {
+      id: 'dropped',
+      badge: (
+        <Badge tone="neutral" icon="x-circle">
+          {t('scr.product-memory.kind.dropped')}
+        </Badge>
+      ),
+      body: t('scr.product-memory.help.dropped'),
+    },
+    { id: 'temporary', badge: <StateBadge state="temporary" />, body: t('scr.product-memory.help.temporary') },
   ];
   return (
     <section aria-labelledby="memory-help-title" className="rounded-lg border border-info-border bg-info-tint">
@@ -36,10 +45,10 @@ export function CarryForwardBanner() {
       </header>
       {open && (
         <div id="memory-help-body" className="flex flex-col gap-3 px-4 pb-4">
-          <ul className="grid grid-cols-3 gap-3">
+          <ul className="grid grid-cols-4 gap-3">
             {kinds.map((k) => (
-              <li key={k.badge} className="flex flex-col items-start gap-2 rounded-md bg-surface p-3">
-                <StateBadge state={k.badge} />
+              <li key={k.id} className="flex flex-col items-start gap-2 rounded-md bg-surface p-3">
+                {k.badge}
                 <p className="text-sm text-ink">{k.body}</p>
               </li>
             ))}
@@ -47,6 +56,10 @@ export function CarryForwardBanner() {
           <p className="flex items-start gap-2 text-sm text-ink">
             <Icon name="link" width={15} height={15} className="mt-0.5 text-info" />
             {t('scr.product-memory.help.matching')}
+          </p>
+          <p className="flex items-start gap-2 text-sm text-ink">
+            <Icon name="info" width={15} height={15} className="mt-0.5 text-info" />
+            {t('scr.product-memory.help.removal')}
           </p>
         </div>
       )}

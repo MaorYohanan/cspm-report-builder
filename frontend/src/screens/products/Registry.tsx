@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useI18n } from '../../i18n';
-import { Card, EmptyState, EnvChip, RiskTierBadge, Skeleton, SkeletonText, StatusBadge, Table, type TableColumn } from '../../kit/data';
+import { Badge, Card, EmptyState, EnvChip, RiskTierBadge, Skeleton, SkeletonText, Table, type TableColumn } from '../../kit/data';
 import { Button, ChipFilter, SearchField, SegmentedControl, Select } from '../../kit/forms';
 import { KitIcon } from '../../kit/forms/icons';
 import { AppLink, Icon, useStoredString } from '../../kit/layout';
 import { confirm, toast } from '../../kit/overlays';
-import { ENVS, type Env, type Product } from '../../mocks';
-import { compareVersions } from '../../mocks/ext-products';
+import { SUGGESTED_ENVS } from '../../lib/productRules';
+import { scanDue, type Product } from '../../mocks';
 import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
-import { LocalIcon, VersionStatusBadge } from './_parts/common';
+import { LocalIcon, ScanStatusChip, VersionStatusBadge } from './_parts/common';
 import { isolate, latestVersion, timelineHref, useRelativeDay } from './_parts/helpers';
 import { ProductCard, ProductMenu, type ProductActions, type ProductRowModel } from './_parts/ProductCard';
 import { ProductFormDrawer } from './_parts/ProductFormDrawer';
@@ -100,7 +100,7 @@ export function Registry() {
   const [viewRaw, setView] = useStoredString(VIEW_KEY, 'grid');
   const view: View = viewRaw === 'list' ? 'list' : 'grid';
   const [query, setQuery] = useState('');
-  const [env, setEnv] = useState<'all' | Env>('all');
+  const [env, setEnv] = useState<string>('all');
   const [tier, setTier] = useState<'all' | '1' | '2' | '3' | '4'>('all');
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [sort, setSort] = useState<Sort>('risk');
@@ -109,13 +109,15 @@ export function Registry() {
   const models = useMemo<ProductRowModel[]>(
     () =>
       products.map((product) => {
-        const vs = versions.filter((v) => v.productId === product.id).sort((a, b) => compareVersions(a.version, b.version));
+        const vs = versions.filter((v) => v.productId === product.id);
         return { product, latest: latestVersion(vs), trend: vs.map((v) => v.risk) };
       }),
     [products, versions],
   );
 
   const overdueCount = models.filter((m) => m.product.scanStatus === 'overdue').length;
+  // Environment is free text: the filter offers the usual names plus every value really in use.
+  const envOptions = useMemo(() => [...new Set([...SUGGESTED_ENVS, ...products.map((p) => p.env).filter(Boolean)])], [products]);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const rows = models.filter(({ product: p }) => {
@@ -129,7 +131,7 @@ export function Registry() {
     return rows.sort((a, b) => {
       if (sort === 'name') return byName(a, b);
       if (sort === 'owner') return a.product.owner.localeCompare(b.product.owner, 'he') || byName(a, b);
-      if (sort === 'lastScan') return (a.product.lastScan ?? '').localeCompare(b.product.lastScan ?? '') || byName(a, b);
+      if (sort === 'lastScan') return (a.product.lastPublishedAt ?? '').localeCompare(b.product.lastPublishedAt ?? '') || byName(a, b);
       return b.product.risk - a.product.risk || byName(a, b);
     });
   }, [models, query, env, tier, overdueOnly, sort]);
@@ -170,31 +172,44 @@ export function Registry() {
         </div>
       ),
     },
-    { id: 'env', header: t('scr.products-registry.col.env'), cell: ({ product: p }) => <EnvChip env={p.env} /> },
+    { id: 'env', header: t('scr.products-registry.col.env'), cell: ({ product: p }) => (p.env ? <EnvChip env={p.env} /> : <span className="text-subtle">—</span>) },
     {
       id: 'version',
       header: t('scr.products-registry.col.version'),
-      cell: ({ product: p, latest }) => (
-        <span className="flex items-center gap-2">
-          <span className="mono-pill">v{p.version}</span>
-          {latest && <VersionStatusBadge status={latest.status} />}
-        </span>
-      ),
+      cell: ({ latest }) =>
+        latest ? (
+          <span className="flex items-center gap-2">
+            <span className="mono-pill">v{latest.version}</span>
+            <VersionStatusBadge status={latest.status} />
+          </span>
+        ) : (
+          <Badge tone="neutral" icon="minus">
+            {t('scr.products-registry.card.noVersions')}
+          </Badge>
+        ),
     },
-    { id: 'risk', header: t('scr.products-registry.col.risk'), cell: ({ product: p }) => <RiskTierBadge tier={p.tier} score={p.risk} /> },
+    { id: 'risk', header: t('scr.products-registry.col.risk'), cell: ({ product: p, latest }) => (latest ? <RiskTierBadge tier={p.tier} score={p.risk} /> : <span className="text-subtle" aria-label={t('scr.products-registry.card.noRisk')}>—</span>) },
     {
       id: 'scan',
       header: t('scr.products-registry.col.lastScan'),
       cell: ({ product: p }) =>
-        p.lastScan ? (
-          <span className="text-muted" title={date(p.lastScan)}>
-            {relDay(p.lastScan)}
+        p.lastPublishedAt ? (
+          <span className="text-muted" title={date(p.lastPublishedAt)}>
+            {relDay(p.lastPublishedAt)}
           </span>
         ) : (
           <span className="text-subtle">{t('scr.products-registry.card.neverScanned')}</span>
         ),
     },
-    { id: 'status', header: t('scr.products-registry.col.status'), cell: ({ product: p }) => <StatusBadge status={p.scanStatus} /> },
+    {
+      id: 'nextDue',
+      header: t('scr.products-registry.col.nextDue'),
+      cell: ({ product: p }) => {
+        const next = scanDue(p.lastPublishedAt, p.scanFrequency).nextDue;
+        return next ? <span className="tabular-nums text-muted">{date(next)}</span> : <span className="text-subtle">—</span>;
+      },
+    },
+    { id: 'status', header: t('scr.products-registry.col.status'), cell: ({ product: p }) => <ScanStatusChip status={p.scanStatus} /> },
     {
       id: 'actions',
       header: <span className="sr-only">{t('scr.products-registry.col.actions')}</span>,
@@ -232,8 +247,8 @@ export function Registry() {
               <Select
                 aria-label={t('scr.products-registry.filter.env')}
                 value={env}
-                onValueChange={(v) => setEnv(v as typeof env)}
-                options={[{ value: 'all', label: t('scr.products-registry.filter.envAll') }, ...ENVS.map((e) => ({ value: e, label: t(`scr.products-registry.env.${e}`) }))]}
+                onValueChange={setEnv}
+                options={[{ value: 'all', label: t('scr.products-registry.filter.envAll') }, ...envOptions.map((e) => ({ value: e, label: (SUGGESTED_ENVS as readonly string[]).includes(e) ? t(`scr.products-registry.env.${e as (typeof SUGGESTED_ENVS)[number]}`) : e }))]}
               />
             </div>
             <div className="w-40">

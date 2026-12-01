@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useI18n } from '../../i18n';
-import { Badge, Banner, Skeleton } from '../../kit/data';
+import { useI18n, type MessageKey } from '../../i18n';
+import { Badge, Banner, SeverityBadge, Skeleton } from '../../kit/data';
 import { Button, SegmentedControl, Switch } from '../../kit/forms';
 import { Icon, LinkButton } from '../../kit/layout';
 import { toast } from '../../kit/overlays';
 import { REPORT } from '../../mocks';
 import { ReportLayout, SAVE_VERSION_ID } from '../_layouts';
-import { StateGate, useReportFindings, useScreenState } from '../_lib';
+import { StateGate, useExportOptions, useReportFindings, useScreenState } from '../_lib';
 import { FormatsCard } from './_parts-import/export/FormatsCard';
 import { HistoryCard, ServerCard } from './_parts-import/export/HistoryCard';
 import { ExportPages } from './_parts-import/export/ExportPages';
-import { estimatePdf, pdfName, seedHistory, type ExportEntry, type PdfLang, type PreviewPage } from './_parts-import/export/model';
+import { estimatePayloadBytes, estimatePdf, forcedStatus, golden5Preview, MAX_EXPORT_BYTES, payloadLevel, pdfName, seedHistory, type ExportEntry, type PdfLang, type PreviewPage } from './_parts-import/export/model';
 import { PreviewDialog } from './_parts-import/export/PaperPreview';
 import { VersionCard } from './_parts-import/export/VersionCard';
 import { formatBytes } from './_parts-import/shared/format';
@@ -33,19 +33,21 @@ function ExportSkeleton() {
 
 /**
  * Step 4: export. One clear primary (the PDF card) beside a paper-like preview; secondary formats are quieter;
- * then save-as-version, server save / import / baseline and the history of recent outputs.
- * Hooks: `?pdf=fail` makes the PDF export fail once per click (error toast) for design and tests.
+ * then save-as-version, server save / import and the PDFs the server stored.
+ *
+ * The options (language, severity sort, Golden 5, regression chapter) live ONLY in the report store (`useExportOptions`),
+ * the same copy Details and Review read. The PDF generator is called as it is today: Golden 5 is the builder's automatic
+ * top five (read-only here), the regression chapter is not part of this PDF, and `isDraft` is not passed (no watermark).
+ * Hooks: `?pdf=fail` (a 500) and `?fail=400|403|413|500` make the server formats fail, `?payload=near|over` simulates a
+ * request near or above the 20 MB cap, for design and tests.
  */
 export function Export() {
   const { t, n, lang } = useI18n();
   const { canWrite, isEmpty } = useScreenState();
   const reportFindings = useReportFindings(isEmpty);
+  const [options, setOptions] = useExportOptions();
   const retry = useRetry();
   const [search] = useSearchParams();
-  const forceFail = search.get('pdf') === 'fail';
-  const [golden5, setGolden5] = useState(true);
-  const [sortBySeverity, setSortBySeverity] = useState(true);
-  const [pdfLang, setPdfLang] = useState<PdfLang>(REPORT.language);
   const [exporting, setExporting] = useState(false);
   const [history, setHistory] = useState<ExportEntry[]>(() => seedHistory());
   const [page, setPage] = useState<PreviewPage>('cover');
@@ -53,24 +55,30 @@ export function Export() {
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
+  const pdfLang: PdfLang = options.language;
   // The estimate follows the findings of the report store (exclude one in Findings and the page count changes here);
-  // state=empty is the "no findings" guard: nothing to export, every output is disabled.
-  const est = estimatePdf({ golden5, sortBySeverity, lang: pdfLang }, reportFindings);
+  // state=empty is the "no findings" guard: nothing to export, every output except the JSON configuration is disabled.
+  const est = estimatePdf({ golden5: options.golden5, severitySort: options.severitySort, lang: pdfLang }, reportFindings);
   const noFindings = est.findings === 0;
   const draft = REPORT.status === 'draft';
-  const add = (entry: ExportEntry) => setHistory((h) => [entry, ...h]);
+  const payloadHook = search.get('payload');
+  const payload = payloadHook === 'over' ? MAX_EXPORT_BYTES + 2_000_000 : payloadHook === 'near' ? Math.round(MAX_EXPORT_BYTES * 0.8) : estimatePayloadBytes(est.findings);
+  const level = payloadLevel(payload);
+  // A request over the cap is certain to be refused (413); otherwise only a simulated failure applies.
+  const failStatus = level === 'over' ? 413 : forcedStatus(search);
+  const golden = golden5Preview(reportFindings);
 
   const exportPdf = () => {
     setExporting(true);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       setExporting(false);
-      if (forceFail) {
-        toast.error(t('scr.report-export.pdf.errorToast'), { description: t('scr.report-export.pdf.errorHint'), action: { label: t('scr.state.retry'), onClick: exportPdf } });
+      if (failStatus !== null) {
+        toast.error(t('scr.report-export.pdf.errorToast'), { description: t(`scr.report-export.err.${failStatus}` as MessageKey), action: { label: t('scr.state.retry'), onClick: exportPdf } });
         return;
       }
       const name = pdfName(pdfLang);
-      add({ id: `gen-pdf-${Date.now()}`, name, kind: 'pdf', at: new Date().toISOString(), sizeBytes: est.sizeBytes, daysLeft: 30 });
+      setHistory((h) => [{ id: `gen-pdf-${Date.now()}`, name, kind: 'pdf', sizeBytes: est.sizeBytes }, ...h]);
       toast.success(t('scr.report-export.pdf.doneToast', { file: name }));
     }, PDF_MS);
   };
@@ -94,74 +102,118 @@ export function Export() {
     >
       <StateGate onRetry={retry} skeleton={<ExportSkeleton />} empty={false}>
         <div className="flex min-w-0 flex-col gap-5">
-            <section aria-labelledby="pdf-card-h" className="rounded-xl border-2 border-accent bg-surface p-6 shadow-2">
-              <header className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-lg bg-accent-tint text-accent">
-                    <Glyph name="fileText" size={22} />
-                  </span>
-                  <div>
-                    <h2 id="pdf-card-h" className="text-2xl font-bold text-heading">
-                      {t('scr.report-export.pdf.title')}
-                    </h2>
-                    <p className="mt-0.5 text-sm text-muted" data-testid="pdf-estimate">
-                      {noFindings ? t('scr.report-export.pdf.estimateNone') : t('scr.report-export.pdf.estimate', { pages: n(est.pages), size: formatBytes(est.sizeBytes, lang) })}
-                    </p>
-                  </div>
-                </div>
-                <Badge tone="accent">{t('scr.report-export.pdf.recommended')}</Badge>
-              </header>
-
-              <div className="mt-5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-x-8 gap-y-4 border-t border-hairline pt-5">
-                <Switch checked={golden5} onCheckedChange={setGolden5} label={t('scr.report-export.pdf.golden')} description={t('scr.report-export.pdf.goldenHint')} />
-                <Switch checked={sortBySeverity} onCheckedChange={setSortBySeverity} label={t('scr.report-export.pdf.sort')} description={t('scr.report-export.pdf.sortHint')} />
-                <div className="flex flex-col gap-1.5">
-                  <span id="pdf-lang-l" className="text-sm font-medium text-heading">
-                    {t('scr.report-export.pdf.language')}
-                  </span>
-                  <SegmentedControl
-                    aria-label={t('scr.report-export.pdf.language')}
-                    value={pdfLang}
-                    onValueChange={(v) => setPdfLang(v as PdfLang)}
-                    options={[
-                      { value: 'he', label: t('lang.he') },
-                      { value: 'en', label: t('lang.en') },
-                    ]}
-                  />
-                </div>
-              </div>
-
-              {noFindings && (
-                <Banner tone="warning" className="mt-5" title={t('scr.report-export.pdf.guardTitle')}>
-                  {t('scr.report-export.pdf.guardBody')}
-                </Banner>
-              )}
-              {!noFindings && draft && (
-                <p className="mt-5 flex items-start gap-2 rounded-md bg-sunken px-3 py-2 text-sm text-muted" data-testid="draft-note">
-                  <Icon name="info" width={16} height={16} className="mt-0.5 shrink-0" />
-                  {t('scr.report-export.pdf.draftNote')}
-                </p>
-              )}
-
-              <div className="mt-5 flex flex-wrap items-center gap-3">
-                <Button variant="primary" size="lg" loading={exporting} disabled={noFindings} iconStart={<Icon name="download" width={18} height={18} />} onClick={exportPdf}>
-                  {exporting ? t('scr.report-export.pdf.exporting') : t('scr.report-export.pdf.export')}
-                </Button>
-                <Button size="lg" disabled={noFindings} iconStart={<Glyph name="eye" size={18} />} onClick={() => setPreviewOpen(true)}>
-                  {t('scr.report-export.pdf.preview')}
-                </Button>
-                <span role="status" aria-live="polite" className="text-sm text-muted">
-                  {exporting ? t('scr.report-export.pdf.working') : ''}
+          <section aria-labelledby="pdf-card-h" className="rounded-xl border-2 border-accent bg-surface p-6 shadow-2">
+            <header className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-lg bg-accent-tint text-accent">
+                  <Glyph name="fileText" size={22} />
                 </span>
+                <div>
+                  <h2 id="pdf-card-h" className="text-2xl font-bold text-heading">
+                    {t('scr.report-export.pdf.title')}
+                  </h2>
+                  <p className="mt-0.5 text-sm text-muted" data-testid="pdf-estimate">
+                    {noFindings ? t('scr.report-export.pdf.estimateNone') : t('scr.report-export.pdf.estimate', { pages: n(est.pages), size: formatBytes(est.sizeBytes, lang) })}
+                  </p>
+                </div>
               </div>
-            </section>
+              <Badge tone="accent">{t('scr.report-export.pdf.recommended')}</Badge>
+            </header>
 
-            <FormatsCard disabled={noFindings} canWrite={canWrite} onGenerated={add} />
-            <div id={SAVE_VERSION_ID} tabIndex={-1} className="scroll-mt-4 rounded-xl">
-              <VersionCard canWrite={canWrite} findings={est.findings} />
+            <div className="mt-5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-x-8 gap-y-4 border-t border-hairline pt-5">
+              <Switch checked={options.golden5} onCheckedChange={(golden5) => setOptions({ golden5 })} label={t('scr.report-export.pdf.golden')} description={t('scr.report-export.pdf.goldenHint')} />
+              <Switch checked={options.severitySort} onCheckedChange={(severitySort) => setOptions({ severitySort })} label={t('scr.report-export.pdf.sort')} description={t('scr.report-export.pdf.sortHint')} />
+              <div className="flex flex-col gap-1.5">
+                <span id="pdf-lang-l" className="text-sm font-medium text-heading">
+                  {t('scr.report-export.pdf.language')}
+                </span>
+                <SegmentedControl
+                  aria-label={t('scr.report-export.pdf.language')}
+                  value={pdfLang}
+                  onValueChange={(v) => setOptions({ language: v as PdfLang })}
+                  options={[
+                    { value: 'he', label: t('lang.he') },
+                    { value: 'en', label: t('lang.en') },
+                  ]}
+                />
+              </div>
             </div>
-            <ServerCard canWrite={canWrite} onSaved={add} />
-            <HistoryCard entries={history} />
+
+            {options.golden5 && !noFindings && (
+              <div className="mt-4 rounded-md bg-sunken px-4 py-3" data-testid="golden5-preview">
+                <p className="text-sm font-semibold text-heading">{t('scr.report-export.pdf.goldenListTitle')}</p>
+                <p className="text-xs text-muted">{t('scr.report-export.pdf.goldenListHint')}</p>
+                <ol className="mt-2 flex flex-col gap-1.5">
+                  {golden.map((g) => (
+                    <li key={g.id} className="flex items-center gap-2 text-sm">
+                      <SeverityBadge severity={g.severity} />
+                      <bdi dir="auto" className="min-w-0 truncate text-ink">
+                        {g.title}
+                      </bdi>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+
+            <div className="mt-4 flex items-start justify-between gap-6 rounded-md border border-hairline px-4 py-3" data-testid="regression-option">
+              <Switch checked={options.regressionChapter} onCheckedChange={(regressionChapter) => setOptions({ regressionChapter })} label={t('scr.report-export.pdf.regression')} description={t('scr.report-export.pdf.regressionHint')} />
+              <p className="max-w-xs text-xs text-muted">{t('scr.report-export.pdf.regressionNotHere')}</p>
+            </div>
+
+            {pdfLang === 'en' && (
+              <p className="mt-4 flex items-start gap-2 rounded-md bg-sunken px-3 py-2 text-sm text-muted" data-testid="en-note">
+                <Icon name="info" width={16} height={16} className="mt-0.5 shrink-0" />
+                {t('scr.report-export.pdf.enNote')}
+              </p>
+            )}
+
+            {noFindings && (
+              <Banner tone="warning" className="mt-5" title={t('scr.report-export.pdf.guardTitle')}>
+                {t('scr.report-export.pdf.guardBody')}
+              </Banner>
+            )}
+            {!noFindings && level !== 'ok' && (
+              <Banner tone={level === 'over' ? 'danger' : 'warning'} className="mt-5" title={level === 'over' ? t('scr.report-export.size.overTitle') : t('scr.report-export.size.nearTitle')}>
+                <span data-testid="payload-warning">{t(level === 'over' ? 'scr.report-export.size.overBody' : 'scr.report-export.size.nearBody', { size: formatBytes(payload, lang), max: formatBytes(MAX_EXPORT_BYTES, lang) })}</span>
+              </Banner>
+            )}
+            {!noFindings && draft && (
+              <p className="mt-5 flex items-start gap-2 rounded-md bg-sunken px-3 py-2 text-sm text-muted" data-testid="draft-note">
+                <Icon name="info" width={16} height={16} className="mt-0.5 shrink-0" />
+                {t('scr.report-export.pdf.draftNote')}
+              </p>
+            )}
+            {!noFindings && (
+              <p className="mt-3 text-xs text-muted" data-testid="content-note">
+                {t('scr.report-export.pdf.contentNote')}
+              </p>
+            )}
+
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <Button variant="primary" size="lg" loading={exporting} disabled={noFindings || !canWrite} iconStart={<Icon name="download" width={18} height={18} />} onClick={exportPdf}>
+                {exporting ? t('scr.report-export.pdf.exporting') : t('scr.report-export.pdf.export')}
+              </Button>
+              <Button size="lg" disabled={noFindings} iconStart={<Glyph name="eye" size={18} />} onClick={() => setPreviewOpen(true)}>
+                {t('scr.report-export.pdf.preview')}
+              </Button>
+              <span role="status" aria-live="polite" className="text-sm text-muted">
+                {exporting ? t('scr.report-export.pdf.working') : ''}
+              </span>
+            </div>
+            {!canWrite && (
+              <p className="mt-3 text-sm text-muted" data-testid="export-viewer-note">
+                {t('scr.report-export.pdf.viewerNote')}
+              </p>
+            )}
+          </section>
+
+          <FormatsCard disabled={noFindings} canWrite={canWrite} failStatus={failStatus} />
+          <div id={SAVE_VERSION_ID} tabIndex={-1} className="scroll-mt-4 rounded-xl">
+            <VersionCard canWrite={canWrite} findings={est.findings} />
+          </div>
+          <ServerCard canWrite={canWrite} />
+          <HistoryCard entries={history} />
         </div>
         <PreviewDialog {...previewProps} open={previewOpen} onOpenChange={setPreviewOpen} />
       </StateGate>

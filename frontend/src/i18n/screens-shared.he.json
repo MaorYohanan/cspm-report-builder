@@ -50,7 +50,7 @@
   "app.palette.group.findings": "ממצאים",
   "app.palette.group.actions": "פעולות",
   "app.notifications.title": "התראות",
-  "app.notifications.empty": "אין התראות חדשות",
+  "app.notifications.empty": "אין סריקות באיחור",
   "app.notifications.markAllRead": "סימון הכול כנקרא",
   "app.notifications.unread": "לא נקראה",
   "app.shortcuts.title": "קיצורי מקלדת",
@@ -58,5 +58,13 @@
   "app.shortcuts.scope.global": "כללי",
   "app.shortcuts.scope.findings": "מסך הממצאים",
   "app.shortcuts.scope.dialogs": "חלונות ולוחות צד",
-  "app.shortcuts.close": "סגירה"
+  "app.shortcuts.close": "סגירה",
+  "app.ai.title": "מודל AI",
+  "app.ai.trigger": "AI: {model}",
+  "app.ai.unavailable": "AI אינו זמין",
+  "app.ai.unavailableHint": "תכונות ה-AI כבויות בשרת הזה, ולכן כל כפתור שמשתמש ב-AI מושבת.",
+  "app.ai.models": "המודלים הזמינים",
+  "app.ai.hint": "הבחירה נשמרת בדפדפן ונשלחת עם כל בקשת AI.",
+  "app.notifications.scope": "הפעמון מציג רק סריקות באיחור.",
+  "app.shortcuts.altNote": "Alt+1 עד Alt+4 עלולים להתנגש במעבר בין לשוניות הדפדפן ב-Linux: הדפדפן עשוי לקחת את המקש קודם."
 }

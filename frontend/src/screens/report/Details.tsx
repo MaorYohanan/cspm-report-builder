@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useI18n } from '../../i18n';
 import { Badge } from '../../kit/data';
-import { Button, ChipGroup, DatePicker, Field, FileDropZone, FormSection, FORM_SPAN_FULL, Input, SegmentedControl, Select, Textarea } from '../../kit/forms';
-import { SaveStatus, type SaveState } from '../../kit/layout';
+import { Button, ChipGroup, DatePicker, Field, FileDropZone, FormSection, FORM_SPAN_FULL, Input, Select, Textarea } from '../../kit/forms';
+import { AppLink, SaveStatus, type SaveState } from '../../kit/layout';
 import { confirm, DropdownMenu, toast, type MenuEntry } from '../../kit/overlays';
-import { ENVS, FINDINGS, REPORT, type Cloud, type Env } from '../../mocks';
+import { ENVS, FINDINGS, REPORT, type Env } from '../../mocks';
 import { ReportLayout } from '../_layouts';
-import { StateGate, useReportStore, useScreenState } from '../_lib';
+import { StateGate, useExportOptions, useReportStore, useScreenState } from '../_lib';
 import { CoverPreview } from './_parts/CoverPreview';
 import {
   FIELD_IDS,
   INITIAL_DEFAULTS,
   blankDetails,
+  cloudOptions,
   completeness,
   initialDetails,
   parseDetails,
@@ -26,6 +27,7 @@ import {
 } from './_parts/detailsModel';
 import { LIcon } from './_parts/icons';
 import { TagInput } from './_parts/TagInput';
+import { APP_TIME_ZONE } from '../../lib/tz';
 
 function Group({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
@@ -63,7 +65,9 @@ export function Details() {
   const [v, setV] = useState<DetailsValues>(() => parseDetails(useReportStore.getState().detailsDraft) ?? initialDetails());
   const [touched, setTouched] = useState<ReadonlySet<FieldKey>>(new Set());
   const [defaults, setDefaults] = useState<DefaultsBag | null>(INITIAL_DEFAULTS);
-  const [save, setSave] = useState<{ state: SaveState; at: string }>({ state: 'saved', at: date(REPORT.savedAt, { timeStyle: 'short', timeZone: 'Asia/Jerusalem' }) });
+  // The report language is an EXPORT option (one setting for Details, Review and Export); Details only shows it.
+  const [exportOptions] = useExportOptions();
+  const [save, setSave] = useState<{ state: SaveState; at: string }>({ state: 'saved', at: date(REPORT.savedAt, { timeStyle: 'short', timeZone: APP_TIME_ZONE }) });
   const timer = useRef<number | undefined>(undefined);
   const cancelTimer = useCallback(() => window.clearTimeout(timer.current), []);
   useEffect(() => cancelTimer, [cancelTimer]);
@@ -186,7 +190,7 @@ export function Details() {
                 )}
               </Field>
               <Field label={t('scr.report-details.field.cloud')}>
-                <Select value={v.cloud} disabled={ro} onValueChange={(c) => set({ cloud: c as Cloud })} options={(['GCP', 'AWS', 'Azure'] as const).map((c) => ({ value: c, label: c }))} />
+                <Select value={v.cloud} disabled={ro} onValueChange={(c) => set({ cloud: c })} options={cloudOptions(v.cloud).map((c) => ({ value: c, label: c }))} />
               </Field>
               <div className="flex min-w-0 flex-col gap-1.5">
                 <span id="rd-envs-label" className="text-sm font-medium text-heading">
@@ -277,20 +281,18 @@ export function Details() {
               <Field id={FIELD_IDS.coverNote} label={mark('coverNote', t('scr.report-details.field.coverNote'))} hint={t('scr.report-details.field.coverNoteHint')} className={FORM_SPAN_FULL}>
                 <Textarea rows={3} value={v.coverNote} readOnly={ro} maxLength={300} showCounter onChange={(e) => set({ coverNote: e.target.value })} dir="auto" />
               </Field>
-              <div className="flex min-w-0 flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col gap-1.5" data-testid="language-readonly">
                 <span id="rd-lang-label" className="text-sm font-medium text-heading">
                   {t('scr.report-details.field.language')}
                 </span>
-                <SegmentedControl
-                  aria-label={t('scr.report-details.field.language')}
-                  value={v.language}
-                  disabled={ro}
-                  onValueChange={(language) => set({ language: language as 'he' | 'en' })}
-                  options={[
-                    { value: 'he', label: t('scr.report-details.lang.he') },
-                    { value: 'en', label: t('scr.report-details.lang.en') },
-                  ]}
-                />
+                <p className="flex min-h-[var(--control-h)] items-center gap-2 text-md text-ink">
+                  <Badge tone="neutral" icon="globe">
+                    {exportOptions.language === 'he' ? t('scr.report-details.lang.he') : t('scr.report-details.lang.en')}
+                  </Badge>
+                  <AppLink to="/mock/report/export" className="kit-focus rounded-xs text-sm font-medium text-accent underline underline-offset-2">
+                    {t('scr.report-details.field.languageChange')}
+                  </AppLink>
+                </p>
                 <p className="text-xs text-muted">{t('scr.report-details.field.languageHint')}</p>
               </div>
               <div className="flex min-w-0 flex-col gap-1.5">

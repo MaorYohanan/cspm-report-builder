@@ -8,19 +8,19 @@ import { PageLayout } from '../_layouts';
 import { StateGate } from '../_lib';
 import { GIcon } from '../governance/_parts/common/GIcon';
 import { ManageTable, TableSkeleton, type MColumn } from '../governance/_parts/common/ManageTable';
-import { Mono, NoResults, PersonCell, ResultsBar, Toolbar } from '../governance/_parts/common/bits';
+import { NoResults, PersonCell, ResultsBar, Toolbar } from '../governance/_parts/common/bits';
 import { useFmt } from '../governance/_parts/common/format';
 import { usePagedSorted, useRetry } from '../governance/_parts/common/hooks';
 import { useScreenState } from '../_lib';
 import { AdminGate } from './_parts/AdminGate';
 import { RoleHelp } from './_parts/RoleHelp';
-import { ME_ID, emailProblem, guardUserChange, nameFromEmail } from './_parts/users';
+import { ME_ID, emailProblem, guardUserChange } from './_parts/users';
 
 const ROLE_RANK: Record<Role, number> = { admin: 0, editor: 1, viewer: 2 };
 const SORTERS = {
-  name: (u: UserRecord) => u.name.toLowerCase(),
+  name: (u: UserRecord) => u.email.toLowerCase(),
   role: (u: UserRecord) => ROLE_RANK[u.role],
-  lastLogin: (u: UserRecord) => u.lastLogin ?? '',
+  created: (u: UserRecord) => u.createdAt,
 };
 
 export function Users() {
@@ -52,7 +52,7 @@ function UsersScreen() {
 
   const q = query.trim().toLowerCase();
   const counts = useMemo(() => ({ admin: users.filter((u) => u.role === 'admin').length, editor: users.filter((u) => u.role === 'editor').length, viewer: users.filter((u) => u.role === 'viewer').length }), [users]);
-  const filtered = useMemo(() => users.filter((u) => (roleFilter.length === 0 || roleFilter.includes(u.role)) && (!q || `${u.name} ${u.email}`.toLowerCase().includes(q))), [users, roleFilter, q]);
+  const filtered = useMemo(() => users.filter((u) => (roleFilter.length === 0 || roleFilter.includes(u.role)) && (!q || u.email.toLowerCase().includes(q))), [users, roleFilter, q]);
   const filterKey = `${q}|${roleFilter.join(',')}`;
   const paged = usePagedSorted(filtered, SORTERS, 25, filterKey, { id: 'role', dir: 'asc' });
   const clear = () => {
@@ -62,7 +62,7 @@ function UsersScreen() {
 
   const problem = emailProblem(users, email);
   const roleLabel = (r: Role) => t(`scr.ga.role.${r}` as MessageKey);
-  const guardMessage = (g: 'self' | 'lastAdmin', action: 'role' | 'delete') => t(`scr.admin-users.guard.${g}.${action}` as MessageKey);
+  const guardMessage = (action: 'role' | 'delete') => t(`scr.admin-users.guard.self.${action}` as MessageKey);
 
   const add = () => {
     setShowError(true);
@@ -71,7 +71,7 @@ function UsersScreen() {
       return;
     }
     const value = email.trim().toLowerCase();
-    setUsers((prev) => [...prev, { id: `u-${String(prev.length + 11)}`, name: nameFromEmail(value), email: value, role: newRole, active: true, auth: 'google', lastLogin: null }]);
+    setUsers((prev) => [...prev, { id: `u-${String(prev.length + 11)}`, email: value, role: newRole, createdAt: new Date().toISOString() }]);
     setEmail('');
     setShowError(false);
     toast.success(t('scr.admin-users.toast.added', { email: value }), { description: t('scr.admin-users.toast.addedHint') });
@@ -81,35 +81,35 @@ function UsersScreen() {
     if (next === user.role) return;
     const guard = guardUserChange(users, ME_ID, user.id, next);
     if (guard !== 'ok') {
-      await alert({ title: t('scr.admin-users.guard.title'), message: guardMessage(guard, 'role'), tone: 'warning', okLabel: t('scr.admin-users.guard.ok') });
+      await alert({ title: t('scr.admin-users.guard.title'), message: guardMessage('role'), tone: 'warning', okLabel: t('scr.admin-users.guard.ok') });
       return;
     }
     const ok = await confirm({
-      title: t('scr.admin-users.role.confirmTitle', { name: user.name }),
+      title: t('scr.admin-users.role.confirmTitle', { name: user.email }),
       message: [t('scr.admin-users.role.confirmBody', { from: roleLabel(user.role), to: roleLabel(next) }), t(`scr.admin-users.role.effect.${next}` as MessageKey)],
       confirmLabel: t('scr.admin-users.role.confirm'),
       danger: user.role === 'admin',
     });
     if (!ok) return;
     setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, role: next } : u)));
-    toast.success(t('scr.admin-users.toast.roleChanged', { name: user.name, role: roleLabel(next) }));
+    toast.success(t('scr.admin-users.toast.roleChanged', { name: user.email, role: roleLabel(next) }));
   };
 
   const remove = async (user: UserRecord) => {
     const guard = guardUserChange(users, ME_ID, user.id, 'delete');
     if (guard !== 'ok') {
-      await alert({ title: t('scr.admin-users.guard.title'), message: guardMessage(guard, 'delete'), tone: 'warning', okLabel: t('scr.admin-users.guard.ok') });
+      await alert({ title: t('scr.admin-users.guard.title'), message: guardMessage('delete'), tone: 'warning', okLabel: t('scr.admin-users.guard.ok') });
       return;
     }
     const ok = await confirm({
-      title: t('scr.admin-users.delete.title', { name: user.name }),
+      title: t('scr.admin-users.delete.title', { name: user.email }),
       message: [t('scr.admin-users.delete.body', { email: user.email }), t('scr.admin-users.delete.audit')],
       danger: true,
       confirmLabel: t('scr.admin-users.delete.confirm'),
     });
     if (!ok) return;
     setUsers((prev) => prev.filter((u) => u.id !== user.id));
-    toast.success(t('scr.admin-users.toast.deleted', { name: user.name }));
+    toast.success(t('scr.admin-users.toast.deleted', { name: user.email }));
   };
 
   const columns: MColumn<UserRecord>[] = [
@@ -120,7 +120,7 @@ function UsersScreen() {
       className: 'w-[38%] min-w-64',
       cell: (u) => (
         <div className="flex items-center gap-3">
-          <PersonCell name={u.name} sub={<Mono className="text-xs">{u.email}</Mono>} />
+          <PersonCell name={u.email} />
           {u.id === ME_ID && <Badge tone="accent">{t('scr.admin-users.you')}</Badge>}
         </div>
       ),
@@ -131,50 +131,30 @@ function UsersScreen() {
       sortable: true,
       className: 'w-56',
       cell: (u) => {
-        const guard = guardUserChange(users, ME_ID, u.id, u.role === 'admin' ? 'viewer' : 'admin');
-        const locked = guard !== 'ok' && (u.id === ME_ID || guard === 'lastAdmin');
+        const locked = u.id === ME_ID;
         return (
           <div className="flex flex-col gap-1">
             <div className="w-36">
               <Select
                 size="sm"
-                aria-label={t('scr.admin-users.roleOf', { name: u.name })}
+                aria-label={t('scr.admin-users.roleOf', { name: u.email })}
                 value={u.role}
                 disabled={locked}
                 onValueChange={(v) => void changeRole(u, v as Role)}
                 options={ROLES.map((r) => ({ value: r, label: roleLabel(r) }))}
               />
             </div>
-            {locked && <span className="text-xs text-muted">{t(u.id === ME_ID ? 'scr.admin-users.locked.self' : 'scr.admin-users.locked.lastAdmin')}</span>}
+            {locked && <span className="text-xs text-muted">{t('scr.admin-users.locked.self')}</span>}
           </div>
         );
       },
     },
     {
-      id: 'lastLogin',
-      header: t('scr.admin-users.col.lastLogin'),
+      id: 'created',
+      header: t('scr.admin-users.col.created'),
       sortable: true,
       className: 'w-52',
-      cell: (u) => (u.lastLogin ? <span className="text-md tabular-nums">{fmt.dateTime(u.lastLogin)}</span> : <span className="text-md text-muted">{t('scr.admin-users.neverLoggedIn')}</span>),
-    },
-    {
-      id: 'status',
-      header: t('scr.admin-users.col.status'),
-      className: 'w-44',
-      cell: (u) => (
-        <div className="flex flex-wrap items-center gap-1">
-          {u.active ? (
-            <Badge tone="success" dot>
-              {t('scr.ga.status.active')}
-            </Badge>
-          ) : (
-            <Badge tone="neutral" icon="ban">
-              {t('scr.admin-users.status.disabled')}
-            </Badge>
-          )}
-          {u.auth === 'local' && <Badge tone="warning">{t('scr.admin-users.status.local')}</Badge>}
-        </div>
-      ),
+      cell: (u) => <span className="text-md tabular-nums">{fmt.date(u.createdAt)}</span>,
     },
     {
       id: 'actions',
@@ -185,9 +165,9 @@ function UsersScreen() {
       cell: (u) => {
         const guard = guardUserChange(users, ME_ID, u.id, 'delete');
         return (
-          <Tooltip content={guard === 'ok' ? t('scr.ga.delete') : guardMessage(guard, 'delete')}>
+          <Tooltip content={guard === 'ok' ? t('scr.ga.delete') : guardMessage('delete')}>
             <span className="inline-flex">
-              <IconButton size="sm" aria-label={t('scr.admin-users.deleteLabel', { name: u.name })} aria-disabled={guard !== 'ok' || undefined} onClick={() => void remove(u)}>
+              <IconButton size="sm" aria-label={t('scr.admin-users.deleteLabel', { name: u.email })} aria-disabled={guard !== 'ok' || undefined} onClick={() => void remove(u)}>
                 <GIcon name="trash" size={16} />
               </IconButton>
             </span>
@@ -257,7 +237,6 @@ function UsersScreen() {
                 caption={t('scr.admin-users.caption')}
                 sort={paged.sort}
                 onSort={paged.toggleSort}
-                isDimmed={(u) => !u.active}
                 empty={<NoResults onClear={clear} />}
               />
             </>

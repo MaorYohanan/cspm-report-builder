@@ -1,12 +1,13 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { DEMO_TOOLS } from '../../app/demo';
+import { useOverdueCount } from '../../app/overdueScans';
 import { useShellChrome } from '../../app/useShellChrome';
 import { useI18n } from '../../i18n';
 import { Badge } from '../../kit/data';
 import { AppShellLayout, Icon, LinkButton, PageHeader, SectionTabs, useKeepParams, useStoredString, type ProfileMenuSection, type SectionTab, type SidebarItem, type TopbarProps } from '../../kit/layout';
 import { cx } from '../../kit/shared/cx';
-import { FINDINGS, PIPELINE, REPORT, ROLE_INFO, countByScanStatus, loc } from '../../mocks';
+import { FINDINGS, REPORT, ROLE_INFO, loc } from '../../mocks';
 import { findScreenByPath, type ScreenArea } from '../registry';
 import { useProductParam } from '../_lib/useProductParam';
 import { useScreenState } from '../_lib/useScreenState';
@@ -66,8 +67,9 @@ export interface PageLayoutProps {
 function useNavItems(): SidebarItem[] {
   const { t, n } = useI18n();
   const { href } = useKeepParams();
+  // Same source as the bell and the Overview: the products store (status from the last PUBLISHED version), never the static fixtures.
+  const overdue = useOverdueCount();
   return useMemo(() => {
-    const overdue = countByScanStatus(PIPELINE).overdue;
     return MOCK_NAV.map<SidebarItem>((item) => ({
       id: item.id,
       // Each item lands on its first page; the report item resumes the step the user was on. The reviewer's ?role/?state ride along.
@@ -79,7 +81,7 @@ function useNavItems(): SidebarItem[] {
       ...(item.id === 'report' ? { badge: { value: FINDINGS.length, tone: 'neutral' as const, label: t('scr.nav.badge.findings', { count: n(FINDINGS.length) }) } } : {}),
       ...(item.id === 'products' && overdue > 0 ? { badge: { value: overdue, tone: 'danger' as const, label: t('scr.nav.badge.overdue', { count: n(overdue) }) } } : {}),
     }));
-  }, [t, n, href]);
+  }, [t, n, href, overdue]);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { FINDINGS, MEMORY_ENTRIES, REPORT, countByState, versionsOf, type Finding, type FindingState, type Severity } from './index';
+import { FINDINGS, REPORT, countByState, versionsOf, type Finding, type FindingState, type Severity } from './index';
 import { DUPLICATE_PAIRS } from './ext-report-core';
 
 /**
@@ -12,9 +12,16 @@ export interface SlimFinding {
   id: string;
   severity: Severity;
   state: FindingState;
+  /** The fixture id this row started as, set once an ID rewrite (category change) gave the finding a new id. */
+  from?: string;
 }
 
-export const slimOf = (f: Pick<Finding, 'id' | 'severity' | 'state'>): SlimFinding => ({ id: f.id, severity: f.severity, state: f.state });
+export const slimOf = (f: Pick<Finding, 'id' | 'severity' | 'state'> & { originId?: string }): SlimFinding => ({
+  id: f.id,
+  severity: f.severity,
+  state: f.state,
+  ...(f.originId && f.originId !== f.id ? { from: f.originId } : {}),
+});
 
 /** Starting point of the report store: every fixture finding with its fixture state. */
 export const INITIAL_SLIM: readonly SlimFinding[] = FINDINGS.map(slimOf);
@@ -28,8 +35,12 @@ export const PREVIOUS_PUBLISHED = (() => {
   return published.at(-1) ?? null;
 })();
 
-/** Memory entries of this product that matched nothing in the last scan. */
-export const STALE_MEMORY_COUNT = MEMORY_ENTRIES.filter((m) => m.productId === REPORT.productId && m.status === 'stale').length;
+/**
+ * Memory entries of this product that matched nothing in the last scan. NOT stored anywhere: the backend keeps no per-entry
+ * status (decision 3b); legacy only knows it transiently from the scan snapshot (`_unmatched_memory`).
+ * TODO(area-agent D15): show the unmatched entries from the scan result instead of a stored count.
+ */
+export const STALE_MEMORY_COUNT = 0;
 
 /** Critical findings nobody owns (fixture). */
 export const CRITICAL_WITHOUT_OWNER = FINDINGS.filter((f) => f.severity === 'critical' && !f.owner.trim()).length;

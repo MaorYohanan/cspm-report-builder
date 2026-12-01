@@ -61,8 +61,8 @@ export function Review() {
           <Anchor id={REVIEW_ANCHORS.topics}>
             <TopicsCard canWrite={canWrite} />
           </Anchor>
-          <GoldenCard canWrite={canWrite} />
-          <OptionsCard canWrite={canWrite} />
+          <GoldenCard />
+          <OptionsCard />
           <Anchor id={REVIEW_ANCHORS.baseline}>
             <BaselineCard canWrite={canWrite} baseline={baseline} onBaselineChange={setBaseline} forceTrend={trend === 'fail' ? 'fail' : trend === 'loading' ? 'loading' : null} />
           </Anchor>

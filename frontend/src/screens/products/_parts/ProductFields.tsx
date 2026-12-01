@@ -1,15 +1,15 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { Button, Field, Input, Select } from '../../../kit/forms';
 import { KitIcon } from '../../../kit/forms/icons';
-import { WIZ_SUBSCRIPTIONS, ENVS } from '../../../mocks';
-import { SCAN_FREQUENCY_OPTIONS } from '../../../mocks/ext-products';
-import type { ProductInput } from './store';
-import { NAME_MAX, validateSubscriptionId, type ProductErrors } from './validate';
+import { SCAN_FREQUENCIES, SUGGESTED_ENVS, type ScanFrequency } from '../../../lib/productRules';
+import { WIZ_SUBSCRIPTIONS } from '../../../mocks';
+import { useProductsStore, type ProductInput } from './store';
+import { ENV_MAX, NAME_MAX, SUBS_MAX, validateSubscriptionId, type ProductErrors } from './validate';
 
 /** Multi-input of subscription ids: type + Enter (or paste a list), chips with remove, per-id validation. */
-export function SubscriptionIdsInput({ value, onChange, disabled }: { value: string[]; onChange: (next: string[]) => void; disabled?: boolean }) {
-  const { t, tp } = useI18n();
+export function SubscriptionIdsInput({ value, onChange, disabled, error: formError }: { value: string[]; onChange: (next: string[]) => void; disabled?: boolean; error?: string | undefined }) {
+  const { t, tp, n } = useI18n();
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<MessageKey | null>(null);
 
@@ -38,7 +38,7 @@ export function SubscriptionIdsInput({ value, onChange, disabled }: { value: str
 
   return (
     <div className="flex flex-col gap-2">
-      <Field label={t('scr.products-registry.form.subs')} hint={t('scr.products-registry.form.subsHint')} error={error ? t(error) : undefined} disabled={disabled}>
+      <Field label={t('scr.products-registry.form.subs')} hint={t('scr.products-registry.form.subsHint', { max: n(SUBS_MAX) })} error={error ? t(error) : formError} required disabled={disabled}>
         <Input
           value={draft}
           dir="ltr"
@@ -105,38 +105,60 @@ export interface ProductFieldsProps {
   autoFocusName?: boolean;
 }
 
-/** Fields shared by the registry drawer (new/edit) and the settings tab. */
+/** Environment: free text (max 100, a plain string column) with the usual names and the ones already in use as suggestions. */
+function EnvField({ value, onChange, error, disabled }: { value: string; onChange: (v: string) => void; error?: string | undefined; disabled?: boolean | undefined }) {
+  const { t, n } = useI18n();
+  const listId = useId();
+  const products = useProductsStore((s) => s.products);
+  // Keep every existing value selectable (a product created with "AWS Production" must not lose it on edit).
+  const options = [...new Set([...SUGGESTED_ENVS, ...products.map((p) => p.env).filter(Boolean), ...(value ? [value] : [])])];
+  return (
+    <Field label={t('scr.products-registry.form.env')} error={error} disabled={disabled} hint={t('scr.products-registry.form.envHint', { max: n(ENV_MAX) })}>
+      <Input list={listId} value={value} maxLength={ENV_MAX + 10} onChange={(ev) => onChange(ev.target.value)} />
+      <datalist id={listId}>
+        {options.map((o) => (
+          <option key={o} value={o} />
+        ))}
+      </datalist>
+    </Field>
+  );
+}
+
+export interface ProductFieldsProps {
+  values: ProductInput;
+  errors: ProductErrors;
+  onChange: (patch: Partial<ProductInput>) => void;
+  disabled?: boolean;
+  /** Two-column grid (inline settings form) instead of a single stack (drawer). */
+  columns?: 1 | 2;
+  autoFocusName?: boolean;
+}
+
+/** Fields shared by the registry drawer (new/edit) and the settings tab. Rules: src/lib/productRules.ts (the backend validator). */
 export function ProductFields({ values, errors, onChange, disabled, columns = 1, autoFocusName }: ProductFieldsProps) {
   const { t, n } = useI18n();
   const e = (k: keyof ProductErrors) => (errors[k] ? t(errors[k] as MessageKey) : undefined);
-  const freqOptions = [...new Set([...SCAN_FREQUENCY_OPTIONS, values.scanFrequencyDays])].sort((a, b) => a - b);
   return (
     <div className={columns === 2 ? 'grid grid-cols-1 gap-x-5 gap-y-4 @md:grid-cols-2' : 'flex flex-col gap-4'}>
       <Field label={t('scr.products-registry.form.name')} required error={e('name')} disabled={disabled} hint={t('scr.products-registry.form.nameHint', { max: n(NAME_MAX) })}>
         <Input value={values.name} maxLength={NAME_MAX + 10} autoFocus={autoFocusName} onChange={(ev) => onChange({ name: ev.target.value })} />
       </Field>
-      <Field label={t('scr.products-registry.form.env')} disabled={disabled}>
-        <Select
-          value={values.env}
-          onValueChange={(v) => onChange({ env: v as ProductInput['env'] })}
-          options={ENVS.map((env) => ({ value: env, label: t(`scr.products-registry.env.${env}`) }))}
-        />
-      </Field>
-      <Field label={t('scr.products-registry.form.owner')} required error={e('owner')} disabled={disabled}>
+      <EnvField value={values.env} onChange={(env) => onChange({ env })} error={e('env')} disabled={disabled} />
+      <Field label={t('scr.products-registry.form.owner')} showOptional error={e('owner')} disabled={disabled}>
         <Input value={values.owner} onChange={(ev) => onChange({ owner: ev.target.value })} />
       </Field>
-      <Field label={t('scr.products-registry.form.ownerEmail')} error={e('ownerEmail')} showOptional disabled={disabled} hint={t('scr.products-registry.form.ownerEmailHint')}>
+      <Field label={t('scr.products-registry.form.ownerEmail')} required error={e('ownerEmail')} disabled={disabled} hint={t('scr.products-registry.form.ownerEmailHint')}>
         <Input type="email" dir="ltr" value={values.ownerEmail} onChange={(ev) => onChange({ ownerEmail: ev.target.value })} placeholder="name@company.example" />
       </Field>
       <Field label={t('scr.products-registry.form.freq')} disabled={disabled} hint={t('scr.products-registry.form.freqHint')}>
         <Select
-          value={String(values.scanFrequencyDays)}
-          onValueChange={(v) => onChange({ scanFrequencyDays: Number(v) })}
-          options={freqOptions.map((d) => ({ value: String(d), label: t('scr.products-registry.freqDays', { count: n(d) }) }))}
+          value={values.scanFrequency}
+          onValueChange={(v) => onChange({ scanFrequency: v as ScanFrequency })}
+          options={SCAN_FREQUENCIES.map((f) => ({ value: f, label: t(`scr.products-registry.freq.${f}`) }))}
         />
       </Field>
       <div className={columns === 2 ? '@md:col-span-full' : undefined}>
-        <SubscriptionIdsInput value={values.subscriptionIds} onChange={(subscriptionIds) => onChange({ subscriptionIds })} {...(disabled ? { disabled } : {})} />
+        <SubscriptionIdsInput value={values.subscriptionIds} onChange={(subscriptionIds) => onChange({ subscriptionIds })} error={e('subscriptionIds')} {...(disabled ? { disabled } : {})} />
       </div>
     </div>
   );

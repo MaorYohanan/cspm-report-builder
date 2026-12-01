@@ -1,17 +1,19 @@
-import type { AuditEvent, BackupRecord, OrgTemplate, Role, UserRecord } from './types';
+import { AUDIT_ENTITY_BY_ACTION, type AuditAction, type AuditDetails } from '../lib/auditVocabulary';
+import type { AuditEvent, Category, OrgTemplate, Role, UserRecord } from './types';
 
 /* ------------------------------------------------------------------ users and roles */
+/** Real fields only: id, email, role, created_at (`GET /api/users`). */
 export const USERS: readonly UserRecord[] = [
-  { id: 'u-01', name: 'דנה כהן', email: 'dana.cohen@acme.example', role: 'admin', active: true, auth: 'google', lastLogin: '2026-11-30T09:41:00+02:00' },
-  { id: 'u-02', name: 'רוני לוי', email: 'roni.levi@acme.example', role: 'editor', active: true, auth: 'google', lastLogin: '2026-11-30T08:15:00+02:00' },
-  { id: 'u-03', name: 'איתי שמש', email: 'itai.shemesh@acme.example', role: 'editor', active: true, auth: 'google', lastLogin: '2026-11-29T17:02:00+02:00' },
-  { id: 'u-04', name: 'מיכל ברק', email: 'michal.barak@acme.example', role: 'editor', active: true, auth: 'google', lastLogin: '2026-11-28T11:30:00+02:00' },
-  { id: 'u-05', name: 'אורי דהן', email: 'uri.dahan@acme.example', role: 'editor', active: true, auth: 'google', lastLogin: '2026-11-27T16:48:00+02:00' },
-  { id: 'u-06', name: 'נועה אברהם', email: 'noa.abraham@acme.example', role: 'editor', active: true, auth: 'google', lastLogin: '2026-11-30T10:20:00+02:00' },
-  { id: 'u-07', name: 'יובל מזרחי', email: 'yuval.mizrahi@acme.example', role: 'editor', active: true, auth: 'google', lastLogin: '2026-11-20T09:00:00+02:00' },
-  { id: 'u-08', name: 'שירה אלון', email: 'shira.alon@acme.example', role: 'viewer', active: true, auth: 'google', lastLogin: '2026-11-18T14:12:00+02:00' },
-  { id: 'u-09', name: 'עמית פרידמן', email: 'amit.friedman@acme.example', role: 'viewer', active: false, auth: 'google', lastLogin: '2026-08-02T10:00:00+02:00' },
-  { id: 'u-10', name: 'חשבון שירות מקומי', email: 'break-glass@acme.example', role: 'admin', active: true, auth: 'local', lastLogin: null },
+  { id: 'u-01', email: 'dana.cohen@acme.example', role: 'admin', createdAt: '2026-01-05T08:00:00Z' },
+  { id: 'u-02', email: 'roni.levi@acme.example', role: 'editor', createdAt: '2026-01-05T08:05:00Z' },
+  { id: 'u-03', email: 'itai.shemesh@acme.example', role: 'editor', createdAt: '2026-02-11T09:30:00Z' },
+  { id: 'u-04', email: 'michal.barak@acme.example', role: 'editor', createdAt: '2026-02-11T09:32:00Z' },
+  { id: 'u-05', email: 'uri.dahan@acme.example', role: 'editor', createdAt: '2026-03-02T10:00:00Z' },
+  { id: 'u-06', email: 'noa.abraham@acme.example', role: 'editor', createdAt: '2026-04-19T07:45:00Z' },
+  { id: 'u-07', email: 'yuval.mizrahi@acme.example', role: 'editor', createdAt: '2026-05-06T12:10:00Z' },
+  { id: 'u-08', email: 'shira.alon@acme.example', role: 'viewer', createdAt: '2026-06-23T13:00:00Z' },
+  { id: 'u-09', email: 'amit.friedman@acme.example', role: 'viewer', createdAt: '2026-07-14T09:20:00Z' },
+  { id: 'u-10', email: 'break-glass@acme.example', role: 'admin', createdAt: '2026-01-05T07:55:00Z' },
 ];
 
 export interface RoleInfo {
@@ -30,86 +32,123 @@ export const ROLE_INFO: readonly RoleInfo[] = [
 ];
 
 /* ------------------------------------------------------------------ organisation templates */
+const IMPACT: Record<Category, string> = {
+  CSPM: 'חשיפה של משאבי ענן עלולה לאפשר גישה לא מורשית לנתוני הארגון.',
+  EAPM: 'הרשאות עודפות מאפשרות לתוקף שהשיג זהות אחת להתפשט ולשלוט בסביבה.',
+  VULN: 'ניצול החולשה עלול לאפשר הרצת קוד מרחוק ושליטה בשירות.',
+  NEXP: 'שירות חשוף לרשת הציבורית מגדיל את משטח התקיפה ומאפשר סריקה וניצול מרחוק.',
+  SECR: 'סוד שנחשף מאפשר התחזות לשירות או למשתמש ללא כל אימות נוסף.',
+  HSPM: 'תצורת שרת חלשה מקלה על תוקף להסלים הרשאות לאחר חדירה ראשונית.',
+  KSPM: 'היעדר בקרות ברמת האשכול מאפשר לעומס עבודה פרוץ לפגוע בעומסים אחרים.',
+  DSPM: 'נתונים רגישים בלתי מוגנים חושפים את הארגון לדליפה ולחבות רגולטורית.',
+  EOLM: 'מערכת ללא תמיכה אינה מקבלת תיקוני אבטחה ומהווה נקודת תורפה קבועה.',
+};
+
+/** One recommendation per line, like the API's plain-text `recommendations`. */
+const RECOMMENDATION: Record<Category, string> = {
+  CSPM: 'להגביל את ההגדרה לפי עקרון הנחיצות\nלהפעיל מדיניות ארגונית שמונעת חזרה',
+  EAPM: 'להחליף את ההרשאה בתפקיד מותאם עם הרשאות מינימליות\nלבצע סקירה תקופתית',
+  VULN: 'לשדרג לגרסה מתוקנת ולפרוס מחדש\nלהפעיל סריקת חולשות בצנרת הפריסה',
+  NEXP: 'להסיר את החשיפה הציבורית או להגביל לכתובות מורשות\nלהעביר את השירות מאחורי שער מאומת',
+  SECR: 'לבטל את הסוד ולהנפיק חדש\nלשמור סודות ב-Secret Manager במקום בקוד',
+  HSPM: 'להחיל את ההקשחה לפי ה-Benchmark\nלהטמיע אותה בתבנית ההתקנה של השרתים',
+  KSPM: 'להוסיף אכיפה ברמת מרחב השמות\nלוודא שעומסי העבודה עומדים בה',
+  DSPM: 'למסך או להצפין את הנתונים\nלהגביל את הגישה לבעלי צורך עסקי',
+  EOLM: 'לתכנן שדרוג לגרסה נתמכת\nבינתיים לבודד את המערכת מהרשת הכללית',
+};
+
+/** Real fields only (id, name, category, severity, title, description, impact, recommendations, active, created_at). */
 export const ORG_TEMPLATES: readonly OrgTemplate[] = [
-  { id: 'tpl-01', name: 'חשיפת דלי ציבורי', category: 'CSPM', severity: 'critical', active: true, titlePattern: 'Cloud Storage bucket allows public access', body: 'הדלי {resource} פתוח לקריאה לכל משתמש באינטרנט. יש להפעיל Public Access Prevention ולהסיר את ההקצאה.', updatedAt: '2026-10-02', updatedBy: 'דנה כהן' },
-  { id: 'tpl-02', name: 'הרשאת Owner לחשבון שירות', category: 'EAPM', severity: 'critical', active: true, titlePattern: 'Service account with Owner role', body: 'לחשבון השירות {principal} מוקצה תפקיד Owner. יש להחליף בתפקיד מותאם עם הרשאות מינימליות.', updatedAt: '2026-09-14', updatedBy: 'דנה כהן' },
-  { id: 'tpl-03', name: 'מפתח פרטי בקוד', category: 'SECR', severity: 'critical', active: true, titlePattern: 'Private key found', body: 'נמצא מפתח פרטי בנתיב {path}. יש לבטל את המפתח, להנפיק חדש ולהעביר סודות ל-Secret Manager.', updatedAt: '2026-08-21', updatedBy: 'איתי שמש' },
-  { id: 'tpl-04', name: 'חולשה בקונטיינר חשוף', category: 'VULN', severity: 'high', active: true, titlePattern: 'Internet-facing container with a named vulnerability', body: 'בתמונה {image} קיימת החולשה {cve}. יש לשדרג את החבילה ולפרוס מחדש.', updatedAt: '2026-08-21', updatedBy: 'אורי דהן' },
-  { id: 'tpl-05', name: 'חומת אש פתוחה לעולם', category: 'CSPM', severity: 'high', active: true, titlePattern: 'VPC firewall rules should restrict', body: 'כללי חומת האש {resources} מאפשרים גישה מ-0.0.0.0/0. יש להגביל לכתובות מורשות.', updatedAt: '2026-07-30', updatedBy: 'מיכל ברק' },
-  { id: 'tpl-06', name: 'התחברות root ב-SSH', category: 'HSPM', severity: 'medium', active: true, titlePattern: 'SSH root login is enabled', body: 'בשרתים {hosts} מופעלת התחברות root. יש להגדיר PermitRootLogin no.', updatedAt: '2026-07-30', updatedBy: 'איתי שמש' },
-  { id: 'tpl-07', name: 'מרחב שמות ללא אכיפת PSS', category: 'KSPM', severity: 'medium', active: true, titlePattern: 'Kubernetes namespace without Pod Security Standards', body: 'במרחבי השמות {namespaces} לא נאכפת מדיניות Pod Security Standards. יש להוסיף תווית enforce.', updatedAt: '2026-06-11', updatedBy: 'אורי דהן' },
-  { id: 'tpl-08', name: 'מערכת הפעלה בסוף חיים', category: 'EOLM', severity: 'info', active: true, titlePattern: 'End-of-life operating system', body: 'בשרתים {hosts} פועלת מערכת הפעלה שתמיכתה הסתיימה. יש לשדרג לגרסה נתמכת.', updatedAt: '2026-06-11', updatedBy: 'איתי שמש' },
-  { id: 'tpl-09', name: 'נתוני אשראי בצילום מסד נתונים', category: 'DSPM', severity: 'high', active: false, titlePattern: 'Sensitive data (credit card numbers)', body: 'הצילום {snapshot} מכיל מספרי כרטיסי אשראי ושותף מחוץ לארגון. יש לבטל את השיתוף.', updatedAt: '2026-05-04', updatedBy: 'נועה אברהם' },
-  { id: 'tpl-10', name: 'מפתח חשבון שירות ישן', category: 'EAPM', severity: 'high', active: false, titlePattern: 'Service account key older than', body: 'מפתח של {principal} ישן מ-90 יום. יש להחליף ולהגדיר רוטציה.', updatedAt: '2026-04-18', updatedBy: 'רוני לוי' },
+  { id: 'tpl-01', name: 'חשיפת דלי ציבורי', category: 'CSPM', severity: 'critical', active: true, title: 'Cloud Storage bucket allows public access', description: 'הדלי פתוח לקריאה לכל משתמש באינטרנט. יש להפעיל Public Access Prevention ולהסיר את ההקצאה.', impact: IMPACT.CSPM, recommendations: RECOMMENDATION.CSPM, createdAt: '2026-10-02' },
+  { id: 'tpl-02', name: 'הרשאת Owner לחשבון שירות', category: 'EAPM', severity: 'critical', active: true, title: 'Service account with Owner role', description: 'לחשבון השירות מוקצה תפקיד Owner. יש להחליף בתפקיד מותאם עם הרשאות מינימליות.', impact: IMPACT.EAPM, recommendations: RECOMMENDATION.EAPM, createdAt: '2026-09-14' },
+  { id: 'tpl-03', name: 'מפתח פרטי בקוד', category: 'SECR', severity: 'critical', active: true, title: 'Private key found', description: 'נמצא מפתח פרטי בנתיב . יש לבטל את המפתח, להנפיק חדש ולהעביר סודות ל-Secret Manager.', impact: IMPACT.SECR, recommendations: RECOMMENDATION.SECR, createdAt: '2026-08-21' },
+  { id: 'tpl-04', name: 'חולשה בקונטיינר חשוף', category: 'VULN', severity: 'high', active: true, title: 'Internet-facing container with a named vulnerability', description: 'בתמונה קיימת החולשה . יש לשדרג את החבילה ולפרוס מחדש.', impact: IMPACT.VULN, recommendations: RECOMMENDATION.VULN, createdAt: '2026-08-21' },
+  { id: 'tpl-05', name: 'חומת אש פתוחה לעולם', category: 'CSPM', severity: 'high', active: true, title: 'VPC firewall rules should restrict', description: 'כללי חומת האש מאפשרים גישה מ-0.0.0.0/0. יש להגביל לכתובות מורשות.', impact: IMPACT.CSPM, recommendations: RECOMMENDATION.CSPM, createdAt: '2026-07-30' },
+  { id: 'tpl-06', name: 'התחברות root ב-SSH', category: 'HSPM', severity: 'medium', active: true, title: 'SSH root login is enabled', description: 'בשרתים מופעלת התחברות root. יש להגדיר PermitRootLogin no.', impact: IMPACT.HSPM, recommendations: RECOMMENDATION.HSPM, createdAt: '2026-07-30' },
+  { id: 'tpl-07', name: 'מרחב שמות ללא אכיפת PSS', category: 'KSPM', severity: 'medium', active: true, title: 'Kubernetes namespace without Pod Security Standards', description: 'במרחבי השמות לא נאכפת מדיניות Pod Security Standards. יש להוסיף תווית enforce.', impact: IMPACT.KSPM, recommendations: RECOMMENDATION.KSPM, createdAt: '2026-06-11' },
+  { id: 'tpl-08', name: 'מערכת הפעלה בסוף חיים', category: 'EOLM', severity: 'info', active: true, title: 'End-of-life operating system', description: 'בשרתים פועלת מערכת הפעלה שתמיכתה הסתיימה. יש לשדרג לגרסה נתמכת.', impact: IMPACT.EOLM, recommendations: RECOMMENDATION.EOLM, createdAt: '2026-06-11' },
+  { id: 'tpl-09', name: 'נתוני אשראי בצילום מסד נתונים', category: 'DSPM', severity: 'high', active: false, title: 'Sensitive data (credit card numbers)', description: 'הצילום מכיל מספרי כרטיסי אשראי ושותף מחוץ לארגון. יש לבטל את השיתוף.', impact: IMPACT.DSPM, recommendations: RECOMMENDATION.DSPM, createdAt: '2026-05-04' },
+  { id: 'tpl-10', name: 'מפתח חשבון שירות ישן', category: 'EAPM', severity: 'high', active: false, title: 'Service account key older than', description: 'מפתח של ישן מ-90 יום. יש להחליף ולהגדיר רוטציה.', impact: IMPACT.EAPM, recommendations: RECOMMENDATION.EAPM, createdAt: '2026-04-18' },
+  { id: 'tpl-11', name: 'פורט ניהול חשוף לרשת', category: 'NEXP', severity: 'high', active: true, title: 'Publicly exposed internal admin panel', description: 'לוח הניהול הפנימי נגיש מהאינטרנט. יש להגביל את הגישה לרשת הארגונית או להעביר אותו מאחורי שער מאומת.', impact: IMPACT.NEXP, recommendations: RECOMMENDATION.NEXP, createdAt: '2026-09-04' },
 ];
 
 /* ------------------------------------------------------------------ audit log */
-const ev = (n: number, at: string, actor: string, role: Role, action: string, type: string, id: string, ip: string, details: string, productId?: string, outcome: AuditEvent['outcome'] = 'success'): AuditEvent => ({
-  id: `aud-${String(n).padStart(4, '0')}`,
-  at,
-  actor,
-  role,
-  action,
-  entity: { type, id },
-  ip,
-  details,
-  ...(productId ? { productId } : {}),
-  outcome,
-});
+const DANA = 'dana.cohen@acme.example';
+const RONI = 'roni.levi@acme.example';
+const ITAI = 'itai.shemesh@acme.example';
+const MICHAL = 'michal.barak@acme.example';
+const URI = 'uri.dahan@acme.example';
+const NOA = 'noa.abraham@acme.example';
+const YUVAL = 'yuval.mizrahi@acme.example';
 
-/** Newest first. */
+const UA_EDGE = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0';
+const UA_CHROME_MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+const CLIENT: Record<string, { ip: string; ua: string }> = {
+  [DANA]: { ip: '10.20.4.17', ua: UA_EDGE },
+  [RONI]: { ip: '10.20.4.22', ua: UA_EDGE },
+  [ITAI]: { ip: '10.20.4.31', ua: UA_CHROME_MAC },
+  [MICHAL]: { ip: '10.20.4.28', ua: UA_EDGE },
+  [URI]: { ip: '10.20.4.40', ua: UA_EDGE },
+  [NOA]: { ip: '10.20.4.52', ua: UA_CHROME_MAC },
+  [YUVAL]: { ip: '10.20.7.9', ua: UA_EDGE },
+};
+
+/**
+ * Builds one entry shaped like the API: the entity type comes from the action, a system actor has no IP / user agent, the
+ * details are an object (the log stores compact JSON text; the API parses it back).
+ */
+function ev(n: number, at: string, actor: string, action: AuditAction, entityId: string | null, productId: string | null, details: AuditDetails): AuditEvent {
+  const client = CLIENT[actor];
+  return {
+    id: `aud-${String(n).padStart(4, '0')}`,
+    at,
+    actor,
+    action,
+    entity: { type: AUDIT_ENTITY_BY_ACTION[action], id: entityId },
+    ip: client?.ip ?? null,
+    userAgent: client?.ua ?? null,
+    productId,
+    details,
+  };
+}
+
+/** Details of a Product Memory write (`upsert_memory_entry` / `delete_memory_entry`). */
+const mem = (title: string, subscription: string, source: string, reason: string): AuditDetails => ({ title, subscription, source, reason });
+const rule = (field: string, operator: string, pattern: string, active: boolean) => ({ field, operator, pattern, active });
+
+/** Newest first. Only the 16 real actions; scans, logins, exports and template / user create-delete are never audited. */
 export const AUDIT_EVENTS: readonly AuditEvent[] = [
-  ev(40, '2026-11-30T12:16:00+02:00', 'דנה כהן', 'admin', 'report.autosave', 'report', 'rep-payments-2.1', '10.20.4.17', 'שמירה אוטומטית של טיוטה 2.1', 'payments-platform'),
-  ev(39, '2026-11-30T12:02:11+02:00', 'דנה כהן', 'admin', 'finding.exception_temporary', 'finding', 'VULN-001', '10.20.4.17', 'חריג זמני: תיקון בגרסה 3.5', 'payments-platform'),
-  ev(38, '2026-11-30T11:48:30+02:00', 'דנה כהן', 'admin', 'wiz.import', 'report', 'rep-payments-2.1', '10.20.4.17', 'יובאו 60 ממצאים מ-Wiz (acme-prod)', 'payments-platform'),
-  ev(37, '2026-11-30T10:20:05+02:00', 'נועה אברהם', 'editor', 'scan.start', 'product', 'mobile-api', '10.20.4.52', 'הופעלה סריקת Wiz בשרת', 'mobile-api'),
-  ev(36, '2026-11-30T09:41:00+02:00', 'דנה כהן', 'admin', 'auth.login', 'user', 'u-01', '10.20.4.17', 'התחברות באמצעות Google'),
-  ev(35, '2026-11-29T18:12:40+02:00', 'שירה אלון', 'viewer', 'finding.edit', 'finding', 'CSPM-014', '10.20.9.3', 'ניסיון עריכה נחסם: הרשאת צפייה בלבד', 'payments-platform', 'denied'),
-  ev(34, '2026-11-29T17:02:00+02:00', 'איתי שמש', 'editor', 'finding.edit', 'finding', 'SECR-001', '10.20.4.31', 'עודכנה עדיפות מ-P2 ל-P1', 'payments-platform'),
-  ev(33, '2026-11-28T10:52:48+02:00', 'דנה כהן', 'admin', 'scan.finish', 'product', 'payments-platform', '10.20.4.17', 'סריקה הסתיימה חלקית: 2 סוגי שאילתה נכשלו', 'payments-platform', 'error'),
-  ev(32, '2026-11-28T10:30:05+02:00', 'דנה כהן', 'admin', 'scan.start', 'product', 'payments-platform', '10.20.4.17', 'הופעלה סריקת Wiz בשרת', 'payments-platform'),
-  ev(31, '2026-11-27T16:48:00+02:00', 'אורי דהן', 'editor', 'rule.create', 'rule', 'rule-006', '10.20.4.40', 'נוצר כלל סינון: Pod uses the default namespace'),
-  ev(30, '2026-11-26T09:05:12+02:00', 'דנה כהן', 'admin', 'user.role_change', 'user', 'u-08', '10.20.4.17', 'תפקיד שונה מ-עורך ל-צופה'),
-  ev(29, '2026-11-25T13:22:00+02:00', 'מיכל ברק', 'editor', 'finding.exception_acknowledge', 'finding', 'CSPM-072', '10.20.4.28', 'הוכר: הודעות אינן מכילות נתוני תשלום', 'payments-platform'),
-  ev(28, '2026-11-24T15:10:00+02:00', 'דנה כהן', 'admin', 'finding.exception_temporary', 'finding', 'VULN-001', '10.20.4.17', 'חריג זמני נוצר', 'payments-platform'),
-  ev(27, '2026-11-24T11:00:45+02:00', 'מיכל ברק', 'editor', 'product.publish', 'product_version', 'data-lake@3.0', '10.20.4.28', 'גרסה 3.0 פורסמה', 'data-lake'),
-  ev(26, '2026-11-22T08:30:00+02:00', 'איתי שמש', 'editor', 'finding.exception_temporary', 'finding', 'HSPM-012', '10.20.4.31', 'חריג זמני עד הטמעת SIEM', 'payments-platform'),
-  ev(25, '2026-11-20T09:00:00+02:00', 'אורי דהן', 'editor', 'product.publish', 'product_version', 'auth-gateway@2.3', '10.20.4.40', 'גרסה 2.3 פורסמה', 'auth-gateway'),
-  ev(24, '2026-11-20T08:45:00+02:00', 'איתי שמש', 'editor', 'export.pdf', 'product_version', 'internal-tools@1.0', '10.20.4.31', 'נוצר PDF של טיוטה 1.0', 'internal-tools'),
-  ev(23, '2026-11-18T14:12:00+02:00', 'שירה אלון', 'viewer', 'auth.login', 'user', 'u-08', '10.20.9.3', 'התחברות באמצעות Google'),
-  ev(22, '2026-11-17T10:40:00+02:00', 'רוני לוי', 'editor', 'finding.exception_temporary', 'finding', 'EAPM-014', '10.20.4.22', 'חריג זמני עד מעבר לקבוצות', 'payments-platform'),
-  ev(21, '2026-11-14T08:09:40+02:00', 'רוני לוי', 'editor', 'scan.finish', 'product', 'customer-portal', '10.20.4.22', 'סריקה הסתיימה: 16 ממצאים נוספו לטיוטה 1.4', 'customer-portal'),
-  ev(20, '2026-11-14T08:02:11+02:00', 'רוני לוי', 'editor', 'scan.start', 'product', 'customer-portal', '10.20.4.22', 'הופעלה סריקת Wiz בשרת', 'customer-portal'),
-  ev(19, '2026-11-12T16:05:00+02:00', 'דנה כהן', 'admin', 'finding.exception_acknowledge', 'finding', 'EAPM-001', '10.20.4.17', 'הוכר: ספק זהות פנימי', 'payments-platform'),
-  ev(18, '2026-11-10T09:15:00+02:00', 'דנה כהן', 'admin', 'template.update', 'template', 'tpl-03', '10.20.4.17', 'עודכן טקסט התבנית: מפתח פרטי בקוד'),
-  ev(17, '2026-11-09T12:00:00+02:00', 'נועה אברהם', 'editor', 'product.publish', 'product_version', 'mobile-api@4.2', '10.20.4.52', 'גרסה 4.2 פורסמה', 'mobile-api'),
-  ev(16, '2026-11-08T07:55:00+02:00', 'רוני לוי', 'editor', 'finding.exception_acknowledge', 'finding', 'VULN-003', '10.20.4.22', 'הוכר: אינו פגיע בפועל', 'payments-platform'),
-  ev(15, '2026-11-06T13:30:00+02:00', 'יובל מזרחי', 'editor', 'finding.exclude', 'finding', 'CSPM-071', '10.20.7.9', 'הוחרג: סביבת פיתוח זמנית', 'payments-platform'),
-  ev(14, '2026-11-05T10:05:00+02:00', 'איתי שמש', 'editor', 'finding.exclude', 'finding', 'SECR-004', '10.20.4.31', 'הוחרג: מסד בדיקות מבודד', 'payments-platform'),
-  ev(13, '2026-11-04T09:20:00+02:00', 'אורי דהן', 'editor', 'finding.exclude', 'finding', 'KSPM-005', '10.20.4.40', 'הוחרג בהתאמה חלקית', 'payments-platform'),
-  ev(12, '2026-11-03T15:45:00+02:00', 'מיכל ברק', 'editor', 'finding.exclude', 'finding', 'CSPM-041', '10.20.4.28', 'הוחרג: מכונת bastion מוגנת', 'payments-platform'),
-  ev(11, '2026-11-02T11:00:00+02:00', 'דנה כהן', 'admin', 'backup.create', 'backup', 'bak-0005', '10.20.4.17', 'נוצר גיבוי ידני'),
-  ev(10, '2026-11-02T09:00:00+02:00', 'יובל מזרחי', 'editor', 'product.publish', 'product_version', 'analytics-warehouse@1.8', '10.20.7.9', 'גרסה 1.8 פורסמה', 'analytics-warehouse'),
-  ev(9, '2026-10-30T08:12:00+02:00', 'שירה אלון', 'viewer', 'template.create', 'template', 'tpl-11', '10.20.9.3', 'ניסיון יצירת תבנית נחסם: נדרשת הרשאת מנהל', undefined, 'denied'),
-  ev(8, '2026-10-22T14:00:00+02:00', 'מיכל ברק', 'editor', 'finding.exception_acknowledge', 'finding', 'EAPM-044', '10.20.4.28', 'הוכר: חשבון ETL', 'data-lake'),
-  ev(7, '2026-10-12T09:30:00+02:00', 'דנה כהן', 'admin', 'user.create', 'user', 'u-09', '10.20.4.17', 'נוצר משתמש עמית פרידמן'),
-  ev(6, '2026-10-02T10:10:00+02:00', 'דנה כהן', 'admin', 'product.publish', 'product_version', 'payments-platform@2.0', '10.20.4.17', 'סריקה אחרונה שפורסמה', 'payments-platform'),
-  ev(5, '2026-09-15T11:00:00+02:00', 'דנה כהן', 'admin', 'product.publish', 'product_version', 'legacy-billing@5.7', '10.20.4.17', 'גרסה 5.7 פורסמה', 'legacy-billing'),
-  ev(4, '2026-09-10T09:00:00+02:00', 'רוני לוי', 'editor', 'product.publish', 'product_version', 'customer-portal@1.3', '10.20.4.22', 'גרסה 1.3 פורסמה', 'customer-portal'),
-  ev(3, '2026-08-14T16:20:00+02:00', 'רוני לוי', 'editor', 'product.publish', 'product_version', 'payments-platform@2.0', '10.20.4.22', 'גרסה 2.0 פורסמה', 'payments-platform'),
-  ev(2, '2026-08-02T10:00:00+02:00', 'עמית פרידמן', 'viewer', 'auth.login', 'user', 'u-09', '10.20.9.8', 'התחברות אחרונה לפני השבתה'),
-  ev(1, '2026-07-21T12:00:00+02:00', 'מיכל ברק', 'editor', 'product.publish', 'product_version', 'data-lake@2.8', '10.20.4.28', 'גרסה 2.8 פורסמה', 'data-lake'),
+  ev(30, '2026-11-30T10:02:11Z', DANA, 'exception.temporary', 'Internet-facing container with a named vulnerability: log4j-core 2.14.1', 'payments-platform', mem('Internet-facing container with a named vulnerability: log4j-core 2.14.1', 'acme-prod', 'temp_excepted', 'תיקון בגרסה 3.5')),
+  ev(29, '2026-11-30T09:50:00Z', DANA, 'finding.delete', 'Compute instance allows project-wide SSH keys', 'payments-platform', mem('Compute instance allows project-wide SSH keys', 'acme-prod', 'deleted', '')),
+  ev(28, '2026-11-29T15:02:00Z', ITAI, 'exception.add', 'Hard-coded database password found in application config', 'payments-platform', mem('Hard-coded database password found in application config', 'acme-preprod', 'excepted', 'מסד בדיקות מבודד')),
+  ev(27, '2026-11-29T08:15:00Z', YUVAL, 'exclude_rule.toggle', '7', null, { before: rule('title', 'contains', 'Default network', true), after: rule('title', 'contains', 'Default network', false) }),
+  ev(26, '2026-11-28T08:52:48Z', 'system', 'exception.temporary_consumed', 'Container image with a named vulnerability: nginx 1.19.0', 'customer-portal', { title: 'Container image with a named vulnerability: nginx 1.19.0', subscription: 'acme-portal-prod', source: 'temp_excepted', reason: 'consumed' }),
+  ev(25, '2026-11-27T14:48:00Z', URI, 'exclude_rule.create', '6', null, { after: rule('title', 'startsWith', 'Pod uses the default namespace', true) }),
+  ev(24, '2026-11-26T07:05:12Z', DANA, 'user.role_change', 'u-08', null, { email: 'shira.alon@acme.example', before: 'editor', after: 'viewer' }),
+  ev(23, '2026-11-25T11:22:00Z', MICHAL, 'exception.acknowledge', 'Messages do not contain payment data', 'payments-platform', mem('Messages do not contain payment data', 'acme-prod', 'acknowledged', 'הוכר: הודעות אינן מכילות נתוני תשלום')),
+  ev(22, '2026-11-24T09:00:45Z', MICHAL, 'version.publish', '3.0', 'data-lake', { version: '3.0', risk_score: 7 }),
+  ev(21, '2026-11-22T06:30:00Z', ITAI, 'exception.temporary', 'SIEM forwarding is not configured on host', 'payments-platform', mem('SIEM forwarding is not configured on host', 'acme-prod', 'temp_excepted', 'חריג זמני עד הטמעת SIEM')),
+  ev(20, '2026-11-20T07:00:00Z', URI, 'version.publish', '2.3', 'auth-gateway', { version: '2.3', risk_score: 13 }),
+  ev(19, '2026-11-17T08:40:00Z', RONI, 'exception.temporary', 'Service account is used by multiple workloads', 'payments-platform', mem('Service account is used by multiple workloads', 'acme-prod', 'temp_excepted', 'חריג זמני עד מעבר לקבוצות')),
+  ev(18, '2026-11-16T07:00:00Z', DANA, 'exclude_rule.update', '4', null, { before: rule('category', 'contains', 'EOLM', true), after: rule('category', 'regex', '^(EOLM|NEXP)$', true) }),
+  ev(17, '2026-11-14T06:09:40Z', RONI, 'version.publish', '1.4', 'customer-portal', { version: '1.4', risk_score: 22 }),
+  ev(16, '2026-11-12T14:05:00Z', DANA, 'exception.acknowledge', 'External identity federated with administrator role', 'payments-platform', mem('External identity federated with administrator role', 'acme-prod', 'acknowledged', 'הוכר: ספק זהות פנימי')),
+  ev(15, '2026-11-10T07:15:00Z', DANA, 'exception.remove', 'Cloud Armor policy does not use adaptive protection', 'payments-platform', { title: 'Cloud Armor policy does not use adaptive protection', subscription: 'acme-prod', source: 'excepted' }),
+  ev(14, '2026-11-09T10:00:00Z', NOA, 'version.publish', '4.2', 'mobile-api', { version: '4.2', risk_score: 30 }),
+  ev(13, '2026-11-08T05:55:00Z', RONI, 'exception.acknowledge', 'Package is installed but its vulnerable code path is unreachable', 'payments-platform', mem('Package is installed but its vulnerable code path is unreachable', 'acme-prod', 'acknowledged', 'הוכר: אינו פגיע בפועל')),
+  ev(12, '2026-11-06T11:30:00Z', YUVAL, 'exception.add', 'Temporary development environment', 'payments-platform', mem('Temporary development environment', 'acme-prod', 'excepted', 'הוחרג: סביבת פיתוח זמנית')),
+  ev(11, '2026-11-05T08:05:00Z', ITAI, 'exception.add', 'Isolated test database', 'payments-platform', mem('Isolated test database', 'acme-preprod', 'excepted', 'הוחרג: מסד בדיקות מבודד')),
+  ev(10, '2026-11-03T13:45:00Z', MICHAL, 'exception.add', 'Bastion host is protected', 'payments-platform', mem('Bastion host is protected', 'acme-prod', 'excepted', 'הוחרג: מכונת bastion מוגנת')),
+  ev(9, '2026-11-02T09:00:00Z', DANA, 'system.backup', 'cspm-backup-2026-11-02-090000.zip', null, { row_counts: { users: 10, products: 8, snapshots: 21, findings: 412, product_memory_entries: 16 } }),
+  ev(8, '2026-11-02T07:00:00Z', YUVAL, 'version.publish', '1.8', 'analytics-warehouse', { version: '1.8', risk_score: 27 }),
+  ev(7, '2026-10-30T09:12:00Z', DANA, 'product.delete', 'sandbox-poc', 'sandbox-poc', { name: 'sandbox-poc' }),
+  ev(6, '2026-10-28T08:00:00Z', DANA, 'version.delete', '2.9', 'data-lake', { version: '2.9', status: 'draft' }),
+  ev(5, '2026-10-22T12:00:00Z', MICHAL, 'exception.acknowledge', 'Service account has excessive permissions: roles/bigquery.admin', 'data-lake', mem('Service account has excessive permissions: roles/bigquery.admin', 'acme-data', 'acknowledged', 'הוכר: חשבון ETL')),
+  ev(4, '2026-10-12T05:30:00Z', DANA, 'system.restore', null, null, { backup_timestamp: '2026-10-12T05:20:11Z', row_counts: { users: 9, products: 8, snapshots: 19, findings: 377, product_memory_entries: 14 } }),
+  ev(3, '2026-09-15T08:00:00Z', DANA, 'version.publish', '5.7', 'legacy-billing', { version: '5.7', risk_score: 45 }),
+  ev(2, '2026-08-14T13:20:00Z', RONI, 'version.publish', '2.0', 'payments-platform', { version: '2.0', risk_score: 64 }),
+  ev(1, '2026-07-21T09:00:00Z', 'app-token', 'exclude_rule.delete', '3', null, { before: rule('title', 'contains', 'Test', true) }),
 ];
 
-export const AUDIT_ACTIONS: readonly string[] = [...new Set(AUDIT_EVENTS.map((e) => e.action))].sort();
-
-/* ------------------------------------------------------------------ backups */
-export const BACKUPS: readonly BackupRecord[] = [
-  { id: 'bak-0007', filename: 'app-2026-11-29-2200.db', createdAt: '2026-11-29T22:00:00+02:00', sizeBytes: 48_234_496, kind: 'manual', createdBy: 'דנה כהן', includesWal: true, verified: true },
-  { id: 'bak-0006', filename: 'pre-restore-2026-11-15-0910.db', createdAt: '2026-11-15T09:10:00+02:00', sizeBytes: 45_875_200, kind: 'pre-restore', createdBy: 'דנה כהן', includesWal: true, verified: true },
-  { id: 'bak-0005', filename: 'app-2026-11-02-1100.db', createdAt: '2026-11-02T11:00:00+02:00', sizeBytes: 44_040_192, kind: 'manual', createdBy: 'דנה כהן', includesWal: true, verified: true },
-  { id: 'bak-0004', filename: 'pre-upgrade-2026-10-12-0800.db', createdAt: '2026-10-12T08:00:00+02:00', sizeBytes: 41_943_040, kind: 'pre-upgrade', createdBy: 'דנה כהן', includesWal: false, verified: false },
-  { id: 'bak-0003', filename: 'app-2026-09-15-1500.db', createdAt: '2026-09-15T15:00:00+02:00', sizeBytes: 39_845_888, kind: 'manual', createdBy: 'דנה כהן', includesWal: true, verified: true },
-  { id: 'bak-0002', filename: 'app-2026-08-14-1700.db', createdAt: '2026-08-14T17:00:00+02:00', sizeBytes: 36_700_160, kind: 'manual', createdBy: 'רוני לוי', includesWal: true, verified: true },
-  { id: 'bak-0001', filename: 'app-2026-06-01-0900.db', createdAt: '2026-06-01T09:00:00+02:00', sizeBytes: 29_360_128, kind: 'manual', createdBy: 'דנה כהן', includesWal: false, verified: true },
-];
+/** Action keys present in the fixtures (the full 16-action vocabulary is `AUDIT_ACTIONS` in `src/lib/auditVocabulary.ts`). */
+export const AUDIT_FIXTURE_ACTIONS: readonly AuditAction[] = [...new Set(AUDIT_EVENTS.map((e) => e.action))].sort();

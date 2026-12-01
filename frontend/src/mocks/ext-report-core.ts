@@ -1,3 +1,4 @@
+import { SEVERITY_PRIORITY_MAP } from '../lib/priority';
 import type { Category, Priority, Severity, TechLine } from './types';
 
 /**
@@ -8,7 +9,7 @@ import type { Category, Priority, Severity, TechLine } from './types';
 
 /* ------------------------------------------------------------------ priorities */
 /** Priority a new finding gets from its severity until the user sets one by hand. */
-export const PRIORITY_BY_SEVERITY: Record<Severity, Priority> = { critical: 'P1', high: 'P2', medium: 'P3', low: 'P4', info: 'P4' };
+export const PRIORITY_BY_SEVERITY: Record<Severity, Priority> = { critical: SEVERITY_PRIORITY_MAP.critical, high: SEVERITY_PRIORITY_MAP.high, medium: SEVERITY_PRIORITY_MAP.medium, low: SEVERITY_PRIORITY_MAP.low, info: '' };
 
 /* ------------------------------------------------------------------ smart templates */
 export interface SmartTemplate {
@@ -206,6 +207,19 @@ export const AI_TOPIC_SUGGESTIONS: readonly TopicSuggestion[] = [
   { id: 'ts-2', title: 'תלות בחריגים זמניים', body: 'שמונה ממצאים מוחרגים זמנית עד הדוח הבא. יש לוודא שלכל אחד מהם יש תאריך תיקון מחייב.' },
   { id: 'ts-3', title: 'סביבות ללא בעלים מוגדר', body: 'מספר ממצאים בסביבת ההכנה לייצור הוקצו לבעלים כלליים. מומלץ לשייך אחראי אישי לכל ממצא בחומרה גבוהה.' },
 ];
+
+/** Marker the legacy enrichment puts in front of an AI remediation summary (`recs[0]`), so a second run skips the finding. */
+export const AI_RECS_MARK = '🤖';
+
+/** Findings that were temporarily excepted in the PREVIOUS report and are active again (legacy `_wasTempActioned`, reminder banner). */
+export const WAS_TEMP_ACTIONED_IDS: readonly string[] = ['EAPM-004', 'CSPM-021'];
+
+/** Deterministic stand-in for `/api/summarize-remediation`: a one-line Hebrew summary of the remediation steps. */
+export function mockSummarizeRemediation(recommendations: readonly string[]): string {
+  const first = (recommendations[0] ?? '').replace(/\s+/g, ' ').trim().replace(/[.:]$/, '');
+  const more = recommendations.length > 1 ? ` (ועוד ${recommendations.length - 1} צעדים)` : '';
+  return `${first}${more}. סיכום אוטומטי של צעדי התיקון.`;
+}
 
 /** Deterministic stand-in for "improve wording with AI": normalises whitespace, ends with a full stop and adds a clarifying tail. */
 export function mockImprove(text: string, kind: 'text' | 'reason' = 'text'): string {

@@ -134,7 +134,7 @@ export function Sidebar({ items, isAdmin = false, collapsed, onToggleCollapsed, 
           {!collapsed && (
             <>
               <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-md bg-sidebar-active text-sm font-bold text-sidebar-strong">
-                {brand.mark ?? 'C'}
+                {brand.mark ?? 'W'}
               </span>
               <span className="line-clamp-2 min-w-0 flex-1 text-md leading-tight font-semibold text-sidebar-strong">{brand.title}</span>
             </>

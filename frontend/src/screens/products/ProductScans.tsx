@@ -1,13 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useI18n } from '../../i18n';
-import { Card, EmptyState, ProgressBar, Skeleton, StatusBadge, Table, type TableColumn } from '../../kit/data';
+import { Banner, Card, EmptyState, ProgressBar, Skeleton, Table, type TableColumn } from '../../kit/data';
 import { Button } from '../../kit/forms';
 import { AppLink } from '../../kit/layout';
-import { daysBetween, scanDue, TODAY, type ScanResult } from '../../mocks';
+import { daysBetween, scanDue, scanPeriodDays, TODAY, type ScanResult } from '../../mocks';
 import { ProductLayout } from '../_layouts';
 import { StateGate, useProductParam, useScreenState } from '../_lib';
-import { LocalIcon } from './_parts/common';
+import { LocalIcon, ScanStatusChip } from './_parts/common';
 import { NewScanDialog } from './_parts/NewScanDialog';
 import { ScanDrawer } from './_parts/ScanDrawer';
 import { ScanStatusBadge } from './_parts/ScanResultView';
@@ -45,13 +45,18 @@ export function ProductScans() {
   const product = useProductsStore((s) => s.products.find((p) => p.id === fixtureProduct.id)) ?? fixtureProduct;
   const allScans = useProductsStore((s) => s.scans);
   const scanSubs = useProductsStore((s) => s.scanSubs);
+  const versions = useProductsStore((s) => s.versions);
   const scans = useMemo(() => (forcedEmpty ? [] : allScans.filter((x) => x.productId === product.id).sort((a, b) => b.startedAt.localeCompare(a.startedAt))), [allScans, product.id, forcedEmpty]);
+  const latest = versions.filter((v) => v.productId === product.id).at(-1);
+  const openDraftVersion = latest?.status === 'draft' ? latest.version : null;
   const [modal, setModal] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const lastScan = forcedEmpty ? null : product.lastScan;
-  const due = scanDue(lastScan, product.scanFrequencyDays);
-  const elapsedDays = lastScan ? daysBetween(lastScan, TODAY) : product.scanFrequencyDays;
+  // The due date derives from the last PUBLISHED version (a scan only creates a draft).
+  const lastScan = forcedEmpty ? null : product.lastPublishedAt;
+  const due = scanDue(lastScan, product.scanFrequency);
+  const periodDays = scanPeriodDays(lastScan, product.scanFrequency);
+  const elapsedDays = lastScan ? daysBetween(lastScan, TODAY) : periodDays;
   const dueText =
     due.daysOverdue === null ? t('scr.product-scans.due.never') : due.daysOverdue > 0 ? t('scr.product-scans.due.overdue', { days: n(due.daysOverdue) }) : due.daysOverdue === 0 ? t('scr.product-scans.due.today') : t('scr.product-scans.due.in', { days: n(-due.daysOverdue) });
 
@@ -93,14 +98,19 @@ export function ProductScans() {
       id: 'draft',
       header: t('scr.product-scans.col.draft'),
       cell: (s) =>
-        s.draftVersion ? (
+        !s.draftVersion ? (
+          <span className="text-subtle">—</span>
+        ) : versions.some((v) => v.id === `${product.id}@${s.draftVersion}`) ? (
           <AppLink to={`/mock/products/versions?product=${product.id}&focus=${s.draftVersion}`} className="kit-focus inline-flex items-center gap-1 rounded-sm font-medium text-accent hover:text-accent-hover hover:underline">
             <span className="font-mono">
               <bdi dir="ltr">v{s.draftVersion}</bdi>
             </span>
           </AppLink>
         ) : (
-          <span className="text-subtle">—</span>
+          // Published, deleted or replaced since: no link to a version that is not on the timeline any more.
+          <span className="font-mono text-muted" title={t('scr.product-scans.drawer.draftGone', { version: s.draftVersion })}>
+            <bdi dir="ltr">v{s.draftVersion}</bdi>
+          </span>
         ),
     },
   ];
@@ -119,7 +129,7 @@ export function ProductScans() {
             <div className="flex flex-col gap-4">
               <dl className="grid grid-cols-4 gap-6">
                 <Fact label={t('scr.product-scans.due.status')}>
-                  <StatusBadge status={due.status} />
+                  <ScanStatusChip status={due.status} />
                 </Fact>
                 <Fact label={t('scr.product-scans.due.next')}>
                   {due.nextDue ? (
@@ -132,9 +142,14 @@ export function ProductScans() {
                   )}
                 </Fact>
                 <Fact label={t('scr.product-scans.due.last')}>{lastScan ? date(lastScan) : t('scr.product-scans.due.never')}</Fact>
-                <Fact label={t('scr.product-scans.due.freq')}>{t('scr.products-registry.freqDays', { count: n(product.scanFrequencyDays) })}</Fact>
+                <Fact label={t('scr.product-scans.due.freq')}>{t(`scr.products-registry.freq.${product.scanFrequency}`)}</Fact>
               </dl>
-              {lastScan && <ProgressBar value={Math.min(elapsedDays, product.scanFrequencyDays)} max={product.scanFrequencyDays} label={t('scr.product-scans.due.progress')} tone={due.status === 'overdue' ? 'danger' : due.status === 'dueThisMonth' ? 'warning' : 'success'} />}
+              {openDraftVersion && (
+                <Banner tone="info" action={<AppLink to={`/mock/products/versions?product=${product.id}&focus=${openDraftVersion}`} className="kit-focus rounded-sm font-medium text-accent hover:underline">{t('scr.product-scans.modal.openDraft', { version: openDraftVersion })}</AppLink>}>
+                  {t('scr.product-scans.due.draftOpen', { version: openDraftVersion })}
+                </Banner>
+              )}
+              {lastScan && <ProgressBar value={Math.min(elapsedDays, periodDays)} max={periodDays} label={t('scr.product-scans.due.progress')} tone={due.status === 'overdue' ? 'danger' : due.status === 'dueThisMonth' ? 'warning' : 'success'} />}
             </div>
           </Card>
 

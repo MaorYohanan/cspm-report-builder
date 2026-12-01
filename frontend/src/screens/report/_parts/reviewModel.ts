@@ -1,23 +1,19 @@
-import { FINDINGS, REPORT, versionsOf, type Finding } from '../../../mocks';
+import { FINDINGS, REPORT, versionsOf, type Finding, type KeyTopic } from '../../../mocks';
 import { ZOMBIES } from '../../../mocks/ext-report-core';
-import { pickGolden5 } from './model';
 
-/* ------------------------------------------------------------------ Golden 5 */
-export interface GoldenRow {
-  id: string;
-  pinned: boolean;
-  excluded: boolean;
-}
+/* ------------------------------------------------------------------ key topics (lines) */
+/**
+ * Key topics are plain lines (legacy `#report-key-topics`, one topic per line). The store keeps `KeyTopic[]` (title only
+ * for a typed line); an existing {title, body} topic reads as `title: body`.
+ */
+export const topicsToLines = (topics: readonly KeyTopic[]): string => topics.map((k) => (k.body.trim() ? `${k.title}: ${k.body}` : k.title)).join('\n');
 
-/** Candidates are the top 8 by the auto ranking; the Golden 5 are the pinned ones first, then the best of the rest that are not excluded. */
-export function initialGolden(findings: readonly Finding[] = FINDINGS): GoldenRow[] {
-  return pickGolden5(findings, 8).map((id) => ({ id, pinned: false, excluded: false }));
-}
-
-export function goldenIds(rows: readonly GoldenRow[]): string[] {
-  const eligible = rows.filter((r) => !r.excluded);
-  return [...eligible.filter((r) => r.pinned), ...eligible.filter((r) => !r.pinned)].slice(0, 5).map((r) => r.id);
-}
+export const linesToTopics = (text: string): KeyTopic[] =>
+  text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((title, i) => ({ id: `kt-line-${i + 1}`, title, body: '' }));
 
 /* ------------------------------------------------------------------ baseline */
 export const majorOf = (version: string): string => version.split('.')[0] ?? version;

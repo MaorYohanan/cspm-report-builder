@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { FINDINGS, countBySeverity, riskScore } from '../../mocks';
 import { asFindings } from '../../mocks/ext-report-flow';
-import { resetReportStore, seedFindings, useReportStore } from './reportStore';
+import { DEFAULT_EXPORT_OPTIONS, resetReportStore, seedFindings, useExportOptions, useReportStore } from './reportStore';
+import { act, renderHook } from '@testing-library/react';
 
 const STORAGE_KEY = 'cspm2_report_flow';
 const state = () => useReportStore.getState();
@@ -53,5 +54,45 @@ describe('report store', () => {
     state().syncFindings(FINDINGS);
     off();
     expect(calls).toBe(0);
+  });
+});
+
+describe('export options slice (one copy for Details, Review and Export)', () => {
+  it('starts from the legacy defaults: he, severity sort off, Golden 5 on, regression chapter on', () => {
+    expect(state().exportOptions).toEqual({ language: 'he', severitySort: false, golden5: true, regressionChapter: true });
+    expect(state().exportOptions).toEqual(DEFAULT_EXPORT_OPTIONS);
+  });
+
+  it('two readers see the SAME values: a write made through one is visible in the other without a reload', () => {
+    const details = renderHook(() => useExportOptions());
+    const review = renderHook(() => useExportOptions());
+    const exporter = renderHook(() => useExportOptions());
+    act(() => details.result.current[1]({ language: 'en' }));
+    act(() => review.result.current[1]({ golden5: false }));
+    act(() => exporter.result.current[1]({ severitySort: true }));
+    for (const r of [details, review, exporter]) expect(r.result.current[0]).toEqual({ language: 'en', severitySort: true, golden5: false, regressionChapter: true });
+  });
+
+  it('a patch only changes the keys it names, and an identical write does not notify', () => {
+    state().setExportOptions({ regressionChapter: false });
+    expect(state().exportOptions).toEqual({ ...DEFAULT_EXPORT_OPTIONS, regressionChapter: false });
+    let calls = 0;
+    const off = useReportStore.subscribe(() => (calls += 1));
+    state().setExportOptions({ regressionChapter: false, language: 'he' });
+    off();
+    expect(calls).toBe(0);
+  });
+
+  it('is persisted with the rest of the store, resets with it, and a state saved before the slice existed keeps the defaults', async () => {
+    state().setExportOptions({ language: 'en' });
+    const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '{}') as { state?: { exportOptions?: unknown } };
+    expect(saved.state?.exportOptions).toMatchObject({ language: 'en' });
+    resetReportStore();
+    expect(state().exportOptions.language).toBe('he');
+
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ state: { summaryApproved: true }, version: 1 }));
+    await useReportStore.persist.rehydrate();
+    expect(state().summaryApproved).toBe(true);
+    expect(state().exportOptions).toEqual(DEFAULT_EXPORT_OPTIONS);
   });
 });

@@ -530,3 +530,26 @@ _Source: the smart-templates v4 work (branch `feature/smart-templates-v4`, spec 
 **Why:** The user asked (2026-11-30, UI review) that each Product Memory entry shows which report version it came from, so a reviewer sees where an exclusion/acknowledgement/temporary exception originated and how long it has been carried forward. Today `ProductMemoryEntry` (`backend/models.py`) stores only product_id, subscription, title, reason, source (excepted/deleted/temp_excepted/acknowledged), consumed_at and rule_key: no version, no created date, no author. It cannot be derived reliably.
 **Effort:** Medium (backend migration + two write paths + UI columns)
 **Notes:** User decision 2026-11-30: backlog only, NOT in the UI-upgrade session; the mock screens do not show it yet. Proposal for later: Alembic migration adding nullable `source_version` (string, e.g. "2.0"), `created_at`, `created_by`, `last_seen_version`; legacy rows stay NULL and render as "unknown (legacy entry)" (never guess versions or backfill from dates). Write paths: `POST /api/products/<id>/memory/entry` records the version of the report being edited; the server pipeline scan (`pipeline.py`) records the scanned draft's version and updates `last_seen_version`. UI: "Source version" and "Last seen in" columns, version filter, sort by semantic version order (not string order), drawer fields ("carried across N reports"), version badge links to that version in the product Versions tab; both the per-product Memory tab and the cross-product Governance Memory screen. Needs the user's approval before the migration (database change; back up `instance/app.db` with -wal/-shm first). Also extend backup/restore and the exports of memory entries.
+
+### BL-58 · Audit Events for User and Template Changes
+**Why:** The audit log only records `user.role_change`; user create/delete and finding-template create/update/delete/toggle are not audited, and 403s are never recorded. Deferred from the UI-upgrade parity audit (2026-12-01); the new UI no longer implies these events exist.
+**Effort:** Small (add `record_event` calls in auth.py)
+**Notes:** No schema change. Consider also recording denied (403) attempts.
+
+### BL-59 · Library and Users Metadata (owner, product, version, created, last sign-in)
+**Why:** `list-states` / `list-outputs` return no product, version, owner, created date or age; the users table has no name / last sign-in / status. The mocks dropped these columns (decision 2026-12-01).
+**Effort:** Medium (endpoint fields from file mtime + meta; DB migration for user columns)
+**Notes:** Needs user approval (DB change). Memory entries could gain status / last seen / created-by in the same pass (see BL-57).
+
+### BL-60 · Server `error_code` for API Errors
+**Why:** Server error strings are Hebrew sentences; the SPA needs a client map keyed by status + endpoint until stable codes exist.
+**Effort:** Small to medium (touches every route's error responses)
+
+### BL-61 · Restore Upload Cap and Session Invalidation
+**Why:** Restore advertised 500 MB but the global cap is 50 MB (`app.py:259`); "everyone is signed out after restore" is not implemented.
+**Effort:** Small (raise `MAX_CONTENT_LENGTH` on the restore route only), plus medium for a server-side session epoch.
+
+### BL-62 · Language Parameter for the Compare AI Narrative
+**Why:** `/api/generate-diff-summary` has no language parameter; the English UI shows a Hebrew narrative.
+**Effort:** Small
+

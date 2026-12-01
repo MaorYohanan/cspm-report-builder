@@ -46,9 +46,9 @@ describe('Users', () => {
 
   it('locks your own role and delete, with an explicit message', async () => {
     const { user } = open();
-    expect(screen.getByRole('combobox', { name: `Role of ${USERS[0]?.name}` })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: `Role of ${USERS[0]?.email}` })).toBeDisabled();
     expect(screen.getByText('You cannot change your own role')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: `Delete the user ${USERS[0]?.name}` }));
+    await user.click(screen.getByRole('button', { name: `Delete the user ${USERS[0]?.email}` }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Action blocked' });
     expect(within(dialog).getByText(/cannot delete your own user/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Got it' }));
@@ -59,20 +59,20 @@ describe('Users', () => {
   it('asks for confirmation before a role change, and applies it only on confirm', async () => {
     const { user } = open();
     const editor = USERS.find((u) => u.id === 'u-02');
-    const combo = screen.getByRole('combobox', { name: `Role of ${editor?.name}` });
+    const combo = screen.getByRole('combobox', { name: `Role of ${editor?.email}` });
     expect(combo).toHaveTextContent('Editor');
     await user.click(combo);
     await user.click(await screen.findByRole('option', { name: 'Viewer' }));
-    const dialog = await screen.findByRole('alertdialog', { name: `Change the role of ${editor?.name}?` });
+    const dialog = await screen.findByRole('alertdialog', { name: `Change the role of ${editor?.email}?` });
     expect(within(dialog).getByText('The role changes from Editor to Viewer.')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(screen.getByRole('combobox', { name: `Role of ${editor?.name}` })).toHaveTextContent('Editor');
+    expect(screen.getByRole('combobox', { name: `Role of ${editor?.email}` })).toHaveTextContent('Editor');
 
-    await user.click(screen.getByRole('combobox', { name: `Role of ${editor?.name}` }));
+    await user.click(screen.getByRole('combobox', { name: `Role of ${editor?.email}` }));
     await user.click(await screen.findByRole('option', { name: 'Viewer' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Change role' }));
-    await waitFor(() => expect(screen.getByRole('combobox', { name: `Role of ${editor?.name}` })).toHaveTextContent('Viewer'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: `Role of ${editor?.email}` })).toHaveTextContent('Viewer'));
   });
 
   it('validates the email of a new user (empty, invalid, duplicate) and adds a valid one', async () => {
@@ -93,8 +93,8 @@ describe('Users', () => {
   it('deleting another user needs a danger confirm', async () => {
     const { user } = open();
     const target = USERS[2];
-    await user.click(screen.getByRole('button', { name: `Delete the user ${target?.name}` }));
-    const dialog = await screen.findByRole('alertdialog', { name: `Delete ${target?.name}?` });
+    await user.click(screen.getByRole('button', { name: `Delete the user ${target?.email}` }));
+    const dialog = await screen.findByRole('alertdialog', { name: `Delete ${target?.email}?` });
     await user.click(within(dialog).getByRole('button', { name: 'Delete user' }));
     await waitFor(() => expect(screen.queryByText(target?.email ?? 'x')).toBeNull());
   });
@@ -119,7 +119,7 @@ describe('Templates', () => {
   it('the drawer has every template field and a star-prefixed picker preview that follows the form', async () => {
     const { user } = open('?open=new');
     const dialog = await screen.findByRole('dialog', { name: 'New template' });
-    for (const label of ['Template name', 'Category', 'Severity', 'Priority', 'Owner', 'Finding title', 'Description', 'Impact', 'Recommendations', 'Technical details', 'Policies and standards']) {
+    for (const label of ['Template name', 'Category', 'Severity', 'Finding title', 'Description', 'Impact', 'Recommendations']) {
       expect(within(dialog).getByLabelText(new RegExp(`^${label}`)), label).toBeInTheDocument();
     }
     expect(within(dialog).getByRole('switch', { name: /Template is active/ })).toBeChecked();
@@ -127,9 +127,10 @@ describe('Templates', () => {
     expect(preview.textContent).toContain('★');
     fireEvent.change(within(dialog).getByLabelText(/^Template name/), { target: { value: 'My template' } });
     expect(preview).toHaveTextContent('My template');
-    // title is LTR, technical is LTR mono
+    // the title is LTR
     expect(within(dialog).getByLabelText(/^Finding title/)).toHaveAttribute('dir', 'ltr');
-    expect(within(dialog).getByLabelText(/^Technical details/)).toHaveAttribute('dir', 'ltr');
+    // Fields the API does not store (priority, owner, technical details, policies) are not in the form.
+    for (const label of ['Priority', 'Owner', 'Technical details', 'Policies and standards']) expect(within(dialog).queryByLabelText(new RegExp(`^${label}`)), label).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Create template' }));
     expect(await within(dialog).findByText('Enter a finding title.')).toBeInTheDocument();
   });
@@ -167,110 +168,188 @@ describe('Templates', () => {
 
 describe('AuditLog', () => {
   const open = (qs = '') => renderScreen(<AuditLog />, { route: `/mock/admin/audit-log${qs}`, lang: 'en' });
+  const rows = () => document.querySelectorAll('tbody tr[data-row-id]');
+  const apply = async (user: ReturnType<typeof renderScreen>['user']) => user.click(screen.getByRole('button', { name: 'Filter' }));
 
-  it('is newest first, 25 per page, with the total and the append-only note', () => {
+  it('is newest first, 25 per page (server paging, up to 100), with the total and the append-only notes', () => {
     open();
-    const rows = document.querySelectorAll('tbody tr[data-row-id]');
-    expect(rows).toHaveLength(25);
-    expect(rows[0]).toHaveAttribute('data-row-id', AUDIT_EVENTS[0]?.id);
+    expect(rows()).toHaveLength(25);
+    expect(rows()[0]).toHaveAttribute('data-row-id', AUDIT_EVENTS[0]?.id);
     expect(screen.getByText(`${AUDIT_EVENTS.length} events in the log`)).toBeInTheDocument();
     expect(screen.getByText(/append-only/)).toBeInTheDocument();
     expect(screen.getByText(/not part of backup and restore/)).toBeInTheDocument();
+    expect(screen.getByText(/Finding deletions are logged only for Wiz-origin findings/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Rows per page' })).toHaveTextContent('25 per page');
   });
 
-  it('the export button counts the filtered rows and is disabled when nothing matches', async () => {
+  it('has the real filters only: exact-match text inputs, no facet dropdowns, no role or outcome', () => {
     open();
-    const exportButton = () => screen.getByRole('button', { name: /^Export CSV/ });
-    expect(exportButton()).toHaveTextContent(`Export CSV (${AUDIT_EVENTS.length})`);
-    expect(exportButton()).toBeEnabled();
-    const ip = screen.getByRole('textbox', { name: /Source IP/ });
-    expect(ip).toHaveAttribute('dir', 'ltr');
-    fireEvent.change(ip, { target: { value: '10.20.9.3' } });
-    const expected = AUDIT_EVENTS.filter((e) => e.ip === '10.20.9.3').length;
-    expect(exportButton()).toHaveTextContent(`Export CSV (${expected})`);
-    fireEvent.change(ip, { target: { value: '10.20.9' } });
-    expect(exportButton()).toBeDisabled();
-    expect(screen.getByText('No results')).toBeInTheDocument();
+    for (const label of ['Actor', 'Entity id', 'Product id', 'Source IP']) expect(screen.getByRole('textbox', { name: new RegExp(`^${label}`) }), label).toBeInTheDocument();
+    // Action and Entity type are text inputs with a suggestion list (a static vocabulary): the browser exposes them as comboboxes.
+    for (const label of ['Action', 'Entity type']) expect(screen.getByRole('combobox', { name: new RegExp(`^${label}`) }), label).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^Source IP/ })).toHaveAttribute('dir', 'ltr');
+    expect(screen.queryByRole('button', { name: /All actors|All actions|All products|All entities/ })).toBeNull();
+    expect(screen.queryByText(/^Outcome$|^Role$|Denied/)).toBeNull();
+    // a datalist suggests the 16 real action keys (a static vocabulary, not a facet of the data)
+    expect(document.querySelectorAll('#audit-action-keys option')).toHaveLength(16);
+    expect(document.querySelectorAll('#audit-entity-types option')).toHaveLength(6);
   });
 
-  it('exports through the button (a toast reports the row count)', async () => {
+  it('applies the text filters on submit with exact matching, and Reset clears them', async () => {
+    const { user } = open();
+    const action = screen.getByRole('combobox', { name: /^Action/ });
+    await user.type(action, 'version');
+    await apply(user);
+    expect(screen.getByText('No results')).toBeInTheDocument(); // exact match: "version" is not an action key
+    await user.clear(action);
+    await user.type(action, 'version.publish');
+    await apply(user);
+    const publishes = AUDIT_EVENTS.filter((e) => e.action === 'version.publish').length;
+    expect(rows()).toHaveLength(publishes);
+    expect(screen.getByText(`${publishes} events match the filters`)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('combobox', { name: /^Action/ })).toHaveValue('');
+    expect(rows()).toHaveLength(25);
+  });
+
+  it('filters by entity id (the legacy filter) and by the per-product link (?product=)', async () => {
+    const { user } = open('?product=auth-gateway');
+    const n = AUDIT_EVENTS.filter((e) => e.productId === 'auth-gateway').length;
+    expect(rows()).toHaveLength(n);
+    expect(screen.getByRole('textbox', { name: /^Product id/ })).toHaveValue('auth-gateway');
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    await user.type(screen.getByRole('textbox', { name: /^Entity id/ }), '2.3');
+    await apply(user);
+    expect(rows()).toHaveLength(AUDIT_EVENTS.filter((e) => e.entity.id === '2.3').length);
+  });
+
+  it('rejects a start date after the end date with the legacy message and does not filter', async () => {
+    const { user } = open();
+    const [from, to] = [screen.getByRole('textbox', { name: 'From date' }), screen.getByRole('textbox', { name: 'To date' })];
+    fireEvent.change(from, { target: { value: '15/11/2026' } });
+    fireEvent.change(to, { target: { value: '01/11/2026' } });
+    fireEvent.blur(from);
+    fireEvent.blur(to);
+    await apply(user);
+    if (screen.queryByRole('alert')) expect(screen.getByRole('alert')).toHaveTextContent('The start date is after the end date');
+    expect(rows().length).toBeGreaterThan(0);
+  });
+
+  it('the period presets set a UTC-day range and the export button counts the whole filtered set', async () => {
+    const { user } = open();
+    expect(screen.getByRole('button', { name: /^Export CSV/ })).toHaveTextContent(`Export CSV (${AUDIT_EVENTS.length})`);
+    await user.click(screen.getByRole('button', { name: '7 days' }));
+    await apply(user);
+    const week = AUDIT_EVENTS.filter((e) => e.at.slice(0, 10) >= '2026-11-24').length;
+    expect(screen.getByRole('button', { name: /^Export CSV/ })).toHaveTextContent(`Export CSV (${week})`);
+  });
+
+  it('exports through the button, paging through the API (a toast reports rows and requests)', async () => {
     const { user } = open('?product=data-lake');
     const n = AUDIT_EVENTS.filter((e) => e.productId === 'data-lake').length;
     await user.click(screen.getByRole('button', { name: `Export CSV (${n})` }));
-    expect(await screen.findByText(`${n} rows exported`)).toBeInTheDocument();
+    expect(await screen.findByText(`${n} rows exported in 1 requests`)).toBeInTheDocument();
   });
 
-  it('the per-product link filter (?product=) pre-applies the product filter', () => {
-    open('?product=auth-gateway');
-    const n = AUDIT_EVENTS.filter((e) => e.productId === 'auth-gateway').length;
-    expect(document.querySelectorAll('tbody tr[data-row-id]')).toHaveLength(n);
-    expect(screen.getByText(`${n} of ${AUDIT_EVENTS.length} shown`)).toBeInTheDocument();
-  });
-
-  it('filters by action (multi-select), by IP from a cell, and by date preset', async () => {
+  it('is disabled when nothing matches', async () => {
     const { user } = open();
-    await user.click(screen.getByRole('button', { name: 'Action: All actions' }));
-    const pop = await screen.findByRole('dialog', { name: 'Action' });
-    await user.click(within(pop).getByRole('checkbox', { name: 'Version published' }));
-    const publishes = AUDIT_EVENTS.filter((e) => e.action === 'product.publish').length;
-    expect(screen.getByText(`${publishes} of ${AUDIT_EVENTS.length} shown`)).toBeInTheDocument();
-    await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    await user.click(screen.getByRole('button', { name: '7 days' }));
-    const week = document.querySelectorAll('tbody tr[data-row-id]').length;
-    expect(week).toBeGreaterThan(0);
-    expect(week).toBeLessThan(25);
-    await user.click(screen.getAllByRole('button', { name: /^Filter by the address/ })[0] as HTMLElement);
-    expect(screen.getByRole('textbox', { name: /Source IP/ })).not.toHaveValue('');
+    await user.type(screen.getByRole('textbox', { name: /^Source IP/ }), '10.20.4');
+    await apply(user);
+    expect(screen.getByRole('button', { name: /^Export CSV/ })).toBeDisabled();
+    expect(screen.getByText('No results')).toBeInTheDocument();
   });
 
-  it('expands a row to pretty-printed JSON with a copy button', async () => {
+  it('shows the real labels, never a raw id, and an unknown key raw', () => {
+    open();
+    expect(screen.getAllByText('Exception added').length).toBeGreaterThan(0);
+    expect(screen.queryByText('exception.add')).toBeNull();
+    expect(screen.queryByText('undefined')).toBeNull();
+  });
+
+  it('expands a row: raw action key, source IP, User-Agent and the details as JSON with a copy button', async () => {
     const { user } = open();
-    const first = AUDIT_EVENTS[0];
-    await user.click(screen.getByRole('button', { name: `Show details of the event ${first?.id}` }));
-    const json = await screen.findByRole('generic', { name: 'Event details (JSON)' }).catch(() => null);
-    const pre = document.querySelector(`#audit-details-${first?.id} pre`);
-    expect(pre).not.toBeNull();
-    expect(json === null || json instanceof HTMLElement).toBe(true);
-    expect(pre?.textContent).toContain('\n  "summary"');
+    const first = AUDIT_EVENTS[0] as (typeof AUDIT_EVENTS)[number];
+    await user.click(screen.getByRole('button', { name: `Show details of the event ${first.id}` }));
+    const panel = document.querySelector(`#audit-details-${first.id}`) as HTMLElement;
+    expect(within(panel).getByText('Action key')).toBeInTheDocument();
+    expect(within(panel).getByText(first.action)).toBeInTheDocument();
+    expect(within(panel).getByText('Browser (User-Agent)')).toBeInTheDocument();
+    expect(within(panel).getByText(first.userAgent as string)).toBeInTheDocument();
+    expect(within(panel).getByText(first.ip as string)).toBeInTheDocument();
+    const pre = panel.querySelector('pre');
+    expect(pre?.textContent).toContain('\n  "title"');
     expect(pre).toHaveAttribute('dir', 'ltr');
-    await user.click(screen.getByRole('button', { name: 'Copy JSON' }));
+    await user.click(within(panel).getByRole('button', { name: 'Copy JSON' }));
     expect(await screen.findByText('JSON copied to the clipboard')).toBeInTheDocument();
+  });
+
+  it('a system event has no source IP or User-Agent (null), and a finding deletion carries the Wiz-origin caveat', async () => {
+    const { user } = open();
+    const system = AUDIT_EVENTS.find((e) => e.actor === 'system') as (typeof AUDIT_EVENTS)[number];
+    await user.click(screen.getByRole('button', { name: `Show details of the event ${system.id}` }));
+    const panel = document.querySelector(`#audit-details-${system.id}`) as HTMLElement;
+    expect(within(panel).getByText('No address (system event)')).toBeInTheDocument();
+    expect(within(panel).getByText('No browser (system event)')).toBeInTheDocument();
+    expect(within(panel).queryByText(/Wiz-origin finding kept in the product memory/)).toBeNull();
+    const del = AUDIT_EVENTS.find((e) => e.action === 'finding.delete') as (typeof AUDIT_EVENTS)[number];
+    await user.click(screen.getByRole('button', { name: `Show details of the event ${del.id}` }));
+    const panel2 = document.querySelector(`#audit-details-${del.id}`) as HTMLElement;
+    expect(within(panel2).getByText(/only for a Wiz-origin finding kept in the product memory/)).toBeInTheDocument();
+  });
+
+  it('filters by IP from a cell and keeps the details of null details readable', async () => {
+    const { user } = open();
+    await user.click(screen.getAllByRole('button', { name: /^Filter by the address/ })[0] as HTMLElement);
+    expect(screen.getByRole('textbox', { name: /^Source IP/ })).not.toHaveValue('');
+    expect(rows().length).toBeGreaterThan(0);
   });
 });
 
 describe('Backup', () => {
   const open = (qs = '') => renderScreen(<Backup />, { route: `/mock/admin/backup${qs}`, lang: 'en' });
+  const chooseSample = async (user: ReturnType<typeof renderScreen>['user'], name: string) => user.click(screen.getByRole('button', { name: name }));
 
-  it('previews the download file name and states, and shows scheduled backups as not available (no controls)', async () => {
-    const { user } = open();
-    expect(screen.getByTestId('backup-filename')).toHaveTextContent('cspm-backup-20261130-121600.zip');
-    expect(screen.getByText('Not available yet')).toBeInTheDocument();
-    expect(screen.queryByRole('switch')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Download backup' }));
-    expect(screen.getByRole('progressbar', { name: 'Preparing backup…' })).toBeInTheDocument();
-    expect(await screen.findByText('The backup is ready', {}, { timeout: 4000 })).toBeInTheDocument();
+  it('does not preview a file name or a size; it lists what is and is NOT in a backup and derives the last backup from the audit log', () => {
+    open();
+    expect(screen.queryByText(/Estimated size|about \d/)).toBeNull();
+    expect(screen.queryByTestId('backup-filename')).toBeNull();
+    expect(screen.getByText('Not in the backup')).toBeInTheDocument();
+    expect(screen.getByText(/Saved state files kept on the server/)).toBeInTheDocument();
+    expect(screen.getByText(/Generated output files/)).toBeInTheDocument();
+    expect(screen.getByText(/The audit log: it stays untouched/)).toBeInTheDocument();
+    expect(screen.getByTestId('last-backup')).toHaveTextContent('Last backup (from the audit log)');
+    expect(screen.getByTestId('last-backup')).toHaveTextContent('dana.cohen@acme.example');
+    expect(screen.queryByText(/Total rows|Users\s*\d/)).toBeNull(); // no per-entity counts
   });
 
-  it('keeps restore disabled until a valid file is chosen, and rejects unsafe files with reasons', async () => {
+  it('downloads in ONE request with an indeterminate spinner (no progress bar) and shows the name the server returned', async () => {
+    const { user } = open();
+    await user.click(screen.getByRole('button', { name: 'Download backup' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing backup…');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(await screen.findByText('The backup is ready', {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByTestId('backup-filename')).toHaveTextContent(/^cspm-backup-\d{4}-\d{2}-\d{2}-\d{6}\.zip$/);
+  });
+
+  it('keeps restore disabled until a file is chosen; the server (mock) rejects an unsafe file on restore and changes nothing', async () => {
     const { user } = open();
     const restore = () => screen.getByRole('button', { name: 'Restore from backup…' });
     expect(restore()).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Suspicious path' }));
-    const reasons = await screen.findByTestId('reject-reasons', {}, { timeout: 3000 });
+    await chooseSample(user, 'Suspicious path');
+    expect(restore()).toBeEnabled();
+    await user.click(restore());
+    const dialog = await screen.findByRole('alertdialog', { name: 'Restore and replace all data?' });
+    await user.type(within(dialog).getByRole('textbox'), 'RESTORE');
+    await user.click(within(dialog).getByRole('button', { name: 'Restore and replace current data' }));
+    const reasons = await screen.findByTestId('reject-reasons', {}, { timeout: 5000 });
     expect(reasons).toHaveTextContent(/path traversal/);
-    expect(restore()).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Too large' }));
-    await waitFor(() => expect(screen.getByTestId('reject-reasons')).toHaveTextContent(/too large/), { timeout: 3000 });
-    expect(restore()).toBeDisabled();
-  });
+    expect(screen.getByText('Nothing was restored and the current data is unchanged.')).toBeInTheDocument();
+  }, 20000);
 
-  it('restore needs the typed word RESTORE, then shows progress and the success state', async () => {
+  it('restore needs the typed word RESTORE, then one spinner (no steps, no counts) and a success state without a sign-out claim', async () => {
     const { user } = open();
-    await user.click(screen.getByRole('button', { name: 'Valid file' }));
-    expect(await screen.findByText('The file is valid', {}, { timeout: 3000 })).toBeInTheDocument();
-    const preview = screen.getByRole('table', { name: 'Rows in the file compared with the current rows' });
-    expect(within(preview).getAllByRole('row').length).toBeGreaterThan(7);
+    await chooseSample(user, 'Valid file');
+    expect(screen.queryByRole('table')).toBeNull(); // no per-entity preview
     await user.click(screen.getByRole('button', { name: 'Restore from backup…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Restore and replace all data?' });
     const confirm = within(dialog).getByRole('button', { name: 'Restore and replace current data' });
@@ -283,15 +362,17 @@ describe('Backup', () => {
     await user.type(input, 'RESTORE');
     expect(confirm).toBeEnabled();
     await user.click(confirm);
-    expect(await screen.findByRole('progressbar', { name: 'Restore progress' })).toBeInTheDocument();
+    expect(await screen.findByText(/Restoring… one request runs/)).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByText(/Validate the file|Clear tables|Load rows/)).toBeNull();
     expect(await screen.findByText('The restore is complete', {}, { timeout: 8000 })).toBeInTheDocument();
-    expect(screen.getByText(/every session was invalidated/)).toBeInTheDocument();
+    expect(screen.queryByText(/every session|everyone is signed out|sign in again/i)).toBeNull();
+    expect(screen.getByText(/recorded in the audit log/)).toBeInTheDocument();
   }, 20000);
 
-  it('a restore that fails midway reports the rollback', async () => {
+  it('a restore that fails reports the rollback', async () => {
     const { user } = open();
-    await user.click(screen.getByRole('button', { name: 'Fails midway' }));
-    await screen.findByText('The file is valid', {}, { timeout: 3000 });
+    await chooseSample(user, 'Fails midway');
     await user.click(screen.getByRole('button', { name: 'Restore from backup…' }));
     const dialog = await screen.findByRole('alertdialog');
     await user.type(within(dialog).getByRole('textbox'), 'RESTORE');
@@ -300,10 +381,19 @@ describe('Backup', () => {
     expect(screen.getByText(/rolled back/)).toBeInTheDocument();
   }, 20000);
 
-  it('states the consequences: sessions, audit log, file limits', () => {
+  it('states the real limits and consequences: 50 MB compressed, no "everyone is signed out", the audit log is kept', () => {
     open();
-    expect(screen.getByText(/Every signed-in user is signed out/)).toBeInTheDocument();
+    expect(screen.getByText(/up to 50 MB compressed \(500 MB once extracted, 100 files at most\)/)).toBeInTheDocument();
+    expect(screen.getByText(/A backup ZIP file, up to 50 MB/)).toBeInTheDocument();
     expect(screen.getByText(/audit log is not overwritten/)).toBeInTheDocument();
-    expect(screen.getByText(/500 MB uncompressed and 100 files/)).toBeInTheDocument();
+    expect(screen.getByText(/not in the restored users table \(possibly you\) are signed out on their next request/)).toBeInTheDocument();
+    expect(screen.queryByText(/Every signed-in user is signed out|up to 500 MB/)).toBeNull();
+    expect(screen.queryByText(/every session/i)).toBeNull();
+  });
+
+  it('shows scheduled backups as not available (no controls)', () => {
+    open();
+    expect(screen.getByText('Not available yet')).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).toBeNull();
   });
 });

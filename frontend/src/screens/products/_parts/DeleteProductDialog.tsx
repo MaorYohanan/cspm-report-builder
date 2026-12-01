@@ -8,7 +8,6 @@ import { isolate } from './helpers';
 export interface DeleteImpact {
   versions: number;
   memory: number;
-  scans: number;
 }
 
 /** Danger confirm that requires typing the exact product name; the destructive button stays disabled until it matches. */
@@ -57,7 +56,6 @@ function Inner({ name, impact, onClose, onConfirm }: { name: string; impact: Del
           <ul className="list-disc ps-5">
             <li>{t('scr.product-settings.delete.versions', { count: n(impact.versions) })}</li>
             <li>{t('scr.product-settings.delete.memory', { count: n(impact.memory) })}</li>
-            <li>{t('scr.product-settings.delete.scans', { count: n(impact.scans) })}</li>
           </ul>
           <p className="font-semibold text-danger">{t('scr.product-settings.delete.irreversible')}</p>
         </div>

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { translate, useI18n, formatDate } from '../../../i18n';
 import { Badge, RiskTierBadge } from '../../../kit/data';
 import { REPORT } from '../../../mocks';
+import { useExportOptions } from '../../_lib';
 import { useReportSummary } from '../../_lib/useReportSummary';
 import { LIcon } from './icons';
 import type { DetailsValues } from './detailsModel';
@@ -12,7 +13,8 @@ import type { DetailsValues } from './detailsModel';
  */
 export function CoverPreview({ v }: { v: DetailsValues }) {
   const { t } = useI18n();
-  const lang = v.language;
+  const [options] = useExportOptions();
+  const lang = options.language;
   const dir = lang === 'he' ? 'rtl' : 'ltr';
   const url = useMemo(() => (v.coverImage && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(v.coverImage) : null), [v.coverImage]);
   const { score, tier } = useReportSummary();

@@ -19,11 +19,14 @@ React + TS + Vite (spike GO); flat 6-item sidebar IA (Overview, Current report, 
 1. Git state (2026-12-01): the work is committed LOCALLY on branch `feature/ui-upgrade` (commit 51bfd94, 524 files: `frontend/` source + `.plan/ui-upgrade*` docs; author yohanan200@gmail.com), NEVER pushed (no upstream). The user decided: do not push unless the new UI is going to serve production; push only on an explicit "push". `main` is unchanged. NOT committed on purpose: the ~1,000 screenshot PNGs under `.plan/ui-upgrade/` (120 MB, regenerable with `frontend/scripts/screens-shoot.mjs`) and the older `.plan/design-mocks/`. Remaining Phase 0 git step: tag `pre-ui-upgrade` on main (needs the user's OK).
 2. Phase 0 remainder: DONE 2026-12-01. DB backup at `instance/backups/pre-ui-upgrade-20261201-103525/`, local tag `pre-ui-upgrade` on main (326d04a), B1 + B2 committed on feature/ui-upgrade (e5fa354).
 3. Independent parity audit: DONE 2026-12-01, see `.plan/ui-upgrade/parity-master.md` (decisions owed listed there) and `parity-audit/A..E-*.md`.
-4. Fixture fields with no legacy backing need keep/drop/defer decisions: filter-rule scope/note/created-by; user name/last login/status; template priority/owner/technical/policies.
+4. Fixture fields with no legacy backing: DECIDED 2026-12-01 (dropped or kept per `decisions-2026-12-01.md`), applied in the 2026-12-02 correction pass.
 5. Report-flow open decisions in `.plan/ui-upgrade/report-flow.md` (report card step-section below the fold at 900px height; weighted "7 pending" vs open-item "5"; Findings goal line hidden <1088px; step menu uses radio items not links).
 6. Kit consolidation (local wrappers written by screen authors): selectable/sortable Table, MultiSelect, controlled SplitButton, creatable Combobox, promptText danger option, per-point tier-coloured LineTrend, Card `data-*`, icons (refresh, play, trash, copy, pin, funnel, mail, upload, eye-off, archive, grid/list, swap, Google mark); tokens wished: paper surface pair, inverse surface, danger panel border, dashed "coming soon" card, text-5xl.
 7. Docs not yet updated: `docs/architecture.md` (new `frontend/` project, blueprints unchanged), `CLAUDE.md` conventions ("no build step" no longer true for the new UI), `PRODUCTION_DEPLOY.md` (Docker needs a Node build stage; keep the corporate-CA handling), `docs/INDEX.md`, Findings `parity.md` (still describes the old controls).
 8. Stale local dev servers: ended by the user 2026-12-01 (resolved).
+
+## Status 2026-12-02
+Phase 0 done, parity audit done (`parity-master.md`), decisions taken (`decisions-2026-12-01.md`), mock-correction pass done and verified, wiring spec written (`phase3-wiring-spec.md`). NEXT: Phase 3 (wire read-mostly screens to the real API: Overview, Exceptions, Products, Audit log; `app.py` serving `/app/` needs the user's OK; Docker Node stage). The checklist below is historical.
 
 ## Proposed next steps (in order)
 A. Finish Phase 0 (item 2: DB backup, tag, the two backend fixes) with the user's approvals; git is already settled (item 1).

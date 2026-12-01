@@ -2,8 +2,10 @@ import { useMemo, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { SaveStatus } from '../kit/layout';
 import { REPORT } from '../mocks';
+import { AiMenu } from './AiMenu';
 import { NotificationsMenu } from './NotificationsMenu';
 import { useShellStore } from './shellStore';
+import { APP_TIME_ZONE } from '../lib/tz';
 
 export interface ShellChrome {
   onOpenPalette: () => void;
@@ -20,12 +22,21 @@ export function useShellChrome(): ShellChrome {
   const setShortcutsOpen = useShellStore((s) => s.setShortcutsOpen);
   const { date } = useI18n();
   // The mock world lives in Israel time, so the sample save time is the same on every machine.
-  const savedAt = date(REPORT.savedAt, { timeStyle: 'short', timeZone: 'Asia/Jerusalem' });
+  const savedAt = date(REPORT.savedAt, { timeStyle: 'short', timeZone: APP_TIME_ZONE });
   return useMemo(
     () => ({
       onOpenPalette: () => setPaletteOpen(true),
       onShowShortcuts: () => setShortcutsOpen(true),
-      topbarSlots: { saveStatus: <SaveStatus state="saved" savedAt={savedAt} />, notifications: <NotificationsMenu /> },
+      topbarSlots: {
+        saveStatus: <SaveStatus state="saved" savedAt={savedAt} />,
+        // The slot next to the search: the AI model picker / "AI unavailable" state, then the bell.
+        notifications: (
+          <>
+            <AiMenu />
+            <NotificationsMenu />
+          </>
+        ),
+      },
     }),
     [setPaletteOpen, setShortcutsOpen, savedAt],
   );

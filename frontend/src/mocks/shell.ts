@@ -1,18 +1,38 @@
 import { FINDINGS } from './findings';
-import { PRODUCTS } from './products';
+import { PIPELINE, PRODUCTS } from './products';
 import { l } from './l10n';
-import { sortBySeverity } from './selectors';
-import type { ActivityItem, NotificationItem, PaletteEntry, ShortcutItem } from './types';
+import { TODAY, daysBetween, sortBySeverity } from './selectors';
+import type { ActivityItem, NotificationItem, PaletteEntry, PipelineRow, ShortcutItem } from './types';
 
 /* ------------------------------------------------------------------ notifications (bell popover) */
-export const NOTIFICATIONS: readonly NotificationItem[] = [
-  { id: 'n-1', kind: 'scan-overdue', tone: 'danger', title: l('סריקה באיחור: payments-platform', 'Scan overdue: payments-platform'), body: l('הסריקה האחרונה הייתה לפני 59 יום, באיחור של 29 יום.', 'The last scan was 59 days ago, 29 days overdue.'), at: '2026-11-30T08:00:00+02:00', read: false, href: '/mock/products/scans?product=payments-platform' },
-  { id: 'n-2', kind: 'scan-overdue', tone: 'danger', title: l('סריקה באיחור: legacy-billing', 'Scan overdue: legacy-billing'), body: l('הסריקה האחרונה נכשלה: סוד השירות של Wiz פג תוקף.', 'The last scan failed: the Wiz service secret expired.'), at: '2026-11-30T08:00:00+02:00', read: false, href: '/mock/products/scans?product=legacy-billing' },
-  { id: 'n-3', kind: 'import-done', tone: 'success', title: l('הייבוא מ-Wiz הושלם', 'Wiz import finished'), body: l('יובאו 60 ממצאים לטיוטה 2.1, 288 הוחרגו על ידי כללים.', '60 findings were imported into draft 2.1, 288 were excluded by rules.'), at: '2026-11-30T11:48:30+02:00', read: false, href: '/mock/report/findings' },
-  { id: 'n-4', kind: 'scan-done', tone: 'warning', title: l('סריקה הסתיימה חלקית', 'Scan finished partially'), body: l('2 סוגי שאילתה נכשלו בסריקת payments-platform.', '2 query types failed in the payments-platform scan.'), at: '2026-11-28T10:52:48+02:00', read: true, href: '/mock/products/scans?product=payments-platform' },
-  { id: 'n-5', kind: 'exception-expiring', tone: 'info', title: l('חריג זמני עומד לפוג', 'A temporary exception is about to expire'), body: l('VULN-001 מוחרג עד פרסום גרסה 3.5 ב-04/12.', 'VULN-001 is excepted until version 3.5 ships on 04/12.'), at: '2026-11-27T09:00:00+02:00', read: true, href: '/mock/governance/exceptions' },
-  { id: 'n-6', kind: 'export-ready', tone: 'success', title: l('קובץ PDF מוכן', 'PDF ready'), body: l('payments-platform-2.1-draft-report-he.pdf נוצר וממתין בספרייה.', 'payments-platform-2.1-draft-report-he.pdf was generated and is waiting in the library.'), at: '2026-11-29T17:30:00+02:00', read: true, href: '/mock/library/files' },
-];
+/**
+ * The bell shows ONE kind: scans that are overdue (BL-27). That is the only thing derivable from the API today
+ * (`/api/pipeline`, status computed from the last PUBLISHED version); import / export / backup / exception-expiry kinds
+ * were dropped (decision 3b). The list is derived from PIPELINE so it can never disagree with the pipeline.
+ */
+/** One bell item per overdue scan, most overdue first. Pure: the app feeds it rows derived from the LIVE products store (see `app/overdueScans.ts`). */
+export function overdueNotificationsFrom(rows: readonly Pick<PipelineRow, 'productId' | 'name' | 'status' | 'lastPublishedAt' | 'daysOverdue'>[]): NotificationItem[] {
+  return rows
+    .filter((r) => r.status === 'overdue')
+    .sort((a, b) => (b.daysOverdue ?? 0) - (a.daysOverdue ?? 0))
+    .map((r) => {
+      const since = r.lastPublishedAt ? daysBetween(r.lastPublishedAt, TODAY) : 0;
+      const late = r.daysOverdue ?? 0;
+      return {
+        id: `n-overdue-${r.productId}`,
+        kind: 'scan-overdue' as const,
+        tone: 'danger' as const,
+        title: l(`סריקה באיחור: ${r.name}`, `Scan overdue: ${r.name}`),
+        body: l(`הגרסה האחרונה שפורסמה הייתה לפני ${since} יום, באיחור של ${late} יום.`, `The last published version was ${since} days ago, ${late} days overdue.`),
+        at: '2026-11-30T08:00:00+02:00',
+        read: false,
+        href: `/mock/products/scans?product=${r.productId}`,
+      };
+    });
+}
+
+/** The initial bell (fixtures). The shell itself renders `overdueNotificationsFrom(<store rows>)`, so the bell never disagrees with the pipeline. */
+export const NOTIFICATIONS: readonly NotificationItem[] = overdueNotificationsFrom(PIPELINE);
 
 /* ------------------------------------------------------------------ activity feed (Overview) */
 export const ACTIVITY: readonly ActivityItem[] = [
@@ -40,6 +60,8 @@ export const SHORTCUTS: readonly ShortcutItem[] = [
   { id: 'sc-dismiss', scope: 'findings', keys: ['D'], label: l('הוצאת הממצא (החרגה, הכרה או זמני)', 'Dismiss the finding (exclude, acknowledge or temporary)') },
   { id: 'sc-search', scope: 'findings', keys: ['/'], label: l('מעבר לשדה החיפוש', 'Focus the search field') },
   { id: 'sc-select-all', scope: 'findings', keys: ['Ctrl', 'A'], label: l('בחירת כל הממצאים המסוננים', 'Select all filtered findings') },
+  { id: 'sc-paste', scope: 'findings', keys: ['Ctrl', 'V'], label: l('הדבקת תמונת הוכחה מהלוח', 'Paste an evidence image from the clipboard') },
+  { id: 'sc-tabs', scope: 'findings', keys: ['←', '→'], label: l('מעבר בין לשוניות פרטי הממצא', 'Move between the finding detail tabs') },
   { id: 'sc-close', scope: 'dialogs', keys: ['Esc'], label: l('סגירת חלון או לוח צד', 'Close a dialog or slide-over') },
   { id: 'sc-submit', scope: 'dialogs', keys: ['Ctrl', 'Enter'], label: l('שמירה ושליחה של טופס', 'Save and submit a form') },
 ];

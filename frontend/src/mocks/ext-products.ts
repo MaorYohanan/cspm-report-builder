@@ -1,5 +1,6 @@
 import { FINDINGS } from './findings';
 import { PRODUCT_BY_ID, VERSION_DIFFS, versionsOf } from './products';
+import { nextVersionAfter } from '../lib/versioning';
 import { WIZ_QUERY_TYPES } from './wiz';
 import type { DiffFinding, MemoryEntry, ScanQueryResult, Severity, VersionDiff, WizQueryTypeId } from './types';
 
@@ -16,11 +17,10 @@ export function compareVersions(a: string, b: string): number {
   return (pa[0] ?? 0) - (pb[0] ?? 0) || (pa[1] ?? 0) - (pb[1] ?? 0);
 }
 
-/** Next label for a Major (x+1.0) or Minor (x.y+1) save, counted from the highest existing version. */
+/** Next label for a Major (x+1.0) or Minor (x.y+1, rolling over to (x+1).0 after x.9) save, counted from the highest existing version. */
 export function nextVersionLabel(labels: readonly string[], kind: 'major' | 'minor'): string {
-  const top = [...labels].sort(compareVersions).pop() ?? '0.0';
-  const [maj, min] = top.split('.').map(Number);
-  return kind === 'major' ? `${(maj ?? 0) + 1}.0` : `${maj ?? 0}.${(min ?? 0) + 1}`;
+  const top = [...labels].sort(compareVersions).pop();
+  return top ? nextVersionAfter(top, kind) : '1.0';
 }
 
 /* ------------------------------------------------------------------ diffs (any pair, field-level changes, EN narrative) */
@@ -167,31 +167,10 @@ export function unchangedCount(productId: string, from: string, diff: Pick<FullD
 
 /* ------------------------------------------------------------------ owners and environments */
 export const PRODUCT_OWNERS: readonly string[] = [...new Set([...PRODUCT_BY_ID.values()].map((p) => p.owner))];
-export const SCAN_FREQUENCY_OPTIONS: readonly number[] = [7, 14, 21, 30, 60, 90];
 
 /* ------------------------------------------------------------------ product memory */
-export type MemoryKind = 'exclude' | 'acknowledge' | 'temporary';
-/** `delete` -> exclude, `exception` and `manual` -> acknowledge, `temp_excepted` -> temporary (ASSUMPTION: fixtures carry only the source). */
-export function memoryKind(source: MemoryEntry['source']): MemoryKind {
-  return source === 'delete' ? 'exclude' : source === 'temp_excepted' ? 'temporary' : 'acknowledge';
-}
-
-export interface MemoryEvent {
-  id: string;
-  at: string;
-  kind: 'created' | 'seen' | 'stale' | 'consumed' | 'loose' | 'reviewed' | 'edited';
-  by?: string;
-}
-
-/** Deterministic history of an entry (used by the detail drawer). */
-export function memoryHistory(e: MemoryEntry): MemoryEvent[] {
-  const out: MemoryEvent[] = [{ id: `${e.id}-c`, at: e.createdAt, kind: 'created', by: e.createdBy }];
-  if (e.lastSeen && e.lastSeen !== e.createdAt) out.push({ id: `${e.id}-s`, at: e.lastSeen, kind: 'seen' });
-  if (e.looseMatch) out.push({ id: `${e.id}-l`, at: e.lastSeen ?? e.createdAt, kind: 'loose' });
-  if (e.status === 'stale') out.push({ id: `${e.id}-t`, at: e.lastSeen ?? e.createdAt, kind: 'stale' });
-  if (e.status === 'tempConsumed') out.push({ id: `${e.id}-k`, at: e.lastSeen ?? e.createdAt, kind: 'consumed' });
-  return out.sort((a, b) => b.at.localeCompare(a.at));
-}
+/** The source -> kind mapping lives in `src/lib/memoryKinds.ts` (excepted -> exclude, acknowledged -> acknowledge, deleted -> dropped, temp_excepted -> temporary). */
+export { memoryKind, type MemoryKind } from '../lib/memoryKinds';
 
 /* ------------------------------------------------------------------ scan simulation */
 export interface ScanStep {
@@ -203,20 +182,23 @@ export interface ScanStep {
   error?: string;
 }
 
-/** Plan of a simulated scan: payments-platform loses two query types (partial), legacy-billing fails on auth, the rest succeed. */
+/** Products whose simulated scan loses two query types (partial); legacy-billing fails on auth, every other product succeeds. */
+export const PARTIAL_SCAN_PRODUCTS: readonly string[] = ['payments-platform', 'mobile-api'];
+
+/** Plan of a simulated scan (see PARTIAL_SCAN_PRODUCTS). */
 export function scanPlan(productId: string, types: readonly WizQueryTypeId[]): { steps: ScanStep[]; excludedByRules: number; skippedRules: number; rulesLoadFailed: boolean } {
   const steps = types.map<ScanStep>((type, i) => {
     const seed = hash(`${productId}|${type}`);
     const base: ScanStep = { type, durationMs: 700 + (seed % 9) * 160 + i * 40, outcome: 'ok', count: 4 + (seed % 70) };
     if (productId === 'legacy-billing') return { ...base, outcome: 'failed', count: 0, error: 'Authentication failed: Wiz service account secret expired' };
-    if (productId === 'payments-platform' && type === 'dataFindingsV2') return { ...base, outcome: 'failed', count: 0, error: 'Wiz API returned 429 (rate limited) after 3 retries' };
-    if (productId === 'payments-platform' && type === 'networkExposures') return { ...base, outcome: 'skipped', count: 0 };
+    if (PARTIAL_SCAN_PRODUCTS.includes(productId) && type === 'dataFindingsV2') return { ...base, outcome: 'failed', count: 0, error: 'Wiz API returned 429 (rate limited) after 3 retries' };
+    if (PARTIAL_SCAN_PRODUCTS.includes(productId) && type === 'networkExposures') return { ...base, outcome: 'skipped', count: 0 };
     return base;
   });
   return {
     steps,
     excludedByRules: productId === 'legacy-billing' ? 0 : 40 + (hash(productId) % 120),
-    skippedRules: productId === 'payments-platform' ? 2 : 0,
+    skippedRules: PARTIAL_SCAN_PRODUCTS.includes(productId) ? 2 : 0,
     rulesLoadFailed: productId === 'legacy-billing',
   };
 }
@@ -227,10 +209,22 @@ export const ALL_PIPELINE_TYPES: readonly WizQueryTypeId[] = WIZ_QUERY_TYPES.fil
 /* ------------------------------------------------------------------ memory entry display title */
 const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-/** Display title of an entry: the title of a finding whose normalised title matches the rule key, else the rule key capitalised. */
-export function memoryTitle(e: Pick<MemoryEntry, 'ruleKey'>): string {
-  const key = norm(e.ruleKey);
+/** Display title of an entry: the original-case title of a finding whose normalised title matches the stored (lower-cased) title, else the stored title capitalised. */
+export function memoryTitle(e: Pick<MemoryEntry, 'title'>): string {
+  const key = norm(e.title);
   const hit = FINDINGS.find((f) => norm(f.title) === key) ?? FINDINGS.find((f) => norm(f.title).startsWith(key) || key.startsWith(norm(f.title)));
   if (hit) return hit.title;
-  return e.ruleKey.charAt(0).toUpperCase() + e.ruleKey.slice(1);
+  return e.title.charAt(0).toUpperCase() + e.title.slice(1);
 }
+
+/* ------------------------------------------------------------------ scan outcome helpers */
+/** Simulated `_unmatched_memory` of a new scan: a deterministic subset (about every other entry, at most 3) of the product's memory entries. */
+export function simulatedUnmatched(productId: string, memory: readonly Pick<MemoryEntry, 'id' | 'productId'>[], seq: number): string[] {
+  return memory
+    .filter((m) => m.productId === productId && hash(`${m.id}|${seq}`) % 2 === 0)
+    .slice(0, 3)
+    .map((m) => m.id);
+}
+
+/** Risk of the draft a scan just filled (mock: derived from the imported count; the real value is the server's `_compute_risk_score`). */
+export const simulatedDraftRisk = (imported: number): number => Math.round(imported * 1.8);

@@ -3,6 +3,7 @@ import { Card } from '../../../kit/data';
 import { AppLink, Icon, type IconName } from '../../../kit/layout';
 import { ACTIVITY, loc, type ActivityItem } from '../../../mocks';
 import { Glyph, type GlyphName } from '../../report/_parts-import/shared/icons';
+import { APP_TIME_ZONE } from '../../../lib/tz';
 
 const KIND_ICON: Record<ActivityItem['kind'], { glyph: GlyphName } | { icon: IconName }> = {
   import: { icon: 'download' },
@@ -34,7 +35,7 @@ export function ActivityFeed() {
                   <span className="text-xs text-muted">
                     <span dir="auto">{a.actor}</span>
                     <span aria-hidden="true"> · </span>
-                    <time dateTime={a.at}>{date(a.at, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jerusalem' })}</time>
+                    <time dateTime={a.at}>{date(a.at, { dateStyle: 'medium', timeStyle: 'short', timeZone: APP_TIME_ZONE })}</time>
                   </span>
                 </span>
               </AppLink>

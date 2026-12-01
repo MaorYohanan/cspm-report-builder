@@ -1,7 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { resetDialogs } from '../../kit/overlays/dialogStore';
-import { EXCEPTIONS, FILTER_RULES, MEMORY_ENTRIES } from '../../mocks';
+import { EXCEPTIONS, FILTER_RULES, MEMORY_ENTRIES, PRODUCTS_WITHOUT_PUBLISHED, PRODUCT_BY_ID } from '../../mocks';
+import { memoryTitle } from '../../mocks/ext-products';
 import { Exceptions } from './Exceptions';
 import { FilterRules } from './FilterRules';
 import { Memory } from './Memory';
@@ -38,7 +39,7 @@ describe('Exceptions', () => {
     const kinds = screen.getByRole('group', { name: 'Exception kind' });
     expect(within(kinds).getAllByRole('button')).toHaveLength(3);
     expect(screen.getByText(`${EXCEPTIONS.length} total`)).toBeInTheDocument();
-    const temporary = EXCEPTIONS.filter((e) => e.kind === 'temporary').length;
+    const temporary = EXCEPTIONS.filter((e) => e.temporary).length;
     await user.click(within(kinds).getByRole('button', { name: new RegExp(String.raw`Temporary\s*${temporary}`) }));
     expect(screen.getByText(`${temporary} of ${EXCEPTIONS.length} shown`)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
@@ -56,6 +57,35 @@ describe('Exceptions', () => {
     expect(await screen.findByText('The list was updated', {}, { timeout: 3000 })).toBeInTheDocument();
   });
 
+  it('says it lists PUBLISHED versions only, shows the Category column and no author, report version or exception date', () => {
+    renderScreen(<Exceptions />, { route: '/mock/governance/exceptions', lang: 'en' });
+    expect(screen.getByText(/latest published version of each product/)).toBeInTheDocument();
+    expect(screen.getByText(/Drafts are not included/)).toBeInTheDocument();
+    const headers = screen.getAllByRole('columnheader').map((h) => (h.textContent ?? '').trim());
+    expect(headers).toEqual(expect.arrayContaining(['Kind', 'Finding', 'Severity', 'Category', 'Product', 'Reason', 'Published']));
+    expect(headers.join('|')).not.toMatch(/Set by|Author|Report version/);
+    expect(screen.queryByText(/report \d/i)).toBeNull();
+  });
+
+  it('lists products without a published version in a footnote (the legacy placeholder rows)', () => {
+    renderScreen(<Exceptions />, { route: '/mock/governance/exceptions', lang: 'en' });
+    const note = screen.getByTestId('no-published');
+    expect(PRODUCTS_WITHOUT_PUBLISHED.length).toBeGreaterThan(0);
+    for (const id of PRODUCTS_WITHOUT_PUBLISHED) expect(note).toHaveTextContent(PRODUCT_BY_ID.get(id)?.name ?? id);
+    expect(note).toHaveTextContent('No published version, so there are no exceptions to show for');
+  });
+
+  it('models temporary as a flag on an excluded or acknowledged exception and filters by it', async () => {
+    const { user } = renderScreen(<Exceptions />, { route: '/mock/governance/exceptions', lang: 'en' });
+    const kinds = screen.getByRole('group', { name: 'Exception kind' });
+    const temporary = EXCEPTIONS.filter((e) => e.temporary);
+    expect(temporary.some((e) => e.kind === 'exclude') && temporary.some((e) => e.kind === 'acknowledge')).toBe(true);
+    await user.click(within(kinds).getByRole('button', { name: new RegExp(String.raw`Temporary\s*${temporary.length}`) }));
+    const rows = [...document.querySelectorAll('tbody tr')];
+    expect(rows.length).toBe(Math.min(temporary.length, 15));
+    for (const row of rows) expect(within(row as HTMLElement).getByText('Temporary')).toBeInTheDocument();
+  });
+
   it('shows the kind help in a popover', async () => {
     const { user } = renderScreen(<Exceptions />, { route: '/mock/governance/exceptions', lang: 'en' });
     await user.click(screen.getByRole('button', { name: 'What do the kinds mean?' }));
@@ -67,15 +97,57 @@ describe('Exceptions', () => {
 describe('FilterRules', () => {
   const open = (qs: string) => renderScreen(<FilterRules />, { route: `/mock/governance/filter-rules${qs}`, lang: 'en' });
 
-  it('shows the active count, how rules apply, hits, the broken rule and the presets placeholder', () => {
+  it('shows the active count, how rules apply (and that import by ID applies none), the broken rule and the presets placeholder', () => {
     open('');
     const active = FILTER_RULES.filter((r) => r.active).length;
     expect(screen.getByText(`${active} of ${FILTER_RULES.length} active`)).toBeInTheDocument();
     expect(screen.getByText(/future Wiz imports and to server scans/)).toBeInTheDocument();
+    expect(screen.getByText('Import by finding ID applies no filter rules.')).toBeInTheDocument();
     expect(screen.getAllByText('Invalid expression: skipped by scans')).toHaveLength(1);
     expect(screen.getByText('Rule presets')).toBeInTheDocument();
     expect(screen.getByText('Coming soon')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /preset/i })).toBeNull(); // no fake behaviour
+  });
+
+  it('keeps only the fields the backend stores: no hits, scope, note or author', async () => {
+    const { user } = open('');
+    const headers = screen.getAllByRole('columnheader').map((h) => (h.textContent ?? '').trim());
+    expect(headers.join('|')).not.toMatch(/Hits|Scope/);
+    expect(screen.queryByText(/findings excluded in the latest scan/)).toBeNull();
+    expect(screen.queryByText(/Product:/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'New rule' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New filter rule' });
+    expect(within(dialog).queryByLabelText(/^Scope/)).toBeNull();
+    expect(within(dialog).queryByLabelText(/^Note/)).toBeNull();
+    // the legacy path type is never offered for a NEW rule
+    await user.click(within(dialog).getByRole('combobox', { name: /Field type/ }));
+    expect(screen.queryByRole('option', { name: 'Path (legacy)' })).toBeNull();
+  });
+
+  it('keeps a legacy path rule as an editable, disableable, deletable legacy type', async () => {
+    const { user } = open('?open=rule-013');
+    const dialog = await screen.findByRole('dialog', { name: 'Edit filter rule' });
+    expect(within(dialog).getByRole('combobox', { name: /Field type/ })).toHaveTextContent('Path (legacy)');
+    expect(within(dialog).getByText(/Legacy rule: matches the file or secret path alone/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: /Path pattern/ })).toHaveValue('vendor/');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const row = document.querySelector('[data-row-id="rule-013"]') as HTMLElement;
+    expect(within(row).getByText('Path (legacy)')).toBeInTheDocument();
+    await user.click(within(row).getByRole('switch'));
+    expect(within(row).getByRole('switch')).not.toBeChecked();
+    expect(within(row).getByRole('button', { name: /Delete the rule vendor\// })).toBeInTheDocument();
+  });
+
+  it('rejects a pair rule whose two patterns together exceed 500 characters (stored as one JSON text)', async () => {
+    const { user } = open('?open=new');
+    const dialog = await screen.findByRole('dialog', { name: 'New filter rule' });
+    await user.click(within(dialog).getByRole('combobox', { name: /Field type/ }));
+    await user.click(await screen.findByRole('option', { name: 'Title + path' }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Title pattern/ }), { target: { value: 'a'.repeat(300) } });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Path pattern/ }), { target: { value: 'b'.repeat(300) } });
+    await user.click(within(dialog).getByRole('button', { name: 'Add rule' }));
+    expect(await within(dialog).findByText(/stored together as one JSON text, limited to 500 characters/)).toBeInTheDocument();
   });
 
   it('patterns are shown LTR and the pattern inputs of the drawer are dir=ltr (one for single, two for pair types)', async () => {
@@ -195,109 +267,119 @@ describe('FilterRules', () => {
 
 describe('Memory', () => {
   const open = (qs = '') => renderScreen(<Memory />, { route: `/mock/governance/memory${qs}`, lang: 'en' });
-  const stale = MEMORY_ENTRIES.filter((e) => e.status === 'stale');
+  const rows = () => document.querySelectorAll('tbody tr[data-row-id]').length;
+  const ofKind = (source: (typeof MEMORY_ENTRIES)[number]['source']) => MEMORY_ENTRIES.filter((e) => e.source === source);
+  const firstPage = Math.min(MEMORY_ENTRIES.length, 20);
 
-  it('shows summary cards, the explanatory banner and status filters with counts', () => {
+  it('shows summary cards (total + kinds), the explanatory banner and kind filters with counts', () => {
     open();
     const summary = screen.getByRole('group', { name: 'Memory summary' });
     expect(within(summary).getByText('Total entries')).toBeInTheDocument();
     expect(within(summary).getByText(String(MEMORY_ENTRIES.length))).toBeInTheDocument();
-    expect(within(summary).getByText('Loose matches')).toBeInTheDocument();
+    expect(within(summary).getByText('Exclude')).toBeInTheDocument();
+    expect(within(summary).getByText('Acknowledge')).toBeInTheDocument();
+    expect(within(summary).getByText('Temporary')).toBeInTheDocument();
+    expect(within(summary).getByText('Dropped')).toBeInTheDocument(); // the 4th backend kind
+    expect(within(summary).getByText('silently dropped on the next import')).toBeInTheDocument();
+    // no invented status / loose-match concepts
+    expect(screen.queryByText(/Loose match|Stale/i)).toBeNull();
+    expect(screen.queryByText('Last seen')).toBeNull();
     expect(screen.getByText('How memory works')).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Entry status' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Entry kind' })).toBeInTheDocument();
   });
 
-  it('has no header "remove stale" action and no hidden select-only-stale control; the status filter has counts', () => {
-    open();
-    expect(screen.queryByRole('button', { name: /Remove stale/ })).toBeNull();
-    expect(screen.queryByText(/select all stale/i)).toBeNull();
-    const chips = screen.getByRole('group', { name: 'Entry status' });
+  it('the kind filter has counts backed by the stored source and narrows the table', async () => {
+    const { user } = open();
+    const chips = screen.getByRole('group', { name: 'Entry kind' });
     const label = (b: HTMLElement) => (b.textContent ?? '').replace(/(\D)(\d+)$/, '$1 $2');
     expect(within(chips).getAllByRole('button').map(label)).toEqual([
       `All ${MEMORY_ENTRIES.length}`,
-      `Active ${MEMORY_ENTRIES.filter((e) => e.status === 'active').length}`,
-      `Stale ${stale.length}`,
-      `Temporary consumed ${MEMORY_ENTRIES.filter((e) => e.status === 'tempConsumed').length}`,
-      `Loosely matched ${MEMORY_ENTRIES.filter((e) => e.looseMatch).length}`,
+      `Exclude ${ofKind('excepted').length}`,
+      `Acknowledge ${ofKind('acknowledged').length}`,
+      `Dropped ${ofKind('deleted').length}`,
+      `Temporary ${ofKind('temp_excepted').length}`,
     ]);
+    await user.click(within(chips).getByRole('button', { name: /^Dropped/ }));
+    expect(rows()).toBe(ofKind('deleted').length);
+    await user.click(within(chips).getByRole('button', { name: /^Dropped/ }));
+    expect(rows()).toBe(firstPage);
   });
 
-  it('the clean-up banner reviews the stale entries: filter + selection + bulk bar focus, then removes only them after a confirm', async () => {
+  it('the source filter lists the four backend sources', async () => {
     const { user } = open();
-    const rows = () => document.querySelectorAll('tbody tr[data-row-id]').length;
-    const before = rows();
-    expect(screen.getByText(`${stale.length} entries were not seen in the last scan (stale).`)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Review stale entries' }));
-    expect(rows()).toBe(stale.length);
+    await user.click(screen.getByRole('combobox', { name: 'Filter by source' }));
+    for (const name of ['Exception', 'Acknowledged', 'Deleted', 'Temporary exception']) expect(await screen.findByRole('option', { name })).toBeInTheDocument();
+  });
+
+  it('explains the 2000-entry cap with the 429 copy and that unmatched entries live in the scan result, not here', () => {
+    open();
+    expect(screen.getByText(/at most 2,000 entries\. At the limit the server refuses a new one \(429, "Memory limit reached"\)/)).toBeInTheDocument();
+    expect(screen.getByText(/reported in that scan's result and are not stored/)).toBeInTheDocument();
+    expect(screen.queryByText('A product reached the memory limit')).toBeNull(); // no product is at the cap in the fixtures
+  });
+
+  it('has no clean-up banner and no remove-stale action', () => {
+    open();
+    expect(screen.queryByTestId('stale-cleanup-banner')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Remove stale|Review stale/ })).toBeNull();
+  });
+
+  it('bulk removal is labelled with the selection count, always a danger confirm that focuses Cancel; only the selection goes and Undo restores it', async () => {
+    const { user } = open();
+    const a = ofKind('excepted')[0];
+    const b = ofKind('temp_excepted')[0];
+    if (!a || !b) throw new Error('mock data needs an excepted and a temporary entry');
+    await user.click(screen.getByRole('checkbox', { name: `Select the entry ${memoryTitle(a)}` }));
+    await user.click(screen.getByRole('checkbox', { name: `Select the entry ${memoryTitle(b)}` }));
     const bar = screen.getByRole('region', { name: 'Actions on the selected entries' });
-    await waitFor(() => expect(bar).toHaveFocus());
-    expect(within(bar).getByText(`${stale.length} entries selected`)).toBeInTheDocument();
-    await user.click(within(bar).getByRole('button', { name: `Remove ${stale.length} selected` }));
-    const dialog = await screen.findByRole('alertdialog', { name: `Remove ${stale.length} entries from memory?` });
-    expect(within(dialog).getByText(`In the selection: ${stale.length} stale.`)).toBeInTheDocument();
-    expect(within(dialog).getByText(/Low risk/)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(rows()).toBe(stale.length);
-    await user.click(within(bar).getByRole('button', { name: `Remove ${stale.length} selected` }));
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: `Remove ${stale.length} entries` }));
-    await waitFor(() => expect(rows()).toBe(MEMORY_ENTRIES.length - stale.length));
-    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
-    expect(before).toBe(MEMORY_ENTRIES.length);
-    // no stale entries left: the suggestion is gone
-    expect(screen.queryByText(/not seen in the last scan \(stale\)/)).toBeNull();
-  });
-
-  it('the clean-up banner is dismissible', async () => {
-    const { user } = open();
-    await user.click(screen.getByRole('button', { name: 'Dismiss the suggestion' }));
-    expect(screen.queryByText(/not seen in the last scan \(stale\)/)).toBeNull();
-  });
-
-  it('bulk selection is labelled with the selection count; an active entry gets the strong consequence and Cancel focus; only the selection goes', async () => {
-    const { user } = open();
-    const active = MEMORY_ENTRIES.find((e) => e.status === 'active');
-    const consumed = MEMORY_ENTRIES.find((e) => e.status === 'tempConsumed');
-    await user.click(screen.getByRole('checkbox', { name: `Select the entry ${active?.ruleKey}` }));
-    await user.click(screen.getByRole('checkbox', { name: `Select the entry ${consumed?.ruleKey}` }));
-    const bar = screen.getByRole('region', { name: 'Actions on the selected entries' });
-    expect(within(bar).queryByText(/not-active|only stale/i)).toBeNull();
     await user.click(within(bar).getByRole('button', { name: 'Remove 2 selected' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Remove 2 entries from memory?' });
-    expect(dialog).toHaveTextContent(active?.ruleKey ?? '');
-    expect(within(dialog).getByText('In the selection: 1 active, 1 temporary-consumed.')).toBeInTheDocument();
-    expect(within(dialog).getByText(/1 of them is active: its finding will reappear as active in the next report/)).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(memoryTitle(a));
+    // removal also clears same-rule / same-source entries: the copy says "up to N", never exactly N
+    expect(within(dialog).getByText(/also clears other entries with the same rule key and the same source in the same subscription, so the removal can reach up to 2 entries; it is never guaranteed to be exactly the 2 selected/)).toBeInTheDocument();
+    expect(within(bar).getByTestId('bulk-sweep-hint')).toBeInTheDocument();
+    expect(within(dialog).getByText('In the selection: Exclude: 1, Temporary: 1.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Their findings will reappear as active in the next report/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/of them are active|Low risk/)).toBeNull();
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus());
     await user.click(within(dialog).getByRole('button', { name: 'Remove 2 entries' }));
-    await waitFor(() => expect(document.querySelectorAll('tbody tr[data-row-id]').length).toBe(MEMORY_ENTRIES.length - 2));
-    expect(screen.queryByRole('checkbox', { name: `Select the entry ${active?.ruleKey}` })).toBeNull();
-    expect(screen.queryByRole('checkbox', { name: `Select the entry ${consumed?.ruleKey}` })).toBeNull();
+    await waitFor(() => expect(rows()).toBe(Math.min(MEMORY_ENTRIES.length - 2, 20)));
+    expect(screen.queryByRole('checkbox', { name: `Select the entry ${memoryTitle(a)}` })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: `Select the entry ${memoryTitle(a)}` })).toBeInTheDocument());
   });
 
-  it('selecting every row and removing says how the selection splits by status', async () => {
+  it('selecting every row and removing says how the selection splits by kind', async () => {
     const { user } = open();
     await user.click(screen.getByRole('checkbox', { name: 'Select all rows' }));
     const bar = screen.getByRole('region', { name: 'Actions on the selected entries' });
-    await user.click(within(bar).getByRole('button', { name: `Remove ${MEMORY_ENTRIES.length} selected` }));
+    await user.click(within(bar).getByRole('button', { name: `Remove ${firstPage} selected` }));
     const dialog = await screen.findByRole('alertdialog');
-    const n = (s: string) => MEMORY_ENTRIES.filter((e) => e.status === s).length;
-    expect(within(dialog).getByText(`In the selection: ${n('stale')} stale, ${n('active')} active, ${n('tempConsumed')} temporary-consumed.`)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^In the selection: Exclude: \d+/)).toBeInTheDocument();
   });
 
-  it('opens the detail drawer with history and removes from there', async () => {
+  it('opens the detail drawer with the kind, source, reason and the optional match key, and removes from there', async () => {
     const { user } = open('?open=mem-001');
     const drawer = await screen.findByRole('dialog', { name: 'Memory entry details' });
-    expect(within(drawer).getByText('History')).toBeInTheDocument();
-    expect(within(drawer).getByText('Entry created')).toBeInTheDocument();
-    expect(within(drawer).getByText(/was not seen in the latest scan/)).toBeInTheDocument();
+    expect(within(drawer).getByText('Match key')).toBeInTheDocument();
+    expect(within(drawer).getByText('configurationfindings|svc-owner-role')).toBeInTheDocument();
+    expect(within(drawer).getByText(/stays in the PDF with an exception banner/)).toBeInTheDocument();
+    expect(within(drawer).queryByText(/History|Last seen|Created/)).toBeNull();
     await user.click(within(drawer).getByRole('button', { name: 'Remove entry' }));
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
   });
 
-  it('viewers can browse but not remove: no clean-up banner, no checkboxes', () => {
-    open('?role=viewer');
-    expect(screen.queryByRole('button', { name: 'Review stale entries' })).toBeNull();
-    expect(screen.queryByText(/not seen in the last scan \(stale\)/)).toBeNull();
+  it('the drawer omits the match key when the entry has none', async () => {
+    open('?open=mem-002');
+    const drawer = await screen.findByRole('dialog', { name: 'Memory entry details' });
+    expect(within(drawer).queryByText('Match key')).toBeNull();
+    expect(within(drawer).getByText(/hidden from the PDF/)).toBeInTheDocument();
+  });
+
+  it('viewers can browse but not remove: no checkboxes and no remove button in the drawer', async () => {
+    open('?role=viewer&open=mem-001');
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    const drawer = await screen.findByRole('dialog', { name: 'Memory entry details' });
+    expect(within(drawer).queryByRole('button', { name: 'Remove entry' })).toBeNull();
   });
 });

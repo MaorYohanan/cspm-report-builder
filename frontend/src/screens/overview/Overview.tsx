@@ -5,18 +5,22 @@ import { Badge, Skeleton } from '../../kit/data';
 import { Button } from '../../kit/forms';
 import { Icon } from '../../kit/layout';
 import { confirm, toast } from '../../kit/overlays';
-import { PIPELINE, TODAY, countByScanStatus, type PipelineRow } from '../../mocks';
+import { countByScanStatus } from '../../mocks';
 import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
+import { NewScanDialog } from '../products/_parts/NewScanDialog';
+import { timelineHref } from '../products/_parts/helpers';
+import { useProductsStore } from '../products/_parts/store';
 import { useRetry } from '../report/_parts-import/shared/useRetry';
 import { ActivityFeed } from './_parts/ActivityFeed';
 import { ChartsRow } from './_parts/ChartsRow';
 import { ContinueCard } from './_parts/ContinueCard';
 import { KpiStrip } from './_parts/KpiStrip';
-import { NewScanModal, type ScanOutcome } from './_parts/NewScanModal';
 import { Onboarding } from './_parts/Onboarding';
 import { ScansTable } from './_parts/ScansTable';
+import { pipelineRowsFrom, type PipelineViewRow } from './_parts/pipelineRows';
 import type { ScanFilter } from './_parts/scanFilters';
+import { useOverdueMonitor } from './_parts/useOverdueMonitor';
 
 /** Skeleton shaped like the screen (hero, KPI strip, charts, table), so loading does not jump. */
 function OverviewSkeleton() {
@@ -45,9 +49,13 @@ export function Overview() {
   const navigate = useNavigate();
   const { canWrite, isEmpty } = useScreenState();
   const retry = useRetry();
-  const [rows, setRows] = useState<PipelineRow[]>(() => [...PIPELINE]);
+  const products = useProductsStore((s) => s.products);
+  const versions = useProductsStore((s) => s.versions);
+  // Rows come from the products store: status derives from the last PUBLISHED version, so a scan (which only makes a draft)
+  // leaves them as they are and a publish moves them.
+  const rows = useMemo<PipelineViewRow[]>(() => pipelineRowsFrom(products, versions), [products, versions]);
   const [filter, setFilter] = useState<ScanFilter>('all');
-  const [scanRow, setScanRow] = useState<PipelineRow | null>(null);
+  const [scanRow, setScanRow] = useState<PipelineViewRow | null>(null);
 
   const counts = useMemo(() => ({ all: rows.length, ...countByScanStatus(rows) }), [rows]);
 
@@ -56,13 +64,10 @@ export function Overview() {
     if (ok) void navigate('/mock/report/details');
   };
 
-  /** A finished scan creates / updates the draft: the product is no longer overdue (clean or partial runs only). */
-  const onScanFinished = (productId: string, outcome: ScanOutcome) => {
-    if (outcome === 'failed') return;
-    setRows((prev) => prev.map((r) => (r.productId === productId ? { ...r, status: 'ok', daysOverdue: -r.frequencyDays, lastScan: TODAY } : r)));
-  };
-
   const overdue = counts.overdue;
+  const scanProduct = scanRow ? products.find((p) => p.id === scanRow.productId) : undefined;
+  // BL-27: poll every 10 minutes, toast only when the overdue count went up.
+  useOverdueMonitor(overdue, !isEmpty);
 
   return (
     <PageLayout
@@ -113,12 +118,15 @@ export function Overview() {
           <ActivityFeed />
         </div>
       </StateGate>
-      {scanRow && (
-        <NewScanModal
-          key={scanRow.productId}
-          row={scanRow}
+      {scanRow && scanProduct && (
+        <NewScanDialog
+          product={scanProduct}
+          open
           onClose={() => setScanRow(null)}
-          onFinished={onScanFinished}
+          onOpenDraft={(version) => {
+            setScanRow(null);
+            void navigate(timelineHref(scanRow.productId, version));
+          }}
         />
       )}
     </PageLayout>

@@ -4,6 +4,7 @@ import { Badge, Card, ProgressBar, SeverityBadge } from '../../../kit/data';
 import { Button, Checkbox } from '../../../kit/forms';
 import { AppLink, Icon } from '../../../kit/layout';
 import { Dialog } from '../../../kit/overlays';
+import { useAiSettings } from '../../../lib/aiSettings';
 import { cx } from '../../../kit/shared/cx';
 import type { WizRow } from '../../../mocks/ext-import-export';
 import { Glyph } from './shared/icons';
@@ -108,28 +109,56 @@ function OfferBody({ offer, onApply, onCancel }: { offer: TemplateOffer; onApply
   );
 }
 
-/** Floating AI-enrichment progress card (bottom corner, polite live region, never blocks the page). */
-export function EnrichmentCard({ state, onClose }: { state: EnrichState | null; onClose: () => void }) {
+/**
+ * Floating AI-enrichment card (bottom corner, polite live region, never blocks the page). Enrichment is OPT-IN: after an
+ * import the card only offers it, and says plainly that the finding text is sent to Gemini; nothing runs until the user
+ * presses the button. With AI switched off on the server (no key, `ai_enabled: false`) the button is disabled with the reason.
+ */
+export function EnrichmentCard({ state, onStart, onClose }: { state: EnrichState | null; onStart: () => void; onClose: () => void }) {
   const { t, n } = useI18n();
+  const { aiEnabled, model } = useAiSettings();
   if (!state) return null;
+  const finished = state.phase === 'finished';
   return (
     <div className="fixed start-[calc(var(--sidebar-w)+24px)] bottom-6 z-toast w-80 rounded-lg border border-hairline bg-raised p-4 shadow-3" data-testid="enrich-card">
       <div className="flex items-start gap-3">
-        <span aria-hidden="true" className={cx('mt-0.5 grid size-8 shrink-0 place-items-center rounded-pill', state.finished ? 'bg-success-tint text-success' : 'bg-accent-tint text-accent')}>
-          {state.finished ? <Icon name="check-circle" width={18} height={18} /> : <Glyph name="refresh" size={16} className="animate-spin" />}
+        <span aria-hidden="true" className={cx('mt-0.5 grid size-8 shrink-0 place-items-center rounded-pill', finished ? 'bg-success-tint text-success' : 'bg-accent-tint text-accent')}>
+          {finished ? <Icon name="check-circle" width={18} height={18} /> : <Glyph name="refresh" size={16} className={state.phase === 'running' ? 'animate-spin' : undefined} />}
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-md font-semibold text-heading">{t('scr.report-wiz-import.enrich.title')}</p>
           <p role="status" aria-live="polite" className="text-sm text-muted">
-            {state.finished ? t('scr.report-wiz-import.enrich.done', { count: n(state.total) }) : t('scr.report-wiz-import.enrich.progress', { done: n(state.done), total: n(state.total) })}
+            {state.phase === 'offer'
+              ? t('scr.report-wiz-import.enrich.offer', { count: n(state.total) })
+              : finished
+                ? t('scr.report-wiz-import.enrich.done', { count: n(state.total) })
+                : t('scr.report-wiz-import.enrich.progress', { done: n(state.done), total: n(state.total) })}
           </p>
         </div>
         <button type="button" onClick={onClose} aria-label={t('scr.report-wiz-import.enrich.dismiss')} className="-m-1 grid size-7 shrink-0 place-items-center rounded-sm text-muted hover:bg-hover hover:text-heading">
           <Icon name="x" width={16} height={16} />
         </button>
       </div>
-      <ProgressBar className="mt-3" value={state.done} max={state.total} label={t('scr.report-wiz-import.enrich.title')} tone={state.finished ? 'success' : 'accent'} />
-      <p className="mt-2 text-xs text-muted">{t('scr.report-wiz-import.enrich.note')}</p>
+      {state.phase === 'offer' ? (
+        <>
+          <p className="mt-3 text-xs text-muted" data-testid="enrich-consent">
+            {aiEnabled ? t('scr.report-wiz-import.enrich.consent', { model }) : t('scr.report-wiz-import.enrich.off')}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" variant="primary" disabled={!aiEnabled} onClick={onStart}>
+              {t('scr.report-wiz-import.enrich.start')}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={onClose}>
+              {t('scr.report-wiz-import.enrich.notNow')}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <ProgressBar className="mt-3" value={state.done} max={state.total} label={t('scr.report-wiz-import.enrich.title')} tone={finished ? 'success' : 'accent'} />
+          <p className="mt-2 text-xs text-muted">{t('scr.report-wiz-import.enrich.note')}</p>
+        </>
+      )}
     </div>
   );
 }
@@ -168,6 +197,11 @@ export function MemoryPanel({ report }: { report: MemoryReport | null }) {
         ))}
       </dl>
       {(loose > 0 || unmatched > 0) && <p className="mt-3 text-sm text-muted">{t('scr.report-wiz-import.memory.next', { loose: n(loose), unmatched: n(unmatched) })}</p>}
+      {report.staleSkipped && (
+        <p className="mt-2 text-sm text-warning" data-testid="memory-stale-guard">
+          {t('scr.report-wiz-import.memory.staleGuard')}
+        </p>
+      )}
     </Card>
   );
 }

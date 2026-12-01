@@ -1,6 +1,8 @@
 import { useCallback, useReducer } from 'react';
 import type { MessageKey } from '../../../i18n';
-import { EXTRA_NOTES } from '../../../mocks/ext-report-core';
+import { PRIORITY_VALUES, priorityRank } from '../../../lib/priority';
+import { AI_RECS_MARK, EXTRA_NOTES, WAS_TEMP_ACTIONED_IDS } from '../../../mocks/ext-report-core';
+import { useReportStore } from '../../_lib/reportStore';
 import {
   SEVERITIES,
   SEVERITY_RANK,
@@ -44,6 +46,10 @@ export interface WorkFinding extends Omit<Finding, 'evidence'> {
   history: HistoryItem[];
   /** Set by "AI enrich": texts were rewritten and still need a human read. */
   aiEnriched: boolean;
+  /** Legacy `_wasTempActioned`: the finding was temporarily excepted in the PREVIOUS report and is active again (reminder banner). */
+  wasTempActioned?: boolean;
+  /** The fixture id this finding started as. Survives an ID rewrite (category change) so the session mirror can find it again. */
+  originId?: string;
 }
 
 export function toWork(f: Finding): WorkFinding {
@@ -52,7 +58,35 @@ export function toWork(f: Finding): WorkFinding {
   if (f.notes) notesList.push({ id: `${f.id}-n0`, author: f.owner, at: f.updatedAt, text: f.notes });
   seeded.forEach((n, i) => notesList.push({ id: `${f.id}-n${i + 1}`, author: n.author, at: n.at, text: n.text }));
   const history: HistoryItem[] = f.exception ? [{ id: `${f.id}-h0`, at: `${f.exception.date}T09:00:00+02:00`, by: f.exception.by, kind: f.exception.kind, reason: f.exception.reason }] : [];
-  return { ...f, evidence: [...f.evidence], notesList, history, aiEnriched: false };
+  return { ...f, evidence: [...f.evidence], notesList, history, aiEnriched: isEnriched(f), originId: f.id, ...(f.state === 'normal' && WAS_TEMP_ACTIONED_IDS.includes(f.id) ? { wasTempActioned: true } : {}) };
+}
+
+/**
+ * The workspace's starting list: the fixtures with the state the user already gave them in this session (see `seedFindings`),
+ * found again by their ORIGINAL id so a finding whose id was rewritten by a category change is not lost on a route change.
+ */
+export function seedWorkFindings(source: readonly Finding[]): Finding[] {
+  const { findings, exceptions } = useReportStore.getState();
+  const rows = new Map(findings.map((r) => [r.from ?? r.id, r]));
+  return source.flatMap((f) => {
+    const row = rows.get(f.id);
+    if (!row) return [];
+    const { exception: _fixtureException, ...rest } = f;
+    void _fixtureException;
+    const exception = row.state === 'normal' ? undefined : (exceptions[row.id] ?? f.exception);
+    return [{ ...rest, ...(row.id !== f.id ? { id: row.id, category: row.id.slice(0, row.id.indexOf('-')) as Category } : {}), severity: row.severity, state: row.state, ...(exception ? { exception } : {}) }];
+  });
+}
+
+/** Legacy enrichment marker: the first recommendation is the AI remediation summary. */
+export const isEnriched = (f: { recommendations: readonly string[] }): boolean => (f.recommendations[0] ?? '').startsWith(AI_RECS_MARK);
+
+/** Which findings batch enrichment works on: they need recommendations, and skip ones already summarised or only holding the generic fallback (findings.js 1993-2003, wizi.js 2494). */
+export function enrichable(f: { recommendations: readonly string[] }): boolean {
+  if (f.recommendations.length === 0) return false;
+  if (isEnriched(f)) return false;
+  if (f.recommendations.length === 1 && (f.recommendations[0] ?? '').startsWith('לטפל בממצא')) return false;
+  return true;
 }
 
 export const isDismissed = (f: { state: FindingState }): boolean => f.state !== 'normal';
@@ -108,7 +142,7 @@ export function activeFilterGroups(f: Filters): number {
 export function sortRows(rows: readonly WorkFinding[], sorting: ReadonlyArray<{ id: string; desc: boolean }>): WorkFinding[] {
   const s = sorting[0];
   if (!s) return [...rows];
-  const val = (f: WorkFinding): string => (s.id === 'severity' ? String(SEVERITY_RANK[f.severity]) : s.id === 'title' ? f.title.toLowerCase() : s.id === 'owner' ? f.owner : s.id === 'priority' ? f.priority : f.id);
+  const val = (f: WorkFinding): string => (s.id === 'severity' ? String(SEVERITY_RANK[f.severity]) : s.id === 'title' ? f.title.toLowerCase() : s.id === 'owner' ? f.owner : s.id === 'priority' ? String(priorityRank(f.priority)) : s.id === 'category' ? f.category : f.id);
   const dir = s.desc ? -1 : 1;
   return [...rows].sort((a, b) => dir * val(a).localeCompare(val(b), undefined, { numeric: true }));
 }
@@ -131,18 +165,61 @@ export function nextId(category: Category, list: readonly { id: string }[]): str
   return `${category}-${String(max + 1).padStart(3, '0')}`;
 }
 
-const PRIORITY_RANK = (p: string): number => {
-  const m = /^P(\d)$/.exec(p);
-  return m ? Number(m[1]) : 9;
-};
+/**
+ * Id of an EXISTING finding after its category changed (legacy findings.js 1083-1093, "edit mode: the ID follows the
+ * category"): the next free number of the new category, or the original id again when the category is put back.
+ */
+export function idForCategory(category: Category, current: { id: string; category: Category }, list: readonly { id: string }[]): string {
+  if (current.category === category) return current.id;
+  return nextId(
+    category,
+    list.filter((f) => f.id !== current.id),
+  );
+}
 
-/** The auto-picked Golden 5: scoring findings by severity, then priority, then affected resources. */
-export function pickGolden5(list: readonly { id: string; severity: Severity; priority: string; resourceCount: number; state: FindingState }[], count = 5): string[] {
+/**
+ * Bulk category change (legacy findings.js 1945-1966): every selected finding takes the new category AND the new id prefix,
+ * numbered from the next free slot of that category (in list order), so ids stay unique and no other finding is renumbered.
+ * Deleting never renumbers (documented drop, see the parity note: ids are referenced by duplicates, the regression table,
+ * product memory and the PDF anchors).
+ */
+export function recategorize<T extends { id: string; category: Category }>(list: readonly T[], ids: ReadonlySet<string>, category: Category): { list: T[]; idMap: Map<string, string> } {
+  const idMap = new Map<string, string>();
+  let next: T[] = [...list];
+  for (const f of list) {
+    if (!ids.has(f.id) || f.category === category) continue;
+    const id = nextId(category, next);
+    idMap.set(f.id, id);
+    next = next.map((x) => (x.id === f.id ? { ...x, id, category } : x));
+  }
+  return { list: next, idMap };
+}
+
+/**
+ * The Golden 5, EXACTLY as the report builder picks it (legacy export.js `buildGolden5Html`, decision 4: automatic, no input):
+ * findings without an active exception (so neither excluded, acknowledged nor temporary), stable-sorted by severity weight
+ * (critical first) in LIST order, top 5. The preview must equal the PDF, so no extra tie-breaker is applied here.
+ */
+export function pickGolden5(list: readonly { id: string; severity: Severity; state: FindingState }[], count = 5): string[] {
   return list
     .filter((f) => f.state === 'normal')
-    .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || PRIORITY_RANK(a.priority) - PRIORITY_RANK(b.priority) || b.resourceCount - a.resourceCount || a.id.localeCompare(b.id))
+    .map((f, i) => ({ f, i }))
+    .sort((a, b) => SEVERITY_RANK[a.f.severity] - SEVERITY_RANK[b.f.severity] || a.i - b.i)
     .slice(0, count)
-    .map((f) => f.id);
+    .map(({ f }) => f.id);
+}
+
+/** Text of "copy finding" (legacy findings.js 499-530): id, title, severity, category, description, impact and recommendations, labelled in the UI language. */
+export function findingCopyText(f: Pick<WorkFinding, 'id' | 'title' | 'severity' | 'category' | 'description' | 'impact' | 'recommendations'>, t: (key: MessageKey) => string): string {
+  return [
+    `${t('scr.report-findings.copy.id')}: ${f.id}`,
+    `${t('scr.report-findings.copy.title')}: ${f.title}`,
+    `${t('scr.report-findings.copy.severity')}: ${t(`severity.${f.severity}` as MessageKey)}`,
+    `${t('scr.report-findings.copy.category')}: ${f.category}`,
+    `${t('scr.report-findings.copy.description')}: ${f.description}`,
+    `${t('scr.report-findings.copy.impact')}: ${f.impact}`,
+    `${t('scr.report-findings.copy.recommendations')}: ${f.recommendations.join('; ')}`,
+  ].join('\n');
 }
 
 export function initials(name: string): string {
@@ -178,6 +255,9 @@ function reducer(list: WorkFinding[], a: Action): WorkFinding[] {
         set.has(f.id)
           ? {
               ...f,
+              // An explicit user action settles the loose match and makes the "was temporary last time" reminder stale (findings.js 595-610).
+              looseMatch: false,
+              wasTempActioned: false,
               state: STATE_OF_KIND[a.kind],
               exception: { kind: a.kind, reason: a.reason, by: CURRENT_USER, date: a.at.slice(0, 10) },
               history: [{ id: `${f.id}-h${f.history.length}`, at: a.at, by: CURRENT_USER, kind: a.kind, reason: a.reason }, ...f.history],
@@ -191,7 +271,7 @@ function reducer(list: WorkFinding[], a: Action): WorkFinding[] {
         if (!set.has(f.id)) return f;
         const { exception: _removed, ...rest } = f;
         void _removed;
-        return { ...rest, state: 'normal' as const, history: [{ id: `${f.id}-h${f.history.length}`, at: a.at, by: CURRENT_USER, kind: 'restore' as const, reason: '' }, ...f.history] };
+        return { ...rest, looseMatch: false, state: 'normal' as const, history: [{ id: `${f.id}-h${f.history.length}`, at: a.at, by: CURRENT_USER, kind: 'restore' as const, reason: '' }, ...f.history] };
       });
     }
     case 'remove': {
@@ -232,7 +312,8 @@ export function useWorkspace(initial: readonly Finding[]): Workspace {
   };
 }
 
-export const PRIORITY_OPTIONS: readonly Priority[] = ['P1', 'P2', 'P3', 'P4'];
+/** The five stored priority tiers (legacy Hebrew strings); display via `priorityCode` / `priorityLabel` (src/lib/priority.ts). */
+export const PRIORITY_OPTIONS: readonly Priority[] = PRIORITY_VALUES;
 
 export const KIND_LABEL: Record<ExceptionKind, MessageKey> = {
   exclude: 'scr.report-findings.dismiss.exclude',

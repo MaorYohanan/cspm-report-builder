@@ -3,7 +3,7 @@ import { useI18n, type MessageKey } from '../../../i18n';
 import { CategoryBadge, SeverityBadge } from '../../../kit/data';
 import { Button, Field, Input, Select, Switch, Textarea } from '../../../kit/forms';
 import { Drawer, confirm } from '../../../kit/overlays';
-import { CATEGORIES, PRIORITIES, SEVERITIES, type Category, type Priority, type Severity } from '../../../mocks';
+import { CATEGORIES, SEVERITIES, type Category, type Severity } from '../../../mocks';
 import type { FullTemplate } from '../../../mocks/ext-governance-admin';
 import { EMPTY_TEMPLATE, draftOfTemplate, validateTemplate, type TemplateDraft, type TemplateProblem } from './templates';
 import { LtrTitle } from '../../governance/_parts/common/bits';
@@ -90,27 +90,21 @@ export function TemplateDrawer({ open, session, onOpenChange, template, all, onS
           <Field label={t('scr.admin-templates.field.name')} required error={err(errors.name, 'name')} hint={t('scr.admin-templates.field.nameHint')}>
             <Input ref={nameRef} maxLength={220} value={draft.name} onChange={(e) => patch({ name: e.target.value })} />
           </Field>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 gap-4">
             <Field label={t('scr.admin-templates.field.category')}>
               <Select value={draft.category} onValueChange={(v) => patch({ category: v as Category })} options={CATEGORIES.map((c) => ({ value: c, label: c }))} />
             </Field>
             <Field label={t('scr.admin-templates.field.severity')}>
               <Select value={draft.severity} onValueChange={(v) => patch({ severity: v as Severity })} options={SEVERITIES.map((s) => ({ value: s, label: t(`severity.${s}`) }))} />
             </Field>
-            <Field label={t('scr.admin-templates.field.priority')}>
-              <Select value={draft.priority} onValueChange={(v) => patch({ priority: v as Priority })} options={PRIORITIES.map((p) => ({ value: p, label: p }))} />
-            </Field>
           </div>
-          <Field label={t('scr.admin-templates.field.owner')} showOptional>
-            <Input value={draft.owner} onChange={(e) => patch({ owner: e.target.value })} />
-          </Field>
         </section>
 
         <section aria-label={t('scr.admin-templates.drawer.content')} className="flex flex-col gap-4">
           <Field label={t('scr.admin-templates.field.title')} required error={err(errors.title, 'title')} hint={t('scr.admin-templates.field.titleHint')}>
             <Input ref={titleRef} dir="ltr" spellCheck={false} className="text-start" maxLength={520} value={draft.title} onChange={(e) => patch({ title: e.target.value })} />
           </Field>
-          <Field label={t('scr.admin-templates.field.description')} showOptional hint={t('scr.admin-templates.field.placeholdersHint')}>
+          <Field label={t('scr.admin-templates.field.description')} showOptional >
             <Textarea dir="auto" rows={3} value={draft.description} onChange={(e) => patch({ description: e.target.value })} />
           </Field>
           <Field label={t('scr.admin-templates.field.impact')} showOptional>
@@ -118,12 +112,6 @@ export function TemplateDrawer({ open, session, onOpenChange, template, all, onS
           </Field>
           <Field label={t('scr.admin-templates.field.recommendations')} showOptional>
             <Textarea dir="auto" rows={3} value={draft.recommendations} onChange={(e) => patch({ recommendations: e.target.value })} />
-          </Field>
-          <Field label={t('scr.admin-templates.field.technical')} showOptional hint={t('scr.admin-templates.field.technicalHint')}>
-            <Textarea dir="ltr" spellCheck={false} rows={3} className="font-mono text-sm" value={draft.technical} onChange={(e) => patch({ technical: e.target.value })} />
-          </Field>
-          <Field label={t('scr.admin-templates.field.policies')} showOptional>
-            <Textarea dir="ltr" spellCheck={false} rows={2} className="text-start" value={draft.policies} onChange={(e) => patch({ policies: e.target.value })} />
           </Field>
         </section>
 

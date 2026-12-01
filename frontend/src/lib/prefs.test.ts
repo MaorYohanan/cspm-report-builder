@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyToDocument, DEFAULT_PREFS, dirFor, KEYS, LEGACY_KEYS, LEGACY_THEME_ALIASES, migrateLegacyTheme, normalizeThemePref, readPrefs, resolveTheme, THEME_PREFS, usePrefs } from './prefs';
+import { applyToDocument, DEFAULT_PREFS, dirFor, KEYS, LEGACY_KEYS, LEGACY_STORAGE_KEYS, LEGACY_THEME_ALIASES, migrateLegacyTheme, normalizeThemePref, readLegacyPrefs, readPrefs, resolveTheme, THEME_PREFS, usePrefs } from './prefs';
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const data = { ...initial };
@@ -100,5 +100,73 @@ describe('theme resolution and document attributes', () => {
     applyToDocument({ theme: 'light', density: 'comfortable', lang: 'he' }, false, el);
     expect(el.dir).toBe(dirFor('he'));
     expect(el.dir).toBe('rtl');
+  });
+});
+
+describe('legacy localStorage keys (read-compatible)', () => {
+  it('registers every key the legacy app writes, with the exact legacy names', () => {
+    expect(LEGACY_STORAGE_KEYS).toEqual({
+      theme: 'cspm_theme',
+      lang: 'ui-lang',
+      productsViewMode: 'products-view-mode',
+      reportAutosave: 'cspm_report_autosave',
+      reportDefaults: 'cspm_report_defaults',
+      aiModel: 'cspm.aiModel',
+      exportPdfLang: 'export-pdf-lang',
+      exportGolden5: 'export-golden5-enabled',
+      exportSeveritySort: 'export-severity-sort-enabled',
+      wiziPresets: 'cspm_wizi_presets',
+      sidebarCollapsed: 'cspm_sidebar_collapsed',
+    });
+  });
+
+  it('empty storage gives the legacy defaults (Golden 5 on, severity sort off, he, grid)', () => {
+    expect(readLegacyPrefs(memoryStorage())).toEqual({
+      productsViewMode: 'grid',
+      aiModel: '',
+      exportPdfLang: 'he',
+      exportGolden5: true,
+      exportSeveritySort: false,
+      sidebarCollapsed: false,
+      reportAutosave: null,
+      reportDefaults: null,
+      wiziPresets: [],
+    });
+  });
+
+  it('reads stored legacy values and never writes or deletes', () => {
+    const s = memoryStorage({
+      'products-view-mode': 'list',
+      'cspm.aiModel': 'gemini-2.5-flash',
+      'export-pdf-lang': 'en',
+      'export-golden5-enabled': 'false',
+      'export-severity-sort-enabled': 'true',
+      cspm_sidebar_collapsed: 'true',
+      cspm_report_autosave: '{"meta":{"client":"Acme"},"findings":[]}',
+      cspm_report_defaults: '{"report-client":"Acme","report-env-stage":"prod,dev"}',
+      cspm_wizi_presets: '[{"name":"p1"}]',
+    });
+    const before = JSON.stringify(s.data);
+    const p = readLegacyPrefs(s);
+    expect(p).toMatchObject({ productsViewMode: 'list', aiModel: 'gemini-2.5-flash', exportPdfLang: 'en', exportGolden5: false, exportSeveritySort: true, sidebarCollapsed: true });
+    expect(p.reportAutosave).toEqual({ meta: { client: 'Acme' }, findings: [] });
+    expect(p.reportDefaults).toEqual({ 'report-client': 'Acme', 'report-env-stage': 'prod,dev' });
+    expect(p.wiziPresets).toEqual([{ name: 'p1' }]);
+    expect(JSON.stringify(s.data)).toBe(before);
+  });
+
+  it('survives corrupt JSON, wrong types and a throwing storage', () => {
+    const p = readLegacyPrefs(memoryStorage({ cspm_report_autosave: '{oops', cspm_report_defaults: '[1,2]', cspm_wizi_presets: '{"a":1}', 'export-pdf-lang': 'fr', 'export-golden5-enabled': 'maybe' }));
+    expect(p.reportAutosave).toBeNull();
+    expect(p.reportDefaults).toBeNull();
+    expect(p.wiziPresets).toEqual([]);
+    expect(p.exportPdfLang).toBe('he');
+    expect(p.exportGolden5).toBe(true);
+    const throwing = {
+      getItem: () => {
+        throw new Error('denied');
+      },
+    };
+    expect(readLegacyPrefs(throwing).exportGolden5).toBe(true);
   });
 });

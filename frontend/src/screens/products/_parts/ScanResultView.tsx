@@ -2,6 +2,8 @@ import { useI18n } from '../../../i18n';
 import { Badge, Banner, StatCard } from '../../../kit/data';
 import { WIZ_QUERY_TYPE_BY_ID, loc, type ScanQueryResult, type ScanResult } from '../../../mocks';
 import { cx } from '../../../kit/shared/cx';
+import { useScreenState } from '../../_lib';
+import { UnmatchedMemoryPanel } from './UnmatchedMemoryPanel';
 
 const STATUS: Record<ScanResult['status'], { tone: 'success' | 'warning' | 'danger' | 'accent'; icon: 'check-circle' | 'alert-triangle' | 'x-circle' | 'clock' }> = {
   done: { tone: 'success', icon: 'check-circle' },
@@ -28,6 +30,7 @@ const TYPE_ICON: Record<ScanQueryResult['status'], 'check-circle' | 'x-circle' |
  */
 export function ScanResultView({ scan }: { scan: ScanResult }) {
   const { t, tp, n, lang } = useI18n();
+  const { canWrite } = useScreenState();
   const failedTypes = scan.queryTypes.filter((q) => q.status === 'failed');
   const headline =
     scan.status === 'partial'
@@ -42,6 +45,8 @@ export function ScanResultView({ scan }: { scan: ScanResult }) {
       <Banner tone={headline.tone} title={headline.title}>
         {headline.body}
       </Banner>
+
+      {scan.status !== 'running' && scan.status !== 'failed' && <UnmatchedMemoryPanel scanId={scan.id} canWrite={canWrite} />}
 
       <div className="grid grid-cols-3 gap-3">
         <StatCard label={t('scr.product-scans.result.fetched')} value={n(scan.fetched)} />

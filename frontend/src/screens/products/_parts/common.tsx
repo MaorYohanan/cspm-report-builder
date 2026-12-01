@@ -2,7 +2,7 @@ import type { SVGProps } from 'react';
 import { useI18n } from '../../../i18n';
 import { Badge } from '../../../kit/data';
 import { cx } from '../../../kit/shared/cx';
-import type { ProductVersion } from '../../../mocks';
+import type { ProductVersion, ScanStatus } from '../../../mocks';
 
 /* Small glyphs the kit icon sets do not have. Direction-neutral unless noted. */
 const PATHS = {
@@ -45,4 +45,24 @@ export function VersionStatusBadge({ status }: { status: ProductVersion['status'
 /** Three bold dots (the kit "more" glyph is too faint at 1.6px stroke). */
 export function MoreIcon({ size = 18 }: { size?: number }) {
   return <LocalIcon name="more" size={size} strokeWidth={3} />;
+}
+
+const PIPELINE_STATUS: Record<ScanStatus, { tone: 'danger' | 'warning' | 'success' | 'neutral'; icon: 'alert-triangle' | 'clock' | 'check-circle' | 'minus' }> = {
+  overdue: { tone: 'danger', icon: 'alert-triangle' },
+  dueThisMonth: { tone: 'warning', icon: 'clock' },
+  ok: { tone: 'success', icon: 'check-circle' },
+  noScans: { tone: 'neutral', icon: 'minus' },
+};
+
+/**
+ * Pipeline status in the legacy vocabulary: Overdue / Due this month / Upcoming / Never scanned (the backend's `upcoming` is the
+ * "everything is fine" bucket and "never scanned" means no PUBLISHED version). One chip for the registry, the scans tab and Overview.
+ */
+export function ScanStatusChip({ status }: { status: ScanStatus }) {
+  const { t } = useI18n();
+  return (
+    <Badge tone={PIPELINE_STATUS[status].tone} icon={PIPELINE_STATUS[status].icon}>
+      {t(`scr.pipeline.status.${status}`)}
+    </Badge>
+  );
 }

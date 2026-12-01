@@ -1,8 +1,8 @@
-import { useI18n } from '../../../i18n';
+import { useI18n, type MessageKey } from '../../../i18n';
 import { Badge, SeverityBadge } from '../../../kit/data';
 import { Button, Checkbox } from '../../../kit/forms';
 import { WIZ_QUERY_TYPE_BY_ID } from '../../../mocks';
-import type { WizRow } from '../../../mocks/ext-import-export';
+import { exclusionOf, type WizDetail, type WizRow } from '../../../mocks/ext-import-export';
 import { useSelectable, useWiz } from './ctx';
 import { Glyph } from './shared/icons';
 
@@ -12,17 +12,43 @@ interface RowsTableProps {
   onSelectedChange: (next: ReadonlySet<string>) => void;
   ariaLabel: string;
   className?: string;
+  /** By-id rows are imported as Wiz returns them: no rule or built-in filter applies, so nothing is flagged or blocked. */
+  byId?: boolean;
+}
+
+/** One type-specific fact of a row ("CVSS 9.8", "Exploit: yes"): the label comes from the key, booleans from yes / no. */
+export function DetailLine({ details, ruleId }: { details: readonly WizDetail[]; ruleId: string }) {
+  const { t } = useI18n();
+  const text = (d: WizDetail): string => {
+    if (d.key === 'exploit' || d.key === 'fix') return t(d.value === 'yes' ? 'scr.report-wiz-import.detail.yes' : 'scr.report-wiz-import.detail.no');
+    if (d.key === 'remediation') return t(`scr.report-wiz-import.detail.remediation.${d.value}` as MessageKey);
+    if (d.key === 'result') return t(`scr.report-wiz-import.result.${d.value}` as MessageKey);
+    return d.value;
+  };
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted" data-testid="row-details">
+      <span>
+        {t('scr.report-wiz-import.detail.ruleId')}: <bdi dir="ltr" className="font-mono">{ruleId}</bdi>
+      </span>
+      {details.map((d) => (
+        <span key={d.key}>
+          {t(`scr.report-wiz-import.detail.${d.key}` as MessageKey)}: <bdi dir="ltr" className="font-mono">{text(d)}</bdi>
+        </span>
+      ))}
+    </span>
+  );
 }
 
 /**
- * Result rows of one Wiz query: select checkbox, severity, title with resource, status and the per-row "ignore in Wiz"
- * action. That action exists ONLY for query types whose registry entry has `ignoreInWiz` (never networkExposures or
- * malware): the capability is read from the registry, not hard-coded here.
+ * Result rows of one Wiz query: select checkbox, severity, title with resource and a per-type detail line, status (CSPM:
+ * result) and the per-row "ignore in Wiz" action. That action exists ONLY for query types whose registry entry has
+ * `ignoreInWiz` (never networkExposures or malware): the capability is read from the registry, not hard-coded here.
+ * A row the built-in filter or an active rule excludes is shown dimmed with the reason and cannot be picked.
  */
-export function RowsTable({ rows, selected, onSelectedChange, ariaLabel, className }: RowsTableProps) {
+export function RowsTable({ rows, selected, onSelectedChange, ariaLabel, className, byId = false }: RowsTableProps) {
   const { t } = useI18n();
   const { canWrite, connected, imported, ignored, ignoreRow } = useWiz();
-  const selectable = useSelectable();
+  const selectable = useSelectable({ byId });
   const pickable = rows.filter(selectable);
   const selectedHere = pickable.filter((r) => selected.has(r.id));
   const allOn = pickable.length > 0 && selectedHere.length === pickable.length;
@@ -68,10 +94,11 @@ export function RowsTable({ rows, selected, onSelectedChange, ariaLabel, classNa
           {rows.map((r) => {
             const isImported = imported.has(r.id);
             const isIgnored = ignored.has(r.id);
-            const dim = isImported || isIgnored;
+            const why = byId ? null : exclusionOf(r);
+            const dim = isImported || isIgnored || why !== null;
             const canIgnore = WIZ_QUERY_TYPE_BY_ID.get(r.typeId)?.ignoreInWiz === true;
             return (
-              <tr key={r.id} data-row-id={r.id} className={dim ? 'border-b border-hairline bg-sunken text-dimmed last:border-b-0' : 'border-b border-hairline last:border-b-0 hover:bg-hover'}>
+              <tr key={r.id} data-row-id={r.id} data-excluded={why ?? undefined} className={dim ? 'border-b border-hairline bg-sunken text-dimmed last:border-b-0' : 'border-b border-hairline last:border-b-0 hover:bg-hover'}>
                 <td className="px-3 py-2.5 align-middle">
                   <Checkbox aria-label={t('scr.report-wiz-import.rows.select', { title: r.title })} checked={selected.has(r.id)} disabled={dim} onCheckedChange={(on) => toggleOne(r.id, on)} />
                 </td>
@@ -93,6 +120,7 @@ export function RowsTable({ rows, selected, onSelectedChange, ariaLabel, classNa
                         {r.subscription}
                       </bdi>
                     </span>
+                    <DetailLine details={r.details} ruleId={r.ruleId} />
                   </div>
                 </td>
                 <td className="px-2 py-2.5 align-middle">
@@ -100,8 +128,12 @@ export function RowsTable({ rows, selected, onSelectedChange, ariaLabel, classNa
                     <Badge tone="success" icon="check-circle">{t('scr.report-wiz-import.rows.imported')}</Badge>
                   ) : isIgnored ? (
                     <Badge tone="neutral" icon="ban">{t('scr.report-wiz-import.rows.ignored')}</Badge>
+                  ) : why === 'builtin' ? (
+                    <Badge tone="warning" icon="ban" title={t('scr.report-wiz-import.exclusion.builtinHint')}>{t('scr.report-wiz-import.exclusion.builtin')}</Badge>
+                  ) : why === 'rule' ? (
+                    <Badge tone="warning" icon="ban" title={t('scr.report-wiz-import.exclusion.ruleHint')}>{t('scr.report-wiz-import.exclusion.rule')}</Badge>
                   ) : (
-                    <span className="text-sm text-muted">{t(`scr.report-wiz-import.status.${r.status}`)}</span>
+                    <span className="text-sm text-muted">{r.result ? t(`scr.report-wiz-import.result.${r.result}` as MessageKey) : t(`scr.report-wiz-import.status.${r.status}`)}</span>
                   )}
                 </td>
                 <td className="px-3 py-2.5 text-end align-middle">

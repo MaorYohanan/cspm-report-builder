@@ -1,31 +1,55 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetDialogs } from '../../kit/overlays/dialogStore';
 import { toast } from '../../kit/overlays';
+import { useAiSettings } from '../../lib/aiSettings';
 import { WIZ_QUERY_TYPES, wizTypesFor } from '../../mocks';
-import { installDom, mountScreen } from './_parts-import/testHarness';
+import { WIZ_ID_EXAMPLES, bulkRowsFor, countExclusions, lookupWizId } from '../../mocks/ext-import-export';
+import { WIZ_PRESETS_KEY } from '../../mocks/wiz';
+import { installDom, mountScreen, translator } from './_parts-import/testHarness';
 
 installDom();
 afterEach(() => {
   resetDialogs();
   toast.dismiss();
   vi.useRealTimers();
+  useAiSettings.setState({ aiEnabled: true });
 });
 
 const PATH = '/mock/report/wiz-import';
+type T = ReturnType<typeof translator>;
 
 async function stepTime(ms: number): Promise<void> {
   for (let t = 0; t < ms; t += 150) await act(async () => void vi.advanceTimersByTime(150));
 }
 
-/** Runs a bulk import with every default and waits for the result cards. */
+/** Types the subscription as free text and accepts it with Enter (the typed text is the first suggestion). */
+async function typeScope(user: UserEvent, T: T, text = 'acme-prod'): Promise<void> {
+  const input = await screen.findByLabelText(T('scr.report-wiz-import.scope.label'));
+  await user.click(input);
+  await user.type(input, `${text}{Enter}`);
+}
+
+/** Ticks every scoped type, types the subscription and opens the "how to land" dialog of a bulk run. */
 async function runBulk(url = PATH, lang: 'he' | 'en' = 'he') {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const ctx = mountScreen(url, lang, (ms) => vi.advanceTimersByTime(ms));
   const { user, T } = ctx;
-  await user.click(await screen.findByRole('button', { name: T('scr.report-wiz-import.bulk.run.start') }));
+  await user.click(await screen.findByRole('button', { name: T('scr.report-wiz-import.types.all') }));
+  await typeScope(user, T);
+  await user.click(screen.getByRole('button', { name: T('scr.report-wiz-import.bulk.run.start') }));
   const dialog = await screen.findByRole('dialog');
   return { ...ctx, dialog, advance: stepTime };
+}
+
+/** Starts the run with "keep existing" and waits for the result cards. */
+async function bulkResults(url = PATH, lang: 'he' | 'en' = 'he') {
+  const ctx = await runBulk(url, lang);
+  await ctx.user.click(within(ctx.dialog).getByRole('button', { name: ctx.T('scr.report-wiz-import.bulk.mode.continueKeep') }));
+  await ctx.advance(9000);
+  const results = await screen.findByTestId('bulk-results');
+  return { ...ctx, results };
 }
 
 describe('wiz import: smoke per state in both languages', () => {
@@ -55,13 +79,21 @@ describe('wiz import: connection states', () => {
     expect(screen.getByRole('button', { name: T('scr.report-wiz-import.bulk.run.start') })).toBeDisabled();
   });
 
+  it('not configured: explains that an admin sets the Wiz credentials, with no retry', async () => {
+    const { T } = mountScreen(`${PATH}?wiz=not-configured`, 'en');
+    expect(await screen.findByText(T('scr.report-wiz-import.conn.notConfigured.title'))).toBeInTheDocument();
+    expect(screen.getByText(/WIZI_CLIENT_ID/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: T('scr.report-wiz-import.conn.retry') })).toBeNull();
+    expect(screen.getByRole('button', { name: T('scr.report-wiz-import.bulk.run.start') })).toBeDisabled();
+  });
+
   it('unreachable: retry re-checks and restores the connection', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { user, T } = mountScreen(`${PATH}?wiz=unreachable`, 'he', (ms) => vi.advanceTimersByTime(ms));
     expect(await screen.findByText(T('scr.report-wiz-import.conn.down.title'))).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: T('scr.report-wiz-import.conn.retry') }));
     await stepTime(1200);
-    await waitFor(() => expect(screen.getByRole('button', { name: T('scr.report-wiz-import.bulk.run.start') })).toBeEnabled());
+    await waitFor(() => expect(screen.queryByText(T('scr.report-wiz-import.conn.down.title'))).toBeNull());
   });
 
   it('viewers cannot start an import', async () => {
@@ -79,17 +111,107 @@ describe('wiz import: mode switching keeps state', () => {
     await user.click(screen.getByRole('radio', { name: T('scr.report-wiz-import.mode.byId') }));
     expect(screen.getByLabelText(T('scr.report-wiz-import.byId.label'))).toHaveValue('abcd1234');
   });
+});
 
-  it('by-id rejects a malformed id and reports a missing one', async () => {
-    const { user, T } = mountScreen(`${PATH}?mode=by-id`);
+describe('wiz import: by id', () => {
+  it('free text is allowed: the ID format is only a hint and the search still runs', async () => {
+    const { user, T } = mountScreen(`${PATH}?mode=by-id`, 'en');
     const input = await screen.findByLabelText(T('scr.report-wiz-import.byId.label'));
     await user.type(input, 'not an id');
+    expect(await screen.findByText(T('scr.report-wiz-import.byId.textHint'))).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: T('scr.report-wiz-import.byId.fetch') }));
-    expect((await screen.findAllByText(T('scr.report-wiz-import.byId.invalid'))).length).toBeGreaterThan(0);
+    expect(await screen.findByText(T('scr.report-wiz-import.byId.notFoundTitle'))).toBeInTheDocument();
+  });
+
+  it('states that nothing is filtered on this path (no rules, no built-in filter, no duplicate merge)', async () => {
+    const { T } = mountScreen(`${PATH}?mode=by-id`, 'en');
+    expect(await screen.findByTestId('byid-no-exclusion')).toHaveTextContent(T('scr.report-wiz-import.byId.noFilterBody'));
+  });
+
+  it('a rule id gives a list of 5 per page with an import button on every row', async () => {
+    const { user, T } = mountScreen(`${PATH}?mode=by-id`, 'en');
+    const found = lookupWizId('bucket', null);
+    if (found.kind !== 'found') throw new Error('fixture');
+    expect(found.rows.length).toBeGreaterThan(5);
+    await user.type(await screen.findByLabelText(T('scr.report-wiz-import.byId.label')), 'bucket{Enter}');
+    const list = await screen.findByTestId('byid-results');
+    expect(within(list).getAllByRole('listitem')).toHaveLength(5);
+    for (const b of within(list).getAllByRole('button', { name: T('scr.report-wiz-import.byId.import') })) expect(b).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: T('kit.data.pagination.next') }));
+    expect(within(await screen.findByTestId('byid-results')).getAllByRole('listitem').length).toBeLessThanOrEqual(5);
+  });
+
+  it('a rule id matches several findings of the same rule', async () => {
+    const { user, T } = mountScreen(`${PATH}?mode=by-id`, 'en');
+    await user.type(await screen.findByLabelText(T('scr.report-wiz-import.byId.label')), `${WIZ_ID_EXAMPLES.rule}{Enter}`);
+    const list = await screen.findByTestId('byid-results');
+    expect(within(list).getAllByRole('listitem').length).toBeGreaterThan(1);
+  });
+
+  it('a failed lookup shows the error state and a retry that works (?fetch=error)', async () => {
+    const { user, T } = mountScreen(`${PATH}?mode=by-id&fetch=error`, 'en');
+    await user.type(await screen.findByLabelText(T('scr.report-wiz-import.byId.label')), `${WIZ_ID_EXAMPLES.rule}{Enter}`);
+    expect(await screen.findByTestId('byid-error')).toBeInTheDocument();
+    await user.click(within(screen.getByTestId('byid-error')).getByRole('button', { name: T('scr.state.retry') }));
+    expect(await screen.findByTestId('byid-results')).toBeInTheDocument();
+  });
+
+  it('importing from by-id skips the templates and the memory step', async () => {
+    const { user, T } = mountScreen(`${PATH}?mode=by-id`, 'en');
+    await user.type(await screen.findByLabelText(T('scr.report-wiz-import.byId.label')), `${WIZ_ID_EXAMPLES.uuid}{Enter}`);
+    const list = await screen.findByTestId('byid-results');
+    await user.click(within(list).getAllByRole('button', { name: T('scr.report-wiz-import.byId.import') })[0] as HTMLElement);
+    expect(await screen.findByTestId('enrich-card')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: T('scr.report-wiz-import.tpl.title') })).toBeNull();
+    expect(screen.queryByTestId('memory-panel')).toBeNull();
+  });
+});
+
+describe('wiz import: prefill from a product', () => {
+  it('?sub= preselects the subscription (a known id keeps its project, other text stays free text)', async () => {
+    const { T } = mountScreen(`${PATH}?product=payments-platform&prefill=1&sub=sub-acme-prod`, 'en');
+    expect(await screen.findByLabelText(T('scr.report-wiz-import.scope.label'))).toHaveValue('acme-prod');
+    expect(screen.getByText(T('scr.report-wiz-import.scope.hintPicked'))).toBeInTheDocument();
+  });
+
+  it('an unknown ?sub= becomes a typed name with the unresolved warning', async () => {
+    const { T } = mountScreen(`${PATH}?sub=some-other-subscription`, 'en');
+    expect(await screen.findByLabelText(T('scr.report-wiz-import.scope.label'))).toHaveValue('some-other-subscription');
+    expect(screen.getByTestId('scope-unresolved')).toBeInTheDocument();
   });
 });
 
 describe('wiz import: bulk', () => {
+  it('nothing is selected by default and the subscription is required', async () => {
+    const { user, T } = mountScreen(PATH, 'en');
+    const start = await screen.findByRole('button', { name: T('scr.report-wiz-import.bulk.run.start') });
+    expect(screen.getByTestId('bulk-selected-count')).toHaveTextContent('0');
+    expect(start).toBeDisabled();
+    expect(screen.getByText(T('scr.report-wiz-import.bulk.run.noTypes'))).toBeInTheDocument();
+    // a type alone is not enough: the server answers 400 without a subscription
+    await user.click(screen.getByRole('checkbox', { name: new RegExp(wizTypesFor('bulk')[0]?.label.en ?? '') }));
+    expect(screen.getByTestId('bulk-selected-count')).toHaveTextContent('1');
+    expect(start).toBeDisabled();
+    expect(screen.getByTestId('bulk-needs-scope')).toHaveTextContent(T('scr.report-wiz-import.bulk.run.needScope'));
+    await typeScope(user, T);
+    expect(start).toBeEnabled();
+  });
+
+  it('"All" skips the type Wiz cannot scope to a subscription, which is labelled', async () => {
+    const { user, T } = mountScreen(PATH, 'en');
+    await user.click(await screen.findByRole('button', { name: T('scr.report-wiz-import.types.all') }));
+    expect(screen.getByTestId('bulk-selected-count')).toHaveTextContent(String(wizTypesFor('bulk').length - 1));
+    expect(screen.getByText(T('scr.report-wiz-import.cap.unscoped'))).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Software supply chain findings/ })).not.toBeChecked();
+  });
+
+  it('shows the built-in filter as an always-on row, even before a run', async () => {
+    const { T } = mountScreen(PATH, 'en');
+    const row = await screen.findByTestId('builtin-filter-row');
+    expect(row).toHaveTextContent(T('scr.report-wiz-import.bulk.builtin.title'));
+    expect(row).toHaveTextContent(T('scr.report-wiz-import.bulk.builtin.always'));
+  });
+
   it('start fresh needs a second, danger confirmation; cancelling it starts nothing', async () => {
     const { user, T, dialog } = await runBulk();
     await user.click(within(dialog).getByRole('radio', { name: new RegExp(T('scr.report-wiz-import.bulk.mode.fresh')) }));
@@ -107,43 +229,194 @@ describe('wiz import: bulk', () => {
     await user.click(within(dialog).getByRole('button', { name: T('scr.report-wiz-import.bulk.mode.continueKeep') }));
     await advance(600);
     const running = await screen.findByTestId('bulk-running');
-    expect(within(running).getAllByRole('progressbar').length).toBeGreaterThanOrEqual(wizTypesFor('bulk').length);
+    expect(within(running).getAllByRole('progressbar').length).toBeGreaterThanOrEqual(wizTypesFor('bulk').length - 1);
   });
 
-  it('after a confirmed fresh start the results appear; ignore-in-Wiz exists only for types the registry allows', async () => {
-    const { user, T, dialog, advance } = await runBulk();
-    await user.click(within(dialog).getByRole('radio', { name: new RegExp(T('scr.report-wiz-import.bulk.mode.fresh')) }));
-    await user.click(within(dialog).getByRole('button', { name: T('scr.report-wiz-import.bulk.mode.continueFresh') }));
-    await user.click(await within(await screen.findByRole('alertdialog')).findByRole('button', { name: T('scr.report-wiz-import.bulk.fresh.confirmYes') }));
-    await advance(9000);
-    const results = await screen.findByTestId('bulk-results');
+  it('after the run nothing is selected, the summary counts rule and built-in exclusions from the fixtures, and ignore exists only where the registry allows', async () => {
+    const { user, T, results } = await bulkResults();
+    expect(within(results).getByRole('button', { name: T('scr.report-wiz-import.results.importNone') })).toBeDisabled();
+    // the counts are real: recompute them from the same rows
+    const chosen = wizTypesFor('bulk').filter((x) => x.id !== 'softwareSupplyChainFindings');
+    const rows = chosen.flatMap((x) => bulkRowsFor(x.id, { name: 'acme-prod', pick: null }));
+    const counts = countExclusions(rows);
+    const summary = screen.getByTestId('bulk-exclusion-summary');
+    expect(summary).toHaveTextContent(T('scr.report-wiz-import.bulk.results.excluded', { count: counts.rule }));
+    expect(summary).toHaveTextContent(T('scr.report-wiz-import.bulk.results.excludedBuiltin', { count: counts.builtin }));
+    expect(counts.builtin).toBeGreaterThan(0);
     await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.expandAll') }));
     for (const type of WIZ_QUERY_TYPES) {
       const panel = document.getElementById(`bulk-panel-${type.id}`);
       if (!panel) continue;
       const ignoreButtons = within(panel).queryAllByRole('button', { name: /התעלמות ב-Wiz מהממצא/ });
-      if (type.ignoreInWiz) expect(ignoreButtons.length, type.id).toBeGreaterThan(0);
-      else expect(ignoreButtons, type.id).toHaveLength(0);
+      if (!type.ignoreInWiz) expect(ignoreButtons, type.id).toHaveLength(0);
     }
-    // networkExposures never offers it
     expect(wizTypesFor('ignoreInWiz').map((x) => x.id)).not.toContain('networkExposures');
     expect(wizTypesFor('ignoreInWiz').map((x) => x.id)).not.toContain('malwareFindings');
   });
 
-  it('import selected runs the pipeline: enrichment card (live region) and the memory summary', async () => {
-    const { user, T, dialog, advance } = await runBulk('/mock/report/wiz-import', 'en');
-    await user.click(within(dialog).getByRole('button', { name: T('scr.report-wiz-import.bulk.mode.continueKeep') }));
-    await advance(9000);
-    const results = await screen.findByTestId('bulk-results');
-    const importButton = within(results).getByRole('button', { name: /^Import \d+ findings$/ });
-    await user.click(importButton);
+  it('rows excluded by a rule or by the built-in filter are flagged and cannot be selected', async () => {
+    const { user, T, results } = await bulkResults();
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.expandAll') }));
+    const flagged = [...results.querySelectorAll<HTMLElement>('tr[data-excluded]')];
+    expect(flagged.length).toBeGreaterThan(0);
+    for (const tr of flagged) expect(within(tr).getByRole('checkbox')).toBeDisabled();
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
+    const rowsChecked = [...results.querySelectorAll<HTMLElement>('tr[data-row-id]')].filter((tr) => within(tr).queryByRole('checkbox', { checked: true }));
+    expect(rowsChecked.length).toBeGreaterThan(0);
+    for (const tr of rowsChecked) expect(tr.getAttribute('data-excluded')).toBeNull();
+  });
+
+  it('importing asks "N selected" first; cancelling imports nothing', async () => {
+    const { user, T, results } = await bulkResults('/mock/report/wiz-import', 'en');
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
+    await user.click(within(results).getByRole('button', { name: /^Import \d+ findings$/ }));
+    const confirmDialog = await screen.findByRole('alertdialog');
+    expect(within(confirmDialog).getByText(/^Import the \d+ selected findings\?$/)).toBeInTheDocument();
+    await user.click(within(confirmDialog).getByRole('button', { name: T('common.cancel') }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.queryByTestId('enrich-card')).toBeNull();
+  });
+
+  it('a partial run names the failed types, retries only those and the banner goes away', async () => {
+    const { user, T, results, advance } = await bulkResults(`${PATH}?bulk=partial`, 'en');
+    const banner = within(results).getByTestId('bulk-failed-types');
+    expect(banner.textContent).toMatch(/Vulnerability findings/);
+    await user.click(within(results).getByRole('button', { name: /^Retry the \d+ failed types?$/ }));
+    await advance(3000);
+    await waitFor(() => expect(screen.queryByTestId('bulk-failed-types')).toBeNull());
+    expect(T('scr.report-wiz-import.bulk.failed.body')).toMatch(/guard/);
+  });
+
+  it('after a partial run the memory step says it did not mark entries stale', async () => {
+    const { user, T, results, advance } = await bulkResults(`${PATH}?bulk=partial`, 'en');
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
+    await user.click(within(results).getByRole('button', { name: /^Import \d+ findings$/ }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Import \d+ findings$/ }));
+    const offer = await screen.findByRole('dialog', { name: T('scr.report-wiz-import.tpl.title') }).catch(() => null);
+    if (offer) await user.click(within(offer).getByRole('button', { name: /^Import with \d+ templates?$|^Import without templates$/ }));
+    await advance(500);
+    expect(await screen.findByTestId('memory-stale-guard')).toBeInTheDocument();
+  });
+
+  it('import selected runs the pipeline: the memory summary at once, and AI enrichment only when the user starts it', async () => {
+    const { user, T, results, advance } = await bulkResults('/mock/report/wiz-import', 'en');
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
+    await user.click(within(results).getByRole('button', { name: /^Import \d+ findings$/ }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Import \d+ findings$/ }));
     // a smart-template offer may come first
     const offer = await screen.findByRole('dialog', { name: T('scr.report-wiz-import.tpl.title') }).catch(() => null);
     if (offer) await user.click(within(offer).getByRole('button', { name: /^Import with \d+ templates?$|^Import without templates$/ }));
     const card = await screen.findByTestId('enrich-card');
-    expect(within(card).getByRole('status')).toBeInTheDocument();
-    await advance(4000);
     expect(await screen.findByTestId('memory-panel')).toBeInTheDocument();
+    // opt-in: the consent copy names Gemini and nothing runs yet
+    expect(within(card).getByTestId('enrich-consent')).toHaveTextContent(/Gemini/);
+    expect(within(card).queryByRole('progressbar')).toBeNull();
+    await advance(2000);
+    expect(within(card).queryByRole('progressbar')).toBeNull();
+    await user.click(within(card).getByRole('button', { name: T('scr.report-wiz-import.enrich.start') }));
+    expect(within(card).getByRole('progressbar')).toBeInTheDocument();
+    await advance(4000);
     expect(within(card).getByText(/Enriched \d+ findings/)).toBeInTheDocument();
+  });
+
+  it('enrichment is disabled with a reason when AI is off', async () => {
+    useAiSettings.setState({ aiEnabled: false });
+    const { user, T } = mountScreen(`${PATH}?mode=by-id`, 'en');
+    await user.type(await screen.findByLabelText(T('scr.report-wiz-import.byId.label')), `${WIZ_ID_EXAMPLES.uuid}{Enter}`);
+    await user.click(within(await screen.findByTestId('byid-results')).getAllByRole('button', { name: T('scr.report-wiz-import.byId.import') })[0] as HTMLElement);
+    const card = await screen.findByTestId('enrich-card');
+    expect(within(card).getByRole('button', { name: T('scr.report-wiz-import.enrich.start') })).toBeDisabled();
+    expect(within(card).getByTestId('enrich-consent')).toHaveTextContent(T('scr.report-wiz-import.enrich.off'));
+  });
+});
+
+describe('wiz import: filtered query', () => {
+  it('CSPM filters by "Result" (default FAIL); the other types by status', async () => {
+    const { user, T } = mountScreen(`${PATH}?mode=query`, 'en');
+    await screen.findByRole('group', { name: T('scr.report-wiz-import.query.status') });
+    await user.click(screen.getByRole('combobox', { name: T('scr.report-wiz-import.query.type') }));
+    await user.click(await screen.findByRole('option', { name: /Configuration findings/ }));
+    const group = await screen.findByRole('group', { name: T('scr.report-wiz-import.query.result') });
+    expect(within(group).getByRole('button', { name: T('scr.report-wiz-import.result.FAIL') })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group).getByRole('button', { name: T('scr.report-wiz-import.result.PASS') })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('group', { name: T('scr.report-wiz-import.query.status') })).toBeNull();
+  });
+
+  it('software supply chain has no severity or status filter: the reason is shown instead of chips', async () => {
+    const { user, T } = mountScreen(`${PATH}?mode=query`, 'en');
+    await user.click(await screen.findByRole('combobox', { name: T('scr.report-wiz-import.query.type') }));
+    await user.click(await screen.findByRole('option', { name: /Software supply chain findings/ }));
+    expect(await screen.findByTestId('query-no-filter')).toHaveTextContent(/400/);
+    expect(screen.queryByRole('group', { name: T('scr.report-wiz-import.query.severity') })).toBeNull();
+  });
+
+  it('there is no load-more: every result is shown, rules hide their matches and the built-in filter flags its own', async () => {
+    const { user, T } = mountScreen(`${PATH}?mode=query`, 'en');
+    await user.click(await screen.findByRole('button', { name: T('scr.report-wiz-import.query.fetch') }));
+    const summary = await screen.findByTestId('query-exclusion-summary', undefined, { timeout: 4000 });
+    expect(summary).toHaveTextContent(/Hidden by your filter rules: \d+/);
+    expect(screen.queryByRole('button', { name: /Load \d+ more/ })).toBeNull();
+    const shown = document.querySelectorAll('[data-mode="query"] tr[data-row-id]').length;
+    expect(shown).toBeGreaterThan(0);
+    // no row shown is one an active rule matches
+    for (const tr of document.querySelectorAll<HTMLElement>('[data-mode="query"] tr[data-row-id]')) expect(tr.getAttribute('data-excluded')).not.toBe('rule');
+  });
+
+  it('a failed query shows the error state with a retry (?fetch=error)', async () => {
+    const { user, T } = mountScreen(`${PATH}?mode=query&fetch=error`, 'en');
+    await user.click(await screen.findByRole('button', { name: T('scr.report-wiz-import.query.fetch') }));
+    const error = await screen.findByTestId('query-error', undefined, { timeout: 4000 });
+    await user.click(within(error).getByRole('button', { name: T('scr.state.retry') }));
+    expect(await screen.findByTestId('query-exclusion-summary', undefined, { timeout: 4000 })).toBeInTheDocument();
+  });
+
+  it('presets are saved in the legacy shape (cspm_wizi_presets) with scope and limit', async () => {
+    const { user, T } = mountScreen(`${PATH}?mode=query`, 'en');
+    await typeScope(user, T, 'acme-data');
+    await user.click(screen.getByRole('button', { name: T('scr.report-wiz-import.query.preset.saveCurrent') }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('textbox'), 'My query');
+    await user.click(within(dialog).getByRole('button', { name: T('scr.report-wiz-import.query.preset.save') }));
+    await waitFor(() => expect(localStorage.getItem(WIZ_PRESETS_KEY)).not.toBeNull());
+    const saved = JSON.parse(localStorage.getItem(WIZ_PRESETS_KEY) ?? '[]') as Array<Record<string, unknown>>;
+    const mine = saved.find((p) => p.name === 'My query');
+    expect(mine).toMatchObject({ queryType: 'issues', subscription: 'acme-data', severity: ['CRITICAL', 'HIGH'], status: ['OPEN', 'IN_PROGRESS'], limit: '10', project: '', projectId: '' });
+  });
+
+  it('loading a preset restores the type, the filters, the subscription and the limit', async () => {
+    localStorage.setItem(
+      WIZ_PRESETS_KEY,
+      JSON.stringify([{ name: 'Legacy', queryType: 'configurationFindings', project: '', projectId: '', subscription: 'acme-data', severity: ['LOW'], status: ['PASS'], limit: '200' }]),
+    );
+    const { user, T } = mountScreen(`${PATH}?mode=query`, 'en');
+    await user.click(await screen.findByRole('combobox', { name: T('scr.report-wiz-import.query.preset.label') }));
+    await user.click(await screen.findByRole('option', { name: /Legacy/ }));
+    const group = await screen.findByRole('group', { name: T('scr.report-wiz-import.query.result') });
+    expect(within(group).getByRole('button', { name: T('scr.report-wiz-import.result.PASS') })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText(T('scr.report-wiz-import.scope.label'))).toHaveValue('acme-data');
+    expect(screen.getByRole('combobox', { name: T('scr.report-wiz-import.query.limit') })).toHaveTextContent('200');
+  });
+
+  it('an unresolved free-text subscription warns that results may be unfiltered', async () => {
+    const { user, T } = mountScreen(`${PATH}?mode=query`, 'en');
+    await typeScope(user, T, 'no-such-subscription');
+    expect(await screen.findByTestId('scope-unresolved')).toHaveTextContent(/may be unfiltered/);
+    await user.click(screen.getByRole('button', { name: T('scr.report-wiz-import.query.fetch') }));
+    await screen.findByTestId('query-exclusion-summary', undefined, { timeout: 4000 });
+    expect(screen.getAllByText(/may be unfiltered/).length).toBeGreaterThan(1);
+  });
+});
+
+describe('wiz import: ignore in Wiz', () => {
+  it('asks for an optional reason; cancelling aborts and nothing is ignored', async () => {
+    const { user, T } = mountScreen(`${PATH}?mode=by-id`, 'en');
+    await user.type(await screen.findByLabelText(T('scr.report-wiz-import.byId.label')), `${WIZ_ID_EXAMPLES.uuid}{Enter}`);
+    const list = await screen.findByTestId('byid-results');
+    await user.click(within(list).getAllByRole('button', { name: /Ignore the finding/ })[0] as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText(T('scr.report-wiz-import.ignore.reasonLabel'))).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: T('common.cancel') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(list).queryByText(T('scr.report-wiz-import.rows.ignored'))).toBeNull();
   });
 });

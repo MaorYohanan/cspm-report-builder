@@ -1,11 +1,11 @@
 import { useI18n } from '../../../i18n';
-import { Card, DistributionBar, EnvChip, RiskTierBadge, Sparkline, StatusBadge } from '../../../kit/data';
+import { Badge, Card, DistributionBar, EnvChip, RiskTierBadge, Sparkline } from '../../../kit/data';
 import { IconButton } from '../../../kit/forms';
 import { KitIcon } from '../../../kit/forms/icons';
 import { AppLink, Icon } from '../../../kit/layout';
 import { DropdownMenu, type MenuEntry } from '../../../kit/overlays';
-import type { Product, ProductVersion } from '../../../mocks';
-import { LocalIcon, MoreIcon, VersionStatusBadge } from './common';
+import { scanDue, type Product, type ProductVersion } from '../../../mocks';
+import { LocalIcon, MoreIcon, ScanStatusChip, VersionStatusBadge } from './common';
 import { severityData, timelineHref, useRelativeDay } from './helpers';
 
 export interface ProductRowModel {
@@ -54,10 +54,11 @@ export function ProductCard({ model, actions }: { model: ProductRowModel; action
   const { t, n, date } = useI18n();
   const relDay = useRelativeDay();
   const { product: p, latest, trend } = model;
+  const nextDue = scanDue(p.lastPublishedAt, p.scanFrequency).nextDue;
   return (
     <Card
       as="article"
-      edge={{ tier: p.tier }}
+      {...(latest ? { edge: { tier: p.tier } } : {})}
       className="group/card w-full transition-shadow focus-within:shadow-2 hover:shadow-2"
       title={
         <span className="flex min-w-0 items-center gap-2">
@@ -79,41 +80,60 @@ export function ProductCard({ model, actions }: { model: ProductRowModel; action
           <EnvChip env={p.env} />
           <span className="text-xs text-muted">{p.cloud}</span>
           <span className="ms-auto flex items-center gap-1.5 text-xs text-muted">
-            <span className="mono-pill">v{p.version}</span>
-            {latest && <VersionStatusBadge status={latest.status} />}
+            {latest ? (
+              <>
+                <span className="mono-pill">v{latest.version}</span>
+                <VersionStatusBadge status={latest.status} />
+              </>
+            ) : (
+              <Badge tone="neutral" icon="minus">
+                {t('scr.products-registry.card.noVersions')}
+              </Badge>
+            )}
           </span>
         </div>
 
         <div className="flex items-end justify-between gap-3">
           <div className="flex flex-col gap-1">
             <span className="text-xs font-semibold text-muted">{t('scr.products-registry.card.risk')}</span>
-            <div className="flex items-center gap-2">
-              <span className="text-3xl leading-none font-bold text-heading tabular-nums">{n(p.risk)}</span>
-              <RiskTierBadge tier={p.tier} />
-            </div>
+            {latest ? (
+              <div className="flex items-center gap-2">
+                <span className="text-3xl leading-none font-bold text-heading tabular-nums">{n(p.risk)}</span>
+                <RiskTierBadge tier={p.tier} />
+              </div>
+            ) : (
+              <span className="text-3xl leading-none font-bold text-subtle" aria-label={t('scr.products-registry.card.noRisk')}>
+                —
+              </span>
+            )}
           </div>
           {trend.length > 1 ? <Sparkline values={trend} label={t('scr.products-registry.card.trend', { name: p.name })} tone={`tier-${p.tier}`} width={96} height={32} /> : <span className="text-xs text-subtle">{t('scr.products-registry.card.noTrend')}</span>}
         </div>
 
-        {p.openFindings > 0 ? (
+        {latest && p.openFindings > 0 ? (
           <DistributionBar data={severityData(p.severity, (s) => t(`severity.${s}`))} label={t('scr.products-registry.card.severityMix', { name: p.name })} legend="none" barHeight={8} />
         ) : (
-          <p className="text-xs text-muted">{t('scr.products-registry.card.noFindings')}</p>
+          <p className="text-xs text-muted">{latest ? t('scr.products-registry.card.noFindings') : t('scr.products-registry.card.noVersionsHint')}</p>
         )}
 
         <div className="flex items-center justify-between gap-2 border-t border-hairline pt-3 text-sm">
           <span className="flex min-w-0 items-center gap-1.5 text-muted">
             <LocalIcon name="history" size={14} />
-            {p.lastScan ? (
-              <span className="truncate" title={date(p.lastScan)}>
-                {t('scr.products-registry.card.lastScan', { when: relDay(p.lastScan) })}
+            {p.lastPublishedAt ? (
+              <span className="truncate" title={date(p.lastPublishedAt)}>
+                {t('scr.products-registry.card.lastScan', { when: relDay(p.lastPublishedAt) })}
               </span>
             ) : (
               <span>{t('scr.products-registry.card.neverScanned')}</span>
             )}
           </span>
-          <StatusBadge status={p.scanStatus} />
+          <ScanStatusChip status={p.scanStatus} />
         </div>
+        {nextDue && (
+          <p className="-mt-1 text-xs text-muted">
+            {t('scr.products-registry.card.nextDue', { date: date(nextDue) })}
+          </p>
+        )}
       </div>
     </Card>
   );

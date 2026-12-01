@@ -1,40 +1,80 @@
-import { MOCK_TZ } from '../../governance/_parts/common/format';
+import { AUDIT_ENTITY_TYPES, AUDIT_PAGE, isKnownAuditAction, type AuditDetails, type AuditEntityType } from '../../../lib/auditVocabulary';
 import { TODAY, type AuditEvent } from '../../../mocks';
-import { auditDetails } from '../../../mocks/ext-governance-admin';
 
+/**
+ * The filters of `GET /api/admin/audit-log` (backend/services/audit_service.py `list_events`): exact-match text values
+ * (trimmed), one action at a time, `date_from` / `date_to` as inclusive UTC days. There is NO facets endpoint, so every
+ * text filter is free text (the legacy screen had plain inputs too).
+ */
 export interface AuditFilters {
   actor: string;
-  /** Selected action ids (empty = all). */
-  actions: readonly string[];
-  entity: string;
-  product: string;
-  /** Exact source IP (trimmed); empty = any. */
+  /** One exact action key (e.g. `version.publish`). */
+  action: string;
+  entityType: string;
+  entityId: string;
+  /** Exact product id. */
+  productId: string;
+  /** Exact source IP. */
   ip: string;
-  /** Inclusive YYYY-MM-DD bounds in the organisation time zone. */
+  /** Inclusive YYYY-MM-DD bounds (UTC days, like the server). */
   from: string | null;
   to: string | null;
 }
 
-export const NO_FILTERS: AuditFilters = { actor: 'all', actions: [], entity: 'all', product: 'all', ip: '', from: null, to: null };
+export const NO_FILTERS: AuditFilters = { actor: '', action: '', entityType: '', entityId: '', productId: '', ip: '', from: null, to: null };
 
-export const isFiltered = (f: AuditFilters): boolean => f.actor !== 'all' || f.actions.length > 0 || f.entity !== 'all' || f.product !== 'all' || f.ip.trim() !== '' || f.from !== null || f.to !== null;
+export const isFiltered = (f: AuditFilters): boolean =>
+  f.actor.trim() !== '' || f.action.trim() !== '' || f.entityType.trim() !== '' || f.entityId.trim() !== '' || f.productId.trim() !== '' || f.ip.trim() !== '' || f.from !== null || f.to !== null;
 
-/** YYYY-MM-DD of an instant in the organisation time zone (sv-SE formats as ISO). */
-export const dayOf = (iso: string): string => new Intl.DateTimeFormat('sv-SE', { timeZone: MOCK_TZ }).format(new Date(iso));
+/** Legacy rule (audit-log.js): the start date must not be after the end date. The server would answer 400 for a bad date format only. */
+export const hasRangeError = (f: Pick<AuditFilters, 'from' | 'to'>): boolean => f.from !== null && f.to !== null && f.from > f.to;
 
-export function filterEvents(events: readonly AuditEvent[], f: AuditFilters): AuditEvent[] {
-  const ip = f.ip.trim();
-  return events.filter((e) => {
-    if (f.actor !== 'all' && e.actor !== f.actor) return false;
-    if (f.actions.length > 0 && !f.actions.includes(e.action)) return false;
-    if (f.entity !== 'all' && e.entity.type !== f.entity) return false;
-    if (f.product !== 'all' && e.productId !== f.product) return false;
-    if (ip && e.ip !== ip) return false;
-    const day = dayOf(e.at);
-    if (f.from && day < f.from) return false;
-    if (f.to && day > f.to) return false;
-    return true;
-  });
+/** UTC day (YYYY-MM-DD) of an instant: the server buckets `date_from` / `date_to` by UTC days. */
+export const utcDayOf = (iso: string): string => new Date(iso).toISOString().slice(0, 10);
+
+const eq = (value: string | null, wanted: string): boolean => wanted.trim() === '' || value === wanted.trim();
+
+export function matchesFilters(e: AuditEvent, f: AuditFilters): boolean {
+  if (!eq(e.actor, f.actor) || !eq(e.action, f.action) || !eq(e.entity.type, f.entityType) || !eq(e.entity.id, f.entityId) || !eq(e.productId, f.productId) || !eq(e.ip, f.ip)) return false;
+  const day = utcDayOf(e.at);
+  if (f.from && day < f.from) return false;
+  if (f.to && day > f.to) return false;
+  return true;
+}
+
+export interface AuditPageResult {
+  items: AuditEvent[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+const clamp = (value: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, Number.isFinite(value) ? Math.trunc(value) : lo));
+
+/**
+ * Mock of the audit endpoint: filtered, newest first (timestamp desc, id desc), paged. `pageSize` is clamped to 1..100 like
+ * the server (`MAX_PAGE_SIZE`), `page` to >= 1.
+ */
+export function queryAudit(events: readonly AuditEvent[], filters: AuditFilters, page: number, pageSize: number = AUDIT_PAGE.default): AuditPageResult {
+  const size = clamp(pageSize, 1, AUDIT_PAGE.max);
+  const wanted = clamp(page, 1, 1_000_000_000);
+  const all = events.filter((e) => matchesFilters(e, filters)).sort((a, b) => (a.at === b.at ? b.id.localeCompare(a.id) : b.at.localeCompare(a.at)));
+  return { items: all.slice((wanted - 1) * size, wanted * size), page: wanted, pageSize: size, total: all.length };
+}
+
+/**
+ * The CSV of "the filtered set": the API has no export endpoint, so it is gathered page by page (100 rows per request, the
+ * server maximum) until `total` rows are in. Returns the rows and how many requests it took.
+ */
+export function collectAllPages(events: readonly AuditEvent[], filters: AuditFilters): { rows: AuditEvent[]; requests: number } {
+  const rows: AuditEvent[] = [];
+  let requests = 0;
+  for (let page = 1; ; page += 1) {
+    const res = queryAudit(events, filters, page, AUDIT_PAGE.max);
+    requests += 1;
+    rows.push(...res.items);
+    if (rows.length >= res.total || res.items.length === 0) return { rows, requests };
+  }
 }
 
 export type DatePreset = 'today' | '7d' | '30d';
@@ -45,7 +85,7 @@ function shiftDay(day: string, delta: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Range of a preset, anchored on the mock "today". */
+/** Range of a preset (UTC days, anchored on the mock "today"). */
 export function presetRange(preset: DatePreset): { from: string; to: string } {
   return { from: preset === 'today' ? TODAY : shiftDay(TODAY, preset === '7d' ? -6 : -29), to: TODAY };
 }
@@ -62,6 +102,23 @@ export function activePreset(f: Pick<AuditFilters, 'from' | 'to'>): DatePreset |
 export const dayOfDate = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const dateOfDay = (day: string | null): Date | null => (day ? new Date(`${day}T00:00:00`) : null);
 
+/** Entity types the backend writes; any other value renders raw. */
+export const isKnownEntityType = (type: string): type is AuditEntityType => (AUDIT_ENTITY_TYPES as readonly string[]).includes(type);
+
+/* ------------------------------------------------------------------ details */
+/** `details` as the row shows it: parsed JSON is pretty-printed, plain text is kept as text, null has nothing to show. */
+export function detailsView(details: AuditDetails): { kind: 'json' | 'text' | 'none'; text: string } {
+  if (details === null) return { kind: 'none', text: '' };
+  if (typeof details === 'string') return { kind: 'text', text: details };
+  return { kind: 'json', text: JSON.stringify(details, null, 2) };
+}
+
+/** The `finding.delete` caveat applies to this action only (legacy admin.html help text). */
+export const hasFindingDeleteCaveat = (action: string): boolean => action === 'finding.delete';
+
+/** An action key that this UI knows has a label; any other key renders raw (legacy behaviour). */
+export { isKnownAuditAction };
+
 /* ------------------------------------------------------------------ CSV export */
 /** CSV cell: quoted when needed, and neutralised when a spreadsheet would read it as a formula. */
 export function csvCell(value: string): string {
@@ -69,10 +126,13 @@ export function csvCell(value: string): string {
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
-export const CSV_HEADER = ['time', 'actor', 'role', 'action', 'entity_type', 'entity_id', 'product_id', 'source_ip', 'outcome', 'details'] as const;
+/** The columns the API returns (no role, no outcome). */
+export const CSV_HEADER = ['time', 'actor', 'action', 'entity_type', 'entity_id', 'product_id', 'source_ip', 'user_agent', 'details'] as const;
+
+const detailsCell = (d: AuditDetails): string => (d === null ? '' : typeof d === 'string' ? d : JSON.stringify(d));
 
 export function toCsv(events: readonly AuditEvent[]): string {
-  const rows = events.map((e) => [e.at, e.actor, e.role, e.action, e.entity.type, e.entity.id, e.productId ?? '', e.ip, e.outcome, JSON.stringify(auditDetails(e))]);
+  const rows = events.map((e) => [e.at, e.actor, e.action, e.entity.type, e.entity.id ?? '', e.productId ?? '', e.ip ?? '', e.userAgent ?? '', detailsCell(e.details)]);
   return [CSV_HEADER.join(','), ...rows.map((r) => r.map(csvCell).join(','))].join('\r\n');
 }
 
@@ -95,9 +155,8 @@ export function downloadText(name: string, text: string, mime = 'text/csv;charse
 /** Tone of the action chip by the entity prefix of `entity.verb`. */
 export function actionTone(action: string): 'neutral' | 'info' | 'accent' | 'success' | 'warning' {
   const prefix = action.split('.')[0];
-  if (prefix === 'finding') return 'info';
-  if (prefix === 'scan' || prefix === 'wiz') return 'accent';
-  if (prefix === 'product' || prefix === 'export') return 'success';
-  if (prefix === 'user' || prefix === 'template' || prefix === 'backup' || prefix === 'rule') return 'warning';
+  if (prefix === 'finding' || prefix === 'exception') return 'info';
+  if (prefix === 'version' || prefix === 'product') return 'success';
+  if (prefix === 'user' || prefix === 'system' || prefix === 'exclude_rule') return 'warning';
   return 'neutral';
 }

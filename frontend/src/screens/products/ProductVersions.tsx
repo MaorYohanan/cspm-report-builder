@@ -1,22 +1,24 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useI18n } from '../../i18n';
-import { Card, DeltaText, EmptyState, Skeleton, TIER_BAR, TIER_KEY, type Tier } from '../../kit/data';
+import { Banner, Card, DeltaText, EmptyState, Skeleton, TIER_BAR, TIER_KEY, type Tier } from '../../kit/data';
 import { Button, ChipGroup } from '../../kit/forms';
 import { Icon } from '../../kit/layout';
 import { alert, confirm, toast } from '../../kit/overlays';
 import { cx } from '../../kit/shared/cx';
 import type { ProductVersion } from '../../mocks';
-import { compareVersions } from '../../mocks/ext-products';
 import { ProductLayout } from '../_layouts';
-import { StateGate, useProductParam, useScreenState } from '../_lib';
+import { StateGate, useProductParam, useReportReadiness, useScreenState } from '../_lib';
 import { LocalIcon } from './_parts/common';
 import { SaveVersionCard } from './_parts/SaveVersionCard';
-import { useProductsStore } from './_parts/store';
+import { isScanRunning, useProductsStore, versionsFor } from './_parts/store';
 import { TierTrendChart } from './_parts/TierTrendChart';
 import { VersionRow, type VersionActions } from './_parts/VersionRow';
 
 const TREND_MAX = 6;
+
+/** Legacy `_isMinorVersion`: x.y with y > 0 (an x.0 version is a Major one). */
+const isMinorVersion = (version: string): boolean => Number.parseInt(version.split('.')[1] ?? '0', 10) > 0;
 
 function VersionsSkeleton() {
   const { t } = useI18n();
@@ -71,20 +73,24 @@ export function ProductVersions() {
   const { t, n } = useI18n();
   const navigate = useNavigate();
   const { canWrite, isAdmin } = useScreenState();
-  const { product } = useProductParam();
+  const { product: fixtureProduct } = useProductParam();
+  const product = useProductsStore((s) => s.products.find((p) => p.id === fixtureProduct.id)) ?? fixtureProduct;
   const allVersions = useProductsStore((s) => s.versions);
-  const addVersion = useProductsStore((s) => s.addVersion);
+  const saveVersion = useProductsStore((s) => s.saveVersion);
   const publishVersion = useProductsStore((s) => s.publishVersion);
   const deleteVersion = useProductsStore((s) => s.deleteVersion);
+  // The publish pre-check reuses the report's ONE readiness model (legacy: "report details incomplete, continue?").
+  const readiness = useReportReadiness('export');
   const [filter, setFilter] = useState<string[]>([]);
   const focus = useSearchParams()[0].get('focus');
 
-  const versions = useMemo(() => allVersions.filter((v) => v.productId === product.id).sort((a, b) => compareVersions(a.version, b.version)), [allVersions, product.id]);
+  const versions = useMemo(() => versionsFor(allVersions, product.id), [allVersions, product.id]);
   const published = versions.filter((v) => v.status === 'published');
   const drafts = versions.filter((v) => v.status === 'draft');
   const newestFirst = [...versions].reverse();
   const shown = filter.length === 0 ? newestFirst : newestFirst.filter((v) => v.status === filter[0]);
   const latest = versions[versions.length - 1];
+  const scanRunning = useProductsStore((s) => isScanRunning(s.scans, product.id));
 
   const actions: VersionActions = {
     canWrite,
@@ -107,9 +113,31 @@ export function ProductVersions() {
       const [from, to] = idx > 0 ? [base?.version, v.version] : [v.version, base?.version];
       void navigate(`/mock/products/compare?product=${product.id}&from=${from ?? v.version}&to=${to ?? v.version}`);
     },
-    onJson: (v) => toast.info(t('scr.product-versions.toast.json', { name: `${product.name}-v${v.version}.json` })),
-    onPdf: (v) => toast.info(v.status === 'draft' ? t('scr.product-versions.toast.pdfDraft', { version: v.version }) : t('scr.product-versions.toast.pdf', { version: v.version })),
+    onJson: (v) => toast.info(t('scr.product-versions.toast.json', { name: `v${v.version}.json` })),
+    // Legacy client path: the stored snapshot REPLACES the working report, the client builds the HTML and /api/render-pdf renders it.
+    // No server endpoint for a stored version exists and the PDF generator is untouched.
+    onPdf: async (v) => {
+      const ok = await confirm({
+        title: t('scr.product-versions.pdf.title', { version: v.version }),
+        message: [t('scr.product-versions.pdf.body'), ...(v.status === 'draft' ? [t('scr.product-versions.pdf.draft')] : []), ...(isMinorVersion(v.version) ? [t('scr.product-versions.pdf.minor')] : [])],
+        danger: true,
+        confirmLabel: t('scr.product-versions.pdf.confirm'),
+        cancelLabel: t('common.cancel'),
+      });
+      if (!ok) return;
+      toast.info(v.status === 'draft' ? t('scr.product-versions.toast.pdfDraft', { version: v.version }) : t('scr.product-versions.toast.pdf', { version: v.version }));
+    },
     onPublish: async (v) => {
+      // Legacy pre-check (products.js ~:702): warn first when the report details are incomplete, then ask to publish.
+      if (readiness.blockers + readiness.warnings > 0) {
+        const proceed = await confirm({
+          title: t('scr.product-versions.publish.detailsTitle'),
+          message: t('scr.product-versions.publish.detailsBody', { count: n(readiness.blockers + readiness.warnings) }),
+          confirmLabel: t('scr.product-versions.publish.detailsConfirm'),
+          cancelLabel: t('common.cancel'),
+        });
+        if (!proceed) return;
+      }
       const ok = await confirm({
         title: t('scr.product-versions.publish.title', { version: v.version }),
         message: [t('scr.product-versions.publish.body'), { list: [t('scr.product-versions.publish.l1'), t('scr.product-versions.publish.l2'), t('scr.product-versions.publish.l3')] }],
@@ -134,17 +162,29 @@ export function ProductVersions() {
         cancelLabel: t('common.cancel'),
       });
       if (!ok) return;
-      deleteVersion(v.id);
-      toast.success(t('scr.product-versions.toast.deleted', { version: v.version }));
+      const res = deleteVersion(v.id);
+      if (res.ok) {
+        toast.success(t('scr.product-versions.toast.deleted', { version: v.version }));
+      } else if (res.reason === 'scanRunning') {
+        // 409: a scan of this product is still running (it holds the write lock); wait for it to finish.
+        await alert({ title: t('scr.product-versions.delete.blockedTitle', { version: v.version }), message: [t('scr.product-versions.delete.scanRunning409'), t('scr.product-versions.delete.scanRunningHint')], tone: 'error', okLabel: t('scr.product-versions.delete.ok') });
+      }
     },
   };
 
-  const save = (label: string, note: string) => {
-    addVersion(product.id, label, note);
-    toast.success(t('scr.product-versions.toast.saved', { version: label }));
+  const save = (kind: 'major' | 'minor' | 'draft', note: string) => {
+    const res = saveVersion(product.id, kind, note);
+    if (res.ok) toast.success(kind === 'draft' ? t('scr.product-versions.toast.draftUpdated', { version: res.version }) : t('scr.product-versions.toast.saved', { version: res.version }));
+    // A 409 / 400 can only happen when the list changed under the form (the card hides the illegal choices): show the server copy.
+    else toast.error(res.reason === 'draft_exists' ? t('scr.product-versions.save.draftExists409') : t('scr.product-versions.save.noDraft400'));
   };
 
-  const startCheck = () => void navigate(`/mock/report/wiz-import?product=${product.id}&prefill=1`);
+  // Legacy "new check": prefill the Wiz import with the product's first subscription; warn when there is none.
+  const startCheck = () => {
+    const firstSub = product.subscriptionIds[0];
+    if (!firstSub) toast.warning(t('scr.product-versions.newCheckNoSubs'));
+    void navigate(`/mock/report/wiz-import?product=${product.id}&prefill=1${firstSub ? `&sub=${encodeURIComponent(firstSub)}` : ''}`);
+  };
   const checkButton = canWrite ? (
     <Button variant="secondary" iconStart={<LocalIcon name="play" />} onClick={startCheck}>
       {t('scr.product-versions.newCheck')}
@@ -170,7 +210,7 @@ export function ProductVersions() {
       >
         <div className="flex flex-col gap-6">
           <div className={cx('grid gap-4', canWrite ? 'grid-cols-[minmax(0,5fr)_minmax(0,6fr)]' : 'grid-cols-1')}>
-            {canWrite && <SaveVersionCard labels={versions.map((v) => v.version)} summary={{ findings: product.openFindings, risk: product.risk, tier: product.tier }} onSave={save} />}
+            {canWrite && <SaveVersionCard key={`${latest?.id ?? 'none'}-${latest?.status ?? ''}`} latest={latest} summary={{ findings: product.openFindings, risk: product.risk, tier: product.tier }} onSave={save} />}
             <TrendCard published={published} />
           </div>
 
@@ -190,6 +230,9 @@ export function ProductVersions() {
                 ]}
               />
             </div>
+            {scanRunning && (
+              <Banner tone="info">{t('scr.product-versions.scanRunning')}</Banner>
+            )}
             <p aria-live="polite" className="sr-only">
               {t('scr.product-versions.timeline.count', { count: n(shown.length) })}
             </p>

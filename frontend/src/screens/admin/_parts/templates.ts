@@ -1,6 +1,7 @@
 import type { FullTemplate } from '../../../mocks/ext-governance-admin';
 
-export type TemplateDraft = Omit<FullTemplate, 'id' | 'createdAt' | 'createdBy'>;
+/** Editable fields = the fields the API stores (no priority, owner, technical details or policies). */
+export type TemplateDraft = Omit<FullTemplate, 'id' | 'createdAt'>;
 
 export const EMPTY_TEMPLATE: TemplateDraft = {
   name: '',
@@ -10,10 +11,6 @@ export const EMPTY_TEMPLATE: TemplateDraft = {
   description: '',
   impact: '',
   recommendations: '',
-  technical: '',
-  policies: '',
-  priority: 'P3',
-  owner: '',
   active: true,
 };
 
@@ -25,10 +22,6 @@ export const draftOfTemplate = (t: FullTemplate): TemplateDraft => ({
   description: t.description,
   impact: t.impact,
   recommendations: t.recommendations,
-  technical: t.technical,
-  policies: t.policies,
-  priority: t.priority,
-  owner: t.owner,
   active: t.active,
 });
 
@@ -38,11 +31,15 @@ export interface TemplateErrors {
   title: TemplateProblem | null;
 }
 
+/**
+ * The name must be unique by EXACT match after trimming (the server compares `name == name`, auth.py lines 304 and 354, no case folding).
+ * The 200 / 500 length limits are client-side only (the server does not check them) but a longer value would fail in the database.
+ */
 export function validateTemplate(draft: TemplateDraft, all: readonly FullTemplate[], ignoreId: string | null): TemplateErrors {
   const name = draft.name.trim();
   const title = draft.title.trim();
   return {
-    name: !name ? 'empty' : name.length > 200 ? 'tooLong' : all.some((x) => x.id !== ignoreId && x.name.trim().toLowerCase() === name.toLowerCase()) ? 'duplicate' : null,
+    name: !name ? 'empty' : name.length > 200 ? 'tooLong' : all.some((x) => x.id !== ignoreId && x.name.trim() === name) ? 'duplicate' : null,
     title: !title ? 'empty' : title.length > 500 ? 'tooLong' : null,
   };
 }

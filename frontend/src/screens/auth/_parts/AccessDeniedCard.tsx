@@ -48,12 +48,9 @@ export function AccessDeniedCard({ variant, role: roleProp, resource }: AccessDe
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2.5 rounded-md border border-hairline bg-sunken px-4 py-3 text-md">
         <dt className="text-muted">{t('scr.access-denied.user')}</dt>
         <dd className="min-w-0">
-          <bdi dir="auto" className="font-medium text-heading">
-            {user?.name}
+          <bdi dir="ltr" className="font-medium text-heading">
+            {user?.email}
           </bdi>
-          <span className="ms-2 text-sm text-muted">
-            <bdi dir="ltr">{user?.email}</bdi>
-          </span>
         </dd>
         <dt className="text-muted">{t('scr.ga.denied.yourRole')}</dt>
         <dd>

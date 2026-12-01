@@ -1,35 +1,54 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
-import { Badge, EmptyState, KeyValueList, StateBadge, type KeyValueItem } from '../../../kit/data';
+import { Badge, EmptyState, ReferenceLink, StateBadge } from '../../../kit/data';
 import { Button, Checkbox, FileDropZone, IconButton, Textarea } from '../../../kit/forms';
 import { Icon } from '../../../kit/layout';
 import { Dialog } from '../../../kit/overlays';
 import { Avatar } from './common';
+import { isReferenceLabel } from './technicalLines';
+import { LinkedText } from './linkify';
 import { useAiImprove } from './useAiImprove';
 import { LIcon } from './icons';
 import { KIND_LABEL, type HistoryItem, type LocalEvidence, type NoteItem, type WorkFinding } from './model';
 import type { ExceptionKind } from '../../../mocks';
+import { APP_TIME_ZONE } from '../../../lib/tz';
 
 /** Reading text of the detail panes: 16px / 1.75 (Hebrew reading comfort). */
 export const READING = 'text-[length:var(--fs-lg)] leading-[var(--lh-read)] text-ink';
 
-export function ReadingText({ children }: { children: ReactNode }) {
+/** `linked`: bare URLs and `[text](url)` become named, clickable links (legacy `linkifyText`; references themselves live in the technical details). */
+export function ReadingText({ children, linked = false }: { children: ReactNode; linked?: boolean }) {
   return (
     <p dir="auto" className={`${READING} max-w-[68ch] whitespace-pre-line`}>
-      {children}
+      {linked && typeof children === 'string' ? <LinkedText>{children}</LinkedText> : children}
     </p>
   );
 }
 
 /* ------------------------------------------------------------------ technical */
+/**
+ * Technical details as the legacy lines: `Label: value` rows, free lines without a label (one wide cell), the Reference
+ * line(s) last as a named link. URLs inside the other lines are linkified too.
+ */
 export function TechnicalTab({ finding }: { finding: WorkFinding }) {
-  const items: KeyValueItem[] = finding.technical.map((l, i) => ({
-    key: `${l.label}-${i}`,
-    label: l.label,
-    value: l.value,
-    ...(l.href ? { reference: { href: l.href } } : { mono: true }),
-  }));
-  return <KeyValueList items={items} />;
+  return (
+    <dl className="overflow-hidden rounded-md border border-hairline bg-surface" data-testid="technical-list">
+      {finding.technical.map((l, i) => (
+        <div key={`${l.label}-${i}`} className={`grid ${l.label ? 'grid-cols-[minmax(7rem,10rem)_minmax(0,1fr)]' : 'grid-cols-1'} ${i > 0 ? 'border-t border-hairline' : ''}`}>
+          {l.label ? <dt className="bg-sunken px-3 py-2 text-sm font-semibold text-muted">{l.label}</dt> : null}
+          <dd className="min-w-0 px-3 py-2 text-md text-ink">
+            {isReferenceLabel(l.label) && l.href ? (
+              <ReferenceLink href={l.href}>{l.value || l.href}</ReferenceLink>
+            ) : (
+              <bdi dir={l.label ? 'ltr' : 'auto'} className={l.label ? 'font-mono text-sm break-all' : 'break-words'}>
+                <LinkedText>{l.value}</LinkedText>
+              </bdi>
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 /* ------------------------------------------------------------------ recommendations */
@@ -47,7 +66,7 @@ export function RecommendationsTab({ finding, checks, onChange }: { finding: Wor
               onCheckedChange={(c) => onChange(finding.recommendations.map((_, j) => (j === i ? c : !!checks[j])))}
               label={
                 <span dir="auto" className={`${READING} ${checks[i] ? 'text-muted line-through' : ''}`}>
-                  {r}
+                  <LinkedText>{r}</LinkedText>
                 </span>
               }
             />
@@ -180,7 +199,7 @@ export function EvidenceTab({ finding, canWrite, onAdd, onRemove }: EvidenceTabP
           onChange={onAdd}
           multiple
           maxFiles={10}
-          accept={['image/png', 'image/jpeg', '.log', '.txt', '.json', '.yaml']}
+          accept={['image/png', 'image/jpeg']}
           maxSize={10 * 1024 * 1024}
           pasteScope="document"
           hint={t('scr.report-findings.evidence.hint')}
@@ -266,7 +285,7 @@ export function NotesTab({ notes, canWrite, onAdd, onDelete }: NotesTabProps) {
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
                   <span className="font-semibold text-heading">{n.author}</span>
-                  <span className="text-muted">{date(n.at, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jerusalem' })}</span>
+                  <span className="text-muted">{date(n.at, { dateStyle: 'medium', timeStyle: 'short', timeZone: APP_TIME_ZONE })}</span>
                 </p>
                 <p dir="auto" className={`${READING} whitespace-pre-line`}>
                   {n.text}
@@ -320,7 +339,7 @@ function HistoryRow({ h }: { h: HistoryItem }) {
       <p className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-semibold text-heading">{h.kind === 'restore' ? t('scr.report-findings.exception.restored') : t(KIND_LABEL[h.kind])}</span>
         <span className="text-muted">
-          {h.by} · {date(h.at, { dateStyle: 'medium', timeZone: 'Asia/Jerusalem' })}
+          {h.by} · {date(h.at, { dateStyle: 'medium', timeZone: APP_TIME_ZONE })}
         </span>
       </p>
       {h.reason && (
@@ -376,7 +395,6 @@ export function ExceptionTab({ finding, canWrite, onDismiss, onRestore, onUpdate
               <Button
                 size="sm"
                 variant="primary"
-                disabled={draft.trim().length < 3}
                 onClick={() => {
                   onUpdateReason(draft.trim());
                   setEditing(false);
@@ -392,20 +410,28 @@ export function ExceptionTab({ finding, canWrite, onDismiss, onRestore, onUpdate
         ) : (
           <>
             <p className="text-xs font-semibold text-muted">{t('scr.report-findings.reason.label')}</p>
-            <ReadingText>{ex.reason}</ReadingText>
+            {ex.reason.trim() ? (
+              <ReadingText>{ex.reason}</ReadingText>
+            ) : (
+              <p className="text-md text-muted" data-testid="no-reason">
+                {finding.state === 'temporary' ? t('scr.report-findings.reason.noneTemporary') : t('scr.report-findings.reason.none')}
+              </p>
+            )}
             {canWrite && (
               <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  iconStart={<Icon name="edit" width={14} height={14} />}
-                  onClick={() => {
-                    setDraft(ex.reason);
-                    setEditing(true);
-                  }}
-                >
-                  {t('scr.report-findings.exception.editReason')}
-                </Button>
+                {finding.state !== 'temporary' && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    iconStart={<Icon name="edit" width={14} height={14} />}
+                    onClick={() => {
+                      setDraft(ex.reason);
+                      setEditing(true);
+                    }}
+                  >
+                    {t('scr.report-findings.exception.editReason')}
+                  </Button>
+                )}
                 <Button size="sm" variant="secondary" onClick={onRestore}>
                   {t('scr.report-findings.exception.restore')}
                 </Button>

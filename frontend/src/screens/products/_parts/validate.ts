@@ -1,33 +1,46 @@
 import type { MessageKey } from '../../../i18n';
+import { PRODUCT_LIMITS, validateProductFields, type ProductFieldError } from '../../../lib/productRules';
 import type { ProductInput } from './store';
 
-export type ProductErrors = Partial<Record<'name' | 'owner' | 'ownerEmail', MessageKey>>;
+export type ProductErrors = Partial<Record<'name' | 'owner' | 'ownerEmail' | 'env' | 'subscriptionIds', MessageKey>>;
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const SUB_ID = /^[A-Za-z0-9._/:-]+$/;
-export const NAME_MAX = 60;
-export const SUB_MAX = 128;
+// Same rules as the backend `_validate_product_fields` (src/lib/productRules.ts): e-mail REQUIRED and must contain "@", owner
+// OPTIONAL, at least one and at most 50 subscription ids of <= 100 characters, name <= 100, environment free text <= 100.
+export const NAME_MAX = PRODUCT_LIMITS.nameMax;
+export const SUB_MAX = PRODUCT_LIMITS.subscriptionIdMax;
+export const ENV_MAX = PRODUCT_LIMITS.envMax;
+export const SUBS_MAX = PRODUCT_LIMITS.subscriptionsMax;
 
-/** Name must be unique among the other products (case-insensitive). */
+const MESSAGE: Record<ProductFieldError, MessageKey> = {
+  nameRequired: 'scr.products-registry.form.err.nameRequired',
+  nameTooLong: 'scr.products-registry.form.err.nameLong',
+  ownerTooLong: 'scr.products-registry.form.err.ownerLong',
+  emailRequired: 'scr.products-registry.form.err.emailRequired',
+  emailInvalid: 'scr.products-registry.form.err.emailInvalid',
+  emailTooLong: 'scr.products-registry.form.err.emailLong',
+  envTooLong: 'scr.products-registry.form.err.envLong',
+  subscriptionsRequired: 'scr.products-registry.form.err.subsRequired',
+  subscriptionsTooMany: 'scr.products-registry.form.err.subsTooMany',
+  subscriptionTooLong: 'scr.products-registry.form.err.subLong',
+};
+
+/** Name must also be unique among the other products (case-insensitive). */
 export function validateProduct(values: ProductInput, otherNames: readonly string[]): ProductErrors {
   const errors: ProductErrors = {};
+  for (const [field, code] of Object.entries(validateProductFields(values))) errors[field as keyof ProductErrors] = MESSAGE[code];
   const name = values.name.trim();
-  if (!name) errors.name = 'scr.products-registry.form.err.nameRequired';
-  else if (name.length > NAME_MAX) errors.name = 'scr.products-registry.form.err.nameLong';
-  else if (otherNames.some((n) => n.toLowerCase() === name.toLowerCase())) errors.name = 'scr.products-registry.form.err.nameTaken';
-  if (!values.owner.trim()) errors.owner = 'scr.products-registry.form.err.ownerRequired';
-  const email = values.ownerEmail.trim();
-  if (email && !EMAIL.test(email)) errors.ownerEmail = 'scr.products-registry.form.err.emailInvalid';
+  if (!errors.name && otherNames.some((n) => n.toLowerCase() === name.toLowerCase())) errors.name = 'scr.products-registry.form.err.nameTaken';
   return errors;
 }
 
-/** Validation of one subscription id typed into the multi-input. */
+/** Validation of one subscription id typed into the multi-input (the server checks length and path traversal only). */
 export function validateSubscriptionId(raw: string, existing: readonly string[]): MessageKey | null {
   const id = raw.trim();
   if (!id) return 'scr.products-registry.form.err.subEmpty';
   if (id.length > SUB_MAX) return 'scr.products-registry.form.err.subLong';
-  if (!SUB_ID.test(id)) return 'scr.products-registry.form.err.subFormat';
+  if (id.includes('../') || id.includes('..\\') || id.includes('\0')) return 'scr.products-registry.form.err.subTraversal';
   if (existing.includes(id)) return 'scr.products-registry.form.err.subDuplicate';
+  if (existing.length >= SUBS_MAX) return 'scr.products-registry.form.err.subsTooMany';
   return null;
 }
 

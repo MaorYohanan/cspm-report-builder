@@ -19,6 +19,25 @@ export interface MissingField {
   label: MessageKey;
 }
 
+/**
+ * THE export options, shared by Details (report language), Review and Export: they all read and write THESE values, so a
+ * choice made in one step is the one the PDF / HTML / ZIP uses. Defaults are the legacy ones (export.js: Golden 5 on,
+ * severity sort off, language he; the regression chapter has no toggle in legacy and is included whenever a baseline exists).
+ */
+export interface ExportOptions {
+  /** Language of the generated report (`export-pdf-lang`). */
+  language: 'he' | 'en';
+  /** Sort findings by severity in the report (`export-severity-sort-enabled`, default off). */
+  severitySort: boolean;
+  /** Include the automatic top-5 chapter (`export-golden5-enabled`, default on). */
+  golden5: boolean;
+  /** Include the regression / trend chapter when a baseline version exists (legacy: always on). */
+  regressionChapter: boolean;
+}
+
+// TODO(area-agent A18, C1): Details, Review and Export still keep their own copies of these controls; remove them and read useExportOptions().
+export const DEFAULT_EXPORT_OPTIONS: ExportOptions = { language: 'he', severitySort: false, golden5: true, regressionChapter: true };
+
 export interface ReportFlowState {
   /** One slim row per finding of the report (severity and state are what the risk score reads). */
   findings: SlimFinding[];
@@ -39,6 +58,8 @@ export interface ReportFlowState {
   summaryApproved: boolean;
   topics: KeyTopic[] | null;
   baselineChosen: boolean;
+  /** The single copy of the export options (see `ExportOptions`). */
+  exportOptions: ExportOptions;
 }
 
 interface Actions {
@@ -51,6 +72,7 @@ interface Actions {
   setSummaryApproved: (approved: boolean) => void;
   setTopics: (topics: KeyTopic[]) => void;
   setBaselineChosen: (chosen: boolean) => void;
+  setExportOptions: (patch: Partial<ExportOptions>) => void;
 }
 
 const STORAGE_KEY = 'cspm2_report_flow';
@@ -69,6 +91,7 @@ export function initialReportState(): ReportFlowState {
     summaryApproved: false,
     topics: null,
     baselineChosen: true,
+    exportOptions: { ...DEFAULT_EXPORT_OPTIONS },
   };
 }
 
@@ -93,6 +116,7 @@ export const useReportStore = create<ReportFlowState & Actions>()(
       setSummaryApproved: (summaryApproved) => set((s) => (s.summaryApproved === summaryApproved ? s : { summaryApproved })),
       setTopics: (topics) => set({ topics }),
       setBaselineChosen: (baselineChosen) => set((s) => (s.baselineChosen === baselineChosen ? s : { baselineChosen })),
+      setExportOptions: (patch) => set((s) => ((Object.keys(patch) as Array<keyof ExportOptions>).every((k) => s.exportOptions[k] === patch[k]) ? s : { exportOptions: { ...s.exportOptions, ...patch } })),
     }),
     {
       name: STORAGE_KEY,
@@ -111,10 +135,23 @@ export const useReportStore = create<ReportFlowState & Actions>()(
         summaryApproved: s.summaryApproved,
         topics: s.topics,
         baselineChosen: s.baselineChosen,
+        exportOptions: s.exportOptions,
       }),
+      // A state persisted before the slice existed has no exportOptions: merge so the defaults stay.
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<ReportFlowState>;
+        return { ...current, ...saved, exportOptions: { ...current.exportOptions, ...(saved.exportOptions ?? {}) } };
+      },
     },
   ),
 );
+
+/** The export options (language, severity sort, Golden 5, regression chapter) and their setter: use this in Details, Review and Export. */
+export function useExportOptions(): [ExportOptions, (patch: Partial<ExportOptions>) => void] {
+  const options = useReportStore((s) => s.exportOptions);
+  const set = useReportStore((s) => s.setExportOptions);
+  return [options, set];
+}
 
 /** Back to the fixture state, in memory and in sessionStorage (tests, "New report"). */
 export function resetReportStore(): void {

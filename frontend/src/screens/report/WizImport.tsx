@@ -4,8 +4,8 @@ import { useI18n } from '../../i18n';
 import { Skeleton } from '../../kit/data';
 import { SegmentedControl } from '../../kit/forms';
 import { Icon } from '../../kit/layout';
-import { confirm, toast } from '../../kit/overlays';
-import type { WizRow } from '../../mocks/ext-import-export';
+import { promptText, toast } from '../../kit/overlays';
+import { WIZ_PROJECTS, type WizRow, type WizScope } from '../../mocks/ext-import-export';
 import { ReportLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
 import { BulkMode } from './_parts-import/BulkMode';
@@ -19,7 +19,14 @@ import { QueryMode } from './_parts-import/QueryMode';
 import { Glyph } from './_parts-import/shared/icons';
 import { useRetry } from './_parts-import/shared/useRetry';
 import { useImportFlow } from './_parts-import/useImportFlow';
-import type { WizProject } from '../../mocks/ext-import-export';
+
+/** `?sub=` of the prefill link: a known project (by id or name) becomes a picked scope, other text stays a typed name. */
+function scopeFromParam(raw: string | null): WizScope | null {
+  const text = raw?.trim() ?? '';
+  if (text === '') return null;
+  const project = WIZ_PROJECTS.find((p) => p.id === text || p.name.toLowerCase() === text.toLowerCase());
+  return project ? { name: project.name, pick: project } : { name: text, pick: null };
+}
 
 export type WizMode = 'bulk' | 'by-id' | 'query';
 const MODES: readonly WizMode[] = ['bulk', 'by-id', 'query'];
@@ -50,7 +57,8 @@ export function WizImport() {
   const rawMode = search.get('mode');
   const mode: WizMode = MODES.find((m) => m === rawMode) ?? 'bulk';
   const connection = useWizConnection({ restored: t('scr.report-wiz-import.conn.restored') });
-  const [scope, setScope] = useState<WizProject | null>(null);
+  // "New check" from Products / Overview arrives with ?sub=<subscription id or name>: preselect it (a known project keeps its ids, anything else is free text).
+  const [scope, setScope] = useState<WizScope | null>(() => scopeFromParam(search.get('sub')));
   const [imported, setImported] = useState<ReadonlySet<string>>(new Set());
   const [ignored, setIgnored] = useState<ReadonlySet<string>>(new Set());
 
@@ -61,12 +69,21 @@ export function WizImport() {
       canWrite,
       connected: connection.status === 'connected',
       scope,
+      setScope,
       imported,
       ignored,
-      importRows: (rows) => flow.begin(rows),
+      importRows: (rows, options) => flow.begin(rows, options),
       ignoreRow: async (row: WizRow) => {
-        const ok = await confirm({ danger: true, title: t('scr.report-wiz-import.ignore.title'), message: [t('scr.report-wiz-import.ignore.body', { title: row.title }), t('scr.report-wiz-import.ignore.hint')], confirmLabel: t('scr.report-wiz-import.ignore.confirm') });
-        if (!ok) return;
+        // Legacy asked for an optional reason with a prompt; cancelling aborts. The reason goes to Wiz with the ignore request.
+        const reason = await promptText({
+          title: t('scr.report-wiz-import.ignore.title'),
+          message: [t('scr.report-wiz-import.ignore.body', { title: row.title }), t('scr.report-wiz-import.ignore.hint')],
+          label: t('scr.report-wiz-import.ignore.reasonLabel'),
+          placeholder: t('scr.report-wiz-import.ignore.reasonPlaceholder'),
+          multiline: true,
+          confirmLabel: t('scr.report-wiz-import.ignore.confirm'),
+        });
+        if (reason === null) return;
         setIgnored((prev) => new Set([...prev, row.id]));
         toast.success(t('scr.report-wiz-import.ignore.done', { title: row.title }));
       },
@@ -125,7 +142,7 @@ export function WizImport() {
             <MemoryPanel report={flow.memory} />
           </div>
           <TemplateOfferDialog offer={flow.offer} onApply={(rows, applied) => flow.commit(rows, applied)} onCancel={flow.cancelOffer} />
-          <EnrichmentCard state={flow.enrich} onClose={flow.closeEnrich} />
+          <EnrichmentCard state={flow.enrich} onStart={flow.startEnrich} onClose={flow.closeEnrich} />
         </WizContext.Provider>
       </StateGate>
     </ReportLayout>

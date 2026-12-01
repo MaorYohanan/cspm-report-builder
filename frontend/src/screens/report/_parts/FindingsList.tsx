@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { priorityCode, priorityLabel, priorityRank } from '../../../lib/priority';
 import { useI18n } from '../../../i18n';
 import { DataTable, EmptyState, IdPill, SEV_BAR, SeverityBadge, SeveritySignal, StateBadge, type DataTableColumn } from '../../../kit/data';
 import { Button } from '../../../kit/forms';
@@ -46,7 +47,7 @@ export interface FindingsListProps {
 
 /** The findings grid: severity edge bar, severity signal, title with mono ID pill and state badges, owner, priority. */
 export function FindingsList({ rows, totals, grouped, selectedIds, onSelectedIdsChange, activeId, onActiveIdChange, onOpen, onClearFilters, filtered, filterSummary, hiddenColumns, loading, onSortingChange, className }: FindingsListProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   const columns = useMemo<DataTableColumn<WorkFinding>[]>(
     () => [
@@ -71,9 +72,9 @@ export function FindingsList({ rows, totals, grouped, selectedIds, onSelectedIds
       },
       { id: 'title', header: t('findings.col.title'), sortValue: (f) => f.title.toLowerCase(), cell: (f) => <FindingTitleCell f={f} /> },
       { id: 'owner', header: t('findings.col.owner'), width: '56px', align: 'center', sortValue: (f) => f.owner, cell: (f) => <Avatar name={f.owner} /> },
-      { id: 'priority', header: t('scr.report-findings.col.priority'), width: '64px', align: 'center', sortValue: (f) => f.priority, cell: (f) => <span className="font-mono text-sm font-semibold">{f.priority}</span> },
+      { id: 'priority', header: t('scr.report-findings.col.priority'), width: '64px', align: 'center', sortValue: (f) => String(priorityRank(f.priority)), cell: (f) => <span className="font-mono text-sm font-semibold" title={priorityLabel(f.priority, lang)}>{priorityCode(f.priority) || '—'}</span> },
     ],
-    [t],
+    [t, lang],
   );
   const visibleColumns = useMemo(() => columns.filter((c) => !hiddenColumns?.has(c.id as 'owner' | 'priority')), [columns, hiddenColumns]);
 
@@ -91,9 +92,9 @@ export function FindingsList({ rows, totals, grouped, selectedIds, onSelectedIds
       activeId={activeId}
       onActiveIdChange={onActiveIdChange}
       onRowActivate={onOpen}
-      defaultSorting={[{ id: 'severity', desc: false }]}
+      defaultSorting={[]}
       rowEdge={(f) => SEV_BAR[f.severity]}
-      isRowDimmed={(f) => f.state === 'excluded' || f.state === 'acknowledged'}
+      isRowDimmed={(f) => f.state !== 'normal'}
       {...(onSortingChange ? { onSortingChange } : {})}
       globalShortcuts
       loading={loading}

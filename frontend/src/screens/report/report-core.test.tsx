@@ -10,7 +10,8 @@ import { routes } from '../../router';
 import { computeReadiness, resetReportStore, type ReadinessInput } from '../_lib';
 import { activeFilterGroups, applyFilters, EMPTY_FILTERS, pickGolden5, toWork, whatIf } from './_parts/model';
 import { completeness, initialDetails } from './_parts/detailsModel';
-import { goldenIds, initialGolden, trendApplies } from './_parts/reviewModel';
+import { trendApplies } from './_parts/reviewModel';
+import { PRIORITY_VALUES, priorityLabel } from '../../lib/priority';
 
 const T = (key: MessageKey, params: Record<string, string | number> = {}, lang: Lang = 'he') => messages[lang][key].replace(/\{(\w+)\}/g, (_m, k: string) => String(params[k] ?? `{${k}}`));
 
@@ -152,7 +153,7 @@ describe('Findings: the calm toolbar', () => {
     expect(within(sev).getByRole('button', { name: new RegExp(`${T('severity.critical')}.*5`) })).toBeInTheDocument();
     expect(within(sev).getByRole('button', { name: new RegExp(`${T('severity.high')}.*10`) })).toBeInTheDocument();
     const cat = within(pop).getByRole('group', { name: T('scr.report-findings.filter.categoryGroup') });
-    expect(within(cat).getByRole('button', { name: /CSPM.*18/ })).toBeInTheDocument();
+    expect(within(cat).getByRole('button', { name: /CSPM.*17/ })).toBeInTheDocument();
     expect(within(pop).getByRole('combobox', { name: T('scr.report-findings.filter.owner') })).toBeInTheDocument();
     expect(within(pop).getByRole('combobox', { name: T('scr.report-findings.filter.view') })).toBeInTheDocument();
     expect(within(pop).getByRole('combobox', { name: T('scr.report-findings.filter.pageSize') })).toBeInTheDocument();
@@ -300,13 +301,12 @@ describe('Findings: the calm toolbar', () => {
 });
 
 describe('Findings: dismiss flow', () => {
-  it('asks for a reason, validates it and dismisses the finding', async () => {
+  it('asks for a reason (a hint, never a blocker) and dismisses the finding', async () => {
     const { user } = setup('/mock/report/findings');
     await screen.findByRole('grid');
     await user.click(screen.getByRole('button', { name: T('scr.report-findings.dismiss.action') }));
     const dialog = await screen.findByRole('dialog', { name: T('scr.report-findings.reason.title.exclude') });
-    await user.click(within(dialog).getByRole('button', { name: T('scr.report-findings.dismiss.exclude') }));
-    expect(within(dialog).getByText(T('scr.report-findings.reason.required'))).toBeInTheDocument();
+    expect(within(dialog).getByText(T('scr.report-findings.reason.hint'))).toBeInTheDocument();
     await user.type(within(dialog).getByRole('textbox'), 'סיכון מקובל לפי החלטת הוועדה');
     await user.click(within(dialog).getByRole('button', { name: T('scr.report-findings.dismiss.exclude') }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: T('scr.report-findings.reason.title.exclude') })).toBeNull());
@@ -361,9 +361,9 @@ describe('Add / edit slide-over', () => {
   it('validates, shows the error summary and the priority lock hint', async () => {
     const { user } = setup('/mock/report/findings/edit?mode=add');
     const drawer = await screen.findByRole('dialog', { name: T('scr.report-finding-edit.title.add') });
-    expect(within(drawer).getByText(T('scr.report-finding-edit.field.priorityAuto', { value: 'P3' }))).toBeInTheDocument();
+    expect(within(drawer).getByText(T('scr.report-finding-edit.field.priorityAuto', { value: priorityLabel(PRIORITY_VALUES[2], 'he') }))).toBeInTheDocument();
     await user.click(within(drawer).getByRole('button', { name: T('common.save') }));
-    expect(await within(drawer).findByText(T('scr.report-finding-edit.err.summary_two', { count: 2 }))).toBeInTheDocument();
+    expect(await within(drawer).findByText(T('scr.report-finding-edit.err.summary_one'))).toBeInTheDocument();
     expect(within(drawer).getAllByText(T('scr.report-finding-edit.err.title')).length).toBeGreaterThan(0);
   });
 
@@ -465,15 +465,15 @@ describe('pure helpers', () => {
     expect(applyFilters(list, { ...EMPTY_FILTERS, loose: true }).every((f) => f.looseMatch)).toBe(true);
   });
 
-  it('Golden 5 ranks by severity and priority, pins win, exclusions drop out', () => {
-    expect(pickGolden5(FINDINGS)).toHaveLength(5);
-    const rows = initialGolden();
-    const first = rows[0]?.id ?? '';
-    expect(goldenIds(rows)[0]).toBe(first);
-    const pinned = rows.map((r, i) => (i === 6 ? { ...r, pinned: true } : r));
-    expect(goldenIds(pinned)[0]).toBe(rows[6]?.id);
-    const excluded = rows.map((r, i) => (i === 0 ? { ...r, excluded: true } : r));
-    expect(goldenIds(excluded)).not.toContain(first);
+  it('Golden 5 is the builder rule: top 5 without an exception, by severity, in report order (legacy export.js)', () => {
+    const ids = pickGolden5(FINDINGS);
+    expect(ids).toHaveLength(5);
+    // Only findings without an exception qualify (excluded, acknowledged and temporary never do) ...
+    const byId = new Map(FINDINGS.map((f) => [f.id, f]));
+    expect(ids.every((id) => byId.get(id)?.state === 'normal')).toBe(true);
+    // ... ranked by severity weight only, ties keep the report order (a stable sort, no extra tie-breaker).
+    const normal = FINDINGS.filter((f) => f.state === 'normal');
+    expect(ids).toEqual(normal.map((f, i) => ({ f, i })).sort((a, b) => ['critical', 'high', 'medium', 'low', 'info'].indexOf(a.f.severity) - ['critical', 'high', 'medium', 'low', 'info'].indexOf(b.f.severity) || a.i - b.i).slice(0, 5).map((x) => x.f.id));
   });
 
   it('completeness counts the two missing details and the checklist reacts to approval', () => {

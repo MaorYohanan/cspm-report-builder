@@ -8,7 +8,8 @@ interface ShellState {
   readNotificationIds: ReadonlySet<string>;
   setPaletteOpen: (open: boolean) => void;
   setShortcutsOpen: (open: boolean) => void;
-  markAllNotificationsRead: () => void;
+  /** Marks the given notifications (default: the fixture ones) as read. */
+  markAllNotificationsRead: (ids?: readonly string[]) => void;
 }
 
 export const useShellStore = create<ShellState>((set) => ({
@@ -17,5 +18,5 @@ export const useShellStore = create<ShellState>((set) => ({
   readNotificationIds: new Set(NOTIFICATIONS.filter((n) => n.read).map((n) => n.id)),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
-  markAllNotificationsRead: () => set({ readNotificationIds: new Set(NOTIFICATIONS.map((n) => n.id)) }),
+  markAllNotificationsRead: (ids = NOTIFICATIONS.map((n) => n.id)) => set((s) => ({ readNotificationIds: new Set([...s.readNotificationIds, ...ids]) })),
 }));

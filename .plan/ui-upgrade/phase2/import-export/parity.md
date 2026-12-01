@@ -77,3 +77,51 @@ Query-string hooks used by the mocks: `?state=default|empty|loading|error|readon
 - Dashboard donut: replaced by the stacked bar, see above.
 - Baseline comparison result view (what the baseline diff shows) belongs to the Review/Compare screens, not here; only loading it is covered.
 - Anything in the legacy files that neither the plan nor the brief names was not checked.
+
+## 2026-12-01 corrections (mock-correction pass, area W2: Wiz import, Export, Library)
+
+Source: `parity-audit/B-wiz-import.md`, `C-review-export.md`, `E-admin-shell.md` (Library rows), `decisions-2026-12-01.md`. The legacy code was re-read this time (wizi.js, exclude_rules.js, builtin-exclude.js, export.js, backend wiz.py / files.py). Claims above this section that contradict it are superseded.
+
+### Wiz import (B1-B17)
+Changed:
+- **Exclusion is real.** `mocks/ext-import-export.ts` applies the user rules (`matchesUserRule`: title, category, title+path/resource/namespace, legacy `path`, an invalid regex is skipped) and the built-in filter (`isBuiltInExcluded`: excessive access, remediation DELETE_PRINCIPAL, Google default service account) to raw rows. Bulk and single query flag excluded rows (dimmed, reason badge, not selectable); single query also hides rule matches at display time (legacy). The bulk summary and the query footer show computed counts ("by your rules", "by the built-in filter"); the fake 40% is gone. The built-in filter is an always-on row in the bulk run card.
+- **By-ID keeps the legacy behaviour:** no rules, no built-in filter, no dedupe, no smart templates, no memory step; the page says so in a banner and by-ID rows are never flagged.
+- **Bulk:** nothing selected by default (also after the fetch); subscription REQUIRED (no "All subscriptions"; the run is disabled with a reason); "All" skips software supply chain, which is labelled "Not scoped to a subscription" (Wiz has no field; the mock ignores the subscription for it); an "N selected" confirm before import (per-type counts, keep/fresh, partial-run warning); a per-type failure banner with the failed types and a retry of just those (hook `?bulk=partial|fail`); a partial run tells the memory step not to mark entries stale (stale-guard note in the memory panel).
+- **Query form** is driven by `WIZ_FILTER_CAPS` (mocks/wiz.ts): per-type severity values (including NONE / INFORMATIONAL / INFO), CSPM "Result" (default FAIL), EOL default includes Medium, no severity or status for network exposures and software supply chain (the reason is shown instead of chips). A type change resets to the type's defaults. Results are sorted by rule id; every row has a detail line (rule id, CVSS, exploit/fix, fixed version, package, region, result, principal + remediation, ports, EOL date, data class, path).
+- **Registry fixed from the backend:** categories = `_QUERY_TYPE_TO_CAT` (NEXP; EOLM for inventory, EOL and SSC; HSPM for malware; `issues` is dynamic, each fixture row resolves its own category), `supportsPath` only secretInstances and malwareFindings, `ignoreInWiz` = issues + `_PATCH_IGNORE` + `_FLAT_IGNORE` (10 types), `findById` true for all 12 (the route tries all 12).
+- **By-ID:** free text allowed (the format is a hint), a paged list of 5 with import per row, ignore per row where the registry allows.
+- **Subscription field:** free text (a "use the typed text" suggestion), ids only while the pick equals the typed text (`pickedProject`), an unresolved warning (results unfiltered) in the bar and above the results; suggestions are filtered in the browser (the list endpoint has no search).
+- **Presets** persist in `cspm_wizi_presets` in the legacy shape (`name, queryType, project, projectId, subscription, severity[], status[], limit`) and restore type, filters, subscription and limit. A browser without the key shows the demo seed. `project` / `projectId` are preserved, not edited.
+- **Limit** is kept with the legacy values (10/50/100/200/500) because presets store it, with an honest hint: the server returns the whole result set. The client-side slice and "load more" were removed.
+- Not-configured state (`?wiz=not-configured`), per-fetch error states with retry (`?fetch=error`), optional ignore reason (cancel aborts).
+- **AI enrichment is opt-in:** after an import a card offers it; the copy says the finding text goes to Gemini (with the model name); it is disabled with a reason when `useAiSettings.aiEnabled` is false. Nothing runs automatically any more.
+
+Deliberate drops and deferred:
+- Docker / file:// message (B20): dropped, a React app is always served.
+- Query-mode default selection stays "nothing" (legacy: all ticked): same over-import reasoning as bulk. It was not in the decision list, so it is noted here.
+- Dedupe and aggregation outcomes (updated / consolidated / skipped counts, VULN>5, EOL, VPC and malware merges), autosave and jump to Findings after import, the auto-fill report-details banner, the namespace line, Reference lines (B12): they belong to the ported import library, not to the mock screens. For `phase3-wiring-spec.md`.
+- Silent Wiz filter drop on a 400 (B19): needs a backend flag, deferred.
+- Bulk card page size and per-card select-all-across-pages (B18): not done (low).
+- The add-rule-from-finding dialog (B17) lives in `report/_parts/Dialogs.tsx` (area W1) and the legacy `path` rule type in governance (W4): not touched here.
+
+### Export (C1-C22)
+Changed:
+- The options (language, severity sort, Golden 5, regression chapter) are read and written only through `useExportOptions()`; the local copies are gone. The severity sort default is OFF (legacy).
+- **Golden 5 is automatic and read-only:** a switch plus a read-only list of the five findings the builder will pick (the first five non-excepted by severity, stable order). No pin, reorder or exclude.
+- **Regression chapter:** one switch with the legacy rules in the copy (stored versions only, minor versions, baseline = highest published below, only when excepted findings returned, an AI failure degrades to the table, never blocks) and an explicit note that this PDF does not include it (the legacy main PDF never did).
+- **Draft watermark copy** now says what the code does: only the preview, the HTML download and the PDF of a stored draft version carry it; the main PDF and the ZIP are exported without it.
+- **Viewer role:** PDF, ZIP, HTML and XLSX are disabled with notes; CSV, JSON and the preview stay enabled. The JSON configuration download stays enabled with no findings. Library "Load" stays enabled for viewers.
+- **VersionCard rebuilt** on `lib/versioning.ts`: saving always creates a draft; publishing is a second confirmed step (immutability + warnings count); an open draft shows "Update draft vX" and hides Major / Minor with the 409 explanation; the next version comes from the product's latest version and a minor rolls over after x.9; notes up to `VERSION_NOTES_MAX`. Readiness blockers still gate the publish step only.
+- **Errors and size:** copy for 400 / 403 / 413 / 500 per format (`?fail=<status>`, `?pdf=fail` = 500); a warning before the 20 MB cap (`?payload=near|over`; over is refused with the 413 text). The whitelist of the payload itself stays SPEC.
+- **Copy:** ZIP hint (report.pdf + findings.json, no HTML), acknowledged findings hidden in PDF / HTML / ZIP / XLSX but kept in CSV / JSON / saved states, "sort off = grouped by category", the CSV import-back caveat, the interactive HTML is always Hebrew, an English-report note (some PDF headings stay Hebrew), excluded findings stay as full cards.
+- Overwrite confirm before a JSON load and a CSV import (CSV: no duplicate check, rules or memory).
+- History card: PDFs only (only the PDF is stored), no date and no days-left badge; the retention line is "cleanup at server start by CLEANUP_DAYS". ZIP / HTML / XLSX / CSV / JSON no longer add history entries. "Save to server" no longer asks for a name (the server assigns `state_<12hex>.json`).
+
+Dropped:
+- **Baseline-JSON comparison chip and button** (C16): Review compares published versions only and nothing consumed the chip; the legacy never fed it to the PDF either.
+- The PDF generator, `templates/`, `pdf_service.py` and the golden test were not touched; Export still calls the current generator unchanged (mock timers stand in for the calls).
+- Not done here (SPEC or other owners): the AI model picker and `ai_enabled` gating of the Review AI buttons (shared `aiSettings`, W1), the `cspm_has_exported` fourth stepper step, autosave / restore, the category-mode ordering tied to the Findings list sort (documented in the sort hint), the backup copy "what is not in a backup" (Backup screen belongs to W4).
+
+### Library (E19, E20)
+- Columns and search only use what `list-states` (id, filename, client, reportDate, size, corrupted) and `list-outputs` (filename, size, type) return. The endpoints return no modified time, so there is no date and no countdown. Upload is JSON only (50 MB, the server cap). Retention copy: cleanup only at server start, `CLEANUP_DAYS` (default 30), saved states are never auto-deleted.
+- Viewers can load a state (client side) but not delete or upload. Bulk delete is a throttled loop (one request at a time, progress in the selection bar); a simulated 429 (`?rate=429`) stops it and leaves the rest selected.

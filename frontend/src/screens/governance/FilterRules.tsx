@@ -3,25 +3,24 @@ import { useI18n, type MessageKey } from '../../i18n';
 import { Badge, Banner, Card, EmptyState } from '../../kit/data';
 import { Button, ChipGroup, IconButton, SearchField, Select, Switch } from '../../kit/forms';
 import { Tooltip, confirm, toast } from '../../kit/overlays';
-import { FILTER_RULES, PRODUCT_BY_ID, RULE_TYPES, TODAY, type FilterRule, type RuleType } from '../../mocks';
+import { FILTER_RULES, RULE_TYPES, TODAY, type FilterRule, type StoredRuleType } from '../../mocks';
 import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
 import { RuleDrawer } from './_parts/RuleDrawer';
 import { GIcon } from './_parts/common/GIcon';
 import { ManageTable, TableSkeleton, type MColumn } from './_parts/common/ManageTable';
-import { NoResults, PersonCell, ResultsBar, Toolbar, ViewerNote } from './_parts/common/bits';
+import { NoResults, ResultsBar, Toolbar, ViewerNote } from './_parts/common/bits';
 import { useFmt } from './_parts/common/format';
 import { useOpenParam, usePagedSorted, useRetry, useTimeouts } from './_parts/common/hooks';
-import { ruleFromDraft, ruleProblem, secondKeyOf, secondOf, type RuleDraft } from './_parts/rules';
+import { isLegacyPath, ruleFromDraft, ruleProblem, secondKeyOf, secondOf, type RuleDraft } from './_parts/rules';
 
+const TYPE_ORDER: readonly StoredRuleType[] = [...RULE_TYPES, 'path'];
 const SORTERS = {
-  type: (r: FilterRule) => RULE_TYPES.indexOf(r.type),
+  type: (r: FilterRule) => TYPE_ORDER.indexOf(r.type),
   pattern: (r: FilterRule) => r.pattern.toLowerCase(),
-  hits: (r: FilterRule) => r.hits,
   created: (r: FilterRule) => r.createdAt,
   active: (r: FilterRule) => (r.active ? 1 : 0),
 };
-const CURRENT_USER = 'דנה כהן';
 
 export function FilterRules() {
   const { state } = useScreenState();
@@ -67,7 +66,7 @@ function FilterRulesScreen() {
   const q = query.trim().toLowerCase();
   const problemIds = useMemo(() => new Set(rules.filter((r) => ruleProblem(r) !== null).map((r) => r.id)), [rules]);
   const counts = useMemo(() => ({ active: rules.filter((r) => r.active).length, inactive: rules.filter((r) => !r.active).length, attention: problemIds.size }), [rules, problemIds]);
-  const totalHits = useMemo(() => rules.reduce((sum, r) => sum + (r.active ? r.hits : 0), 0), [rules]);
+  const hasLegacy = useMemo(() => rules.some((r) => isLegacyPath(r.type)), [rules]);
 
   const filtered = useMemo(
     () =>
@@ -76,7 +75,7 @@ function FilterRulesScreen() {
         if (status.includes('active') && !r.active) return false;
         if (status.includes('inactive') && r.active) return false;
         if (status.includes('attention') && !problemIds.has(r.id)) return false;
-        return !q || `${r.pattern} ${secondOf(r)} ${r.note}`.toLowerCase().includes(q);
+        return !q || `${r.pattern} ${secondOf(r)}`.toLowerCase().includes(q);
       }),
     [rules, typeFilter, status, q, problemIds],
   );
@@ -89,7 +88,7 @@ function FilterRulesScreen() {
     setStatus([]);
   };
 
-  const typeLabel = (type: RuleType) => t(`scr.gov-filter-rules.type.${type}` as MessageKey);
+  const typeLabel = (type: StoredRuleType) => t(`scr.gov-filter-rules.type.${type}` as MessageKey);
   const openNew = () => setDrawer((d) => ({ open: true, session: d.session + 1, editingId: null }));
   const openEdit = (id: string) => setDrawer((d) => ({ open: true, session: d.session + 1, editingId: id }));
 
@@ -131,7 +130,7 @@ function FilterRulesScreen() {
       toast.success(t('scr.gov-filter-rules.toast.updated'));
     } else {
       const id = `rule-${String(rules.length + 100).padStart(3, '0')}`;
-      setRules((prev) => [...prev, ruleFromDraft(draft, { id, hits: 0, createdBy: CURRENT_USER, createdAt: TODAY })]);
+      setRules((prev) => [...prev, ruleFromDraft(draft, { id, createdAt: TODAY })]);
       toast.success(t('scr.gov-filter-rules.toast.created'));
     }
     setDrawer((d) => ({ ...d, open: false }));
@@ -182,38 +181,18 @@ function FilterRulesScreen() {
                 <Pill value={r.pattern} />
               </span>
             )}
-            {(problem || r.scope) && (
+            {problem && (
               <span className="flex flex-wrap items-center gap-1.5">
-                {problem && (
-                  <Badge tone="danger" icon="alert-triangle">
-                    {t('scr.gov-filter-rules.skipped')}
-                  </Badge>
-                )}
-                {r.scope && <Badge tone="neutral">{t('scr.gov-filter-rules.scope.product', { name: PRODUCT_BY_ID.get(r.scope)?.name ?? r.scope })}</Badge>}
-              </span>
-            )}
-            {r.note && (
-              <span className="line-clamp-1 text-xs text-muted" title={r.note}>
-                <bdi dir="auto">{r.note}</bdi>
+                <Badge tone="danger" icon="alert-triangle">
+                  {t('scr.gov-filter-rules.skipped')}
+                </Badge>
               </span>
             )}
           </div>
         );
       },
     },
-    {
-      id: 'hits',
-      header: t('scr.gov-filter-rules.col.hits'),
-      sortable: true,
-      align: 'end',
-      className: 'w-20',
-      cell: (r) => (
-        <Tooltip content={t('scr.gov-filter-rules.hitsHint')}>
-          <span className={r.hits === 0 ? 'text-dimmed tabular-nums' : 'font-semibold text-heading tabular-nums'}>{n(r.hits)}</span>
-        </Tooltip>
-      ),
-    },
-    { id: 'created', header: t('scr.gov-filter-rules.col.created'), sortable: true, className: 'w-44', cell: (r) => <PersonCell name={r.createdBy} sub={fmt.date(r.createdAt)} /> },
+    { id: 'created', header: t('scr.gov-filter-rules.col.created'), sortable: true, className: 'w-44', cell: (r) => <span className="text-md tabular-nums">{fmt.date(r.createdAt)}</span> },
     {
       id: 'active',
       header: t('scr.gov-filter-rules.col.active'),
@@ -260,7 +239,6 @@ function FilterRulesScreen() {
       <Badge tone="success" dot>
         {t('scr.gov-filter-rules.meta.active', { active: n(counts.active), total: n(rules.length) })}
       </Badge>
-      <span className="tabular-nums">{t('scr.gov-filter-rules.meta.hits', { count: n(totalHits) })}</span>
       {counts.attention > 0 && (
         <Badge tone="danger" icon="alert-triangle">
           {t('scr.gov-filter-rules.meta.attention', { count: n(counts.attention) })}
@@ -286,7 +264,8 @@ function FilterRulesScreen() {
         <div className="flex flex-col gap-4">
           {!canWrite && state !== 'readonly' && <ViewerNote />}
           <Banner tone="info" title={t('scr.gov-filter-rules.how.title')}>
-            {t('scr.gov-filter-rules.how.body')}
+            <p>{t('scr.gov-filter-rules.how.body')}</p>
+            <p className="mt-1.5">{t('scr.gov-filter-rules.how.byId')}</p>
           </Banner>
 
           {rules.length === 0 ? (
@@ -315,7 +294,7 @@ function FilterRulesScreen() {
                     aria-label={t('scr.gov-filter-rules.filter.type')}
                     value={typeFilter}
                     onValueChange={setTypeFilter}
-                    options={[{ value: 'all', label: t('scr.gov-filter-rules.filter.allTypes') }, ...RULE_TYPES.map((v) => ({ value: v, label: typeLabel(v) }))]}
+                    options={[{ value: 'all', label: t('scr.gov-filter-rules.filter.allTypes') }, ...(hasLegacy ? TYPE_ORDER : RULE_TYPES).map((v) => ({ value: v, label: typeLabel(v) }))]}
                   />
                 </div>
                 <ChipGroup

@@ -3,8 +3,9 @@ import { useSearchParams } from 'react-router';
 import { toast } from '../../../kit/overlays';
 import { useTicker } from './shared/useTicker';
 
-export type WizStatusKind = 'connected' | 'unreachable' | 'rate-limited';
-const KINDS: readonly WizStatusKind[] = ['connected', 'unreachable', 'rate-limited'];
+/** `not-configured` = the server has no WIZI_CLIENT_ID / WIZI_CLIENT_SECRET (status `enabled: false`, the other routes answer 501): the likeliest first-run state. */
+export type WizStatusKind = 'connected' | 'unreachable' | 'rate-limited' | 'not-configured';
+const KINDS: readonly WizStatusKind[] = ['connected', 'unreachable', 'rate-limited', 'not-configured'];
 export const RETRY_AFTER_SECONDS = 30;
 
 export interface WizConnection {
@@ -17,7 +18,7 @@ export interface WizConnection {
 }
 
 /**
- * Connection state of the Wiz API. The initial state comes from `?wiz=connected|unreachable|rate-limited` (design and
+ * Connection state of the Wiz API. The initial state comes from `?wiz=connected|unreachable|rate-limited|not-configured` (design and
  * test hook); a rate limit counts its Retry-After down on its own, and "retry" on an unreachable API re-checks it.
  */
 export function useWizConnection(messages: { restored: string }): WizConnection {

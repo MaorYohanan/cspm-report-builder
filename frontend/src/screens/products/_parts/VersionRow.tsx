@@ -7,6 +7,7 @@ import { DropdownMenu, type MenuEntry } from '../../../kit/overlays';
 import { cx } from '../../../kit/shared/cx';
 import type { ProductVersion } from '../../../mocks';
 import { LocalIcon, MoreIcon, VersionStatusBadge } from './common';
+import { RiskScoreInfo } from './RiskScoreInfo';
 
 export interface VersionActions {
   canWrite: boolean;
@@ -30,7 +31,9 @@ export function VersionRow({ version: v, current, highlight, actions }: { versio
       id: 'pdf',
       label: t('scr.product-versions.row.pdf'),
       icon: <Icon name="file" width={16} height={16} />,
-      ...(v.status === 'draft' ? { description: t('scr.product-versions.row.pdfDraft') } : {}),
+      // The PDF is rendered by the editor-only /api/render-pdf; a draft carries the draft watermark (legacy `isDraft`).
+      disabled: !actions.canWrite,
+      ...(!actions.canWrite ? { description: t('scr.product-versions.row.pdfViewer') } : v.status === 'draft' ? { description: t('scr.product-versions.row.pdfDraft') } : {}),
       onSelect: () => actions.onPdf(v),
     },
     ...(actions.canWrite && v.status === 'draft' ? ([{ id: 'publish', label: t('scr.product-versions.row.publish'), icon: <LocalIcon name="rocket" />, onSelect: () => actions.onPublish(v) }] as MenuEntry[]) : []),
@@ -60,17 +63,16 @@ export function VersionRow({ version: v, current, highlight, actions }: { versio
         </div>
         <div className="flex items-center gap-3">
           <RiskTierBadge tier={v.tier} score={v.risk} />
+          <RiskScoreInfo name={name} />
           <span className="text-sm whitespace-nowrap text-muted">{t('scr.product-versions.row.findings', { count: n(v.findingsCount) })}</span>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="secondary" iconStart={<LocalIcon name="compare" />} onClick={() => actions.onCompare(v)} aria-label={t('scr.product-versions.row.compareNamed', { name })}>
             {t('scr.product-versions.row.compare')}
           </Button>
-          {actions.canWrite && (
-            <Button size="sm" variant="secondary" onClick={() => actions.onLoad(v)} aria-label={t('scr.product-versions.row.loadNamed', { name })}>
-              {t('scr.product-versions.row.load')}
-            </Button>
-          )}
+          <Button size="sm" variant="secondary" onClick={() => actions.onLoad(v)} aria-label={t('scr.product-versions.row.loadNamed', { name })}>
+            {t('scr.product-versions.row.load')}
+          </Button>
           <DropdownMenu
             align="end"
             aria-label={t('scr.product-versions.row.moreNamed', { name })}

@@ -1,12 +1,20 @@
 import type { MessageKey } from '../../../i18n';
-import { REPORT, TODAY, type Cloud, type Env } from '../../../mocks';
+import { CLOUDS, REPORT, TODAY, type Env } from '../../../mocks';
+
+/**
+ * Cloud values the report accepts: the three clouds plus Multi-Cloud and Other (legacy `#report-cloud` was free text with the
+ * placeholder AWS / GCP / Azure / Multi-Cloud, and old snapshots hold values such as `multi-cloud`). A value outside this list
+ * is kept as typed (`cloudOptions` appends it), never replaced.
+ */
+export const REPORT_CLOUDS: readonly string[] = [...CLOUDS, 'Multi-Cloud', 'Other'];
+export const cloudOptions = (current: string): string[] => (current && !REPORT_CLOUDS.includes(current) ? [...REPORT_CLOUDS, current] : [...REPORT_CLOUDS]);
 
 export type OverallRisk = 'auto' | '1' | '2' | '3' | '4';
 
 export interface DetailsValues {
   client: string;
   subscriptions: string[];
-  cloud: Cloud;
+  cloud: string;
   envs: Env[];
   consultant: string;
   team: string;
@@ -18,7 +26,6 @@ export interface DetailsValues {
   version: string;
   footer: string;
   coverNote: string;
-  language: 'he' | 'en';
   coverImage: File | null;
 }
 
@@ -62,7 +69,6 @@ export function initialDetails(): DetailsValues {
     version: REPORT.version,
     footer: REPORT.footer,
     coverNote: '',
-    language: REPORT.language,
     coverImage: null,
   };
 }
@@ -83,18 +89,17 @@ export function blankDetails(): DetailsValues {
     version: '1.0',
     footer: '',
     coverNote: '',
-    language: 'he',
     coverImage: null,
   };
 }
 
 /** Fields that "save as defaults" remembers (the ones that rarely change between reports). */
-export const DEFAULT_FIELDS = ['cloud', 'consultant', 'team', 'organization', 'footer', 'language'] as const;
+export const DEFAULT_FIELDS = ['cloud', 'consultant', 'team', 'organization', 'footer'] as const;
 export type DefaultsBag = Pick<DetailsValues, (typeof DEFAULT_FIELDS)[number]>;
 
-export const pickDefaults = (v: DetailsValues): DefaultsBag => ({ cloud: v.cloud, consultant: v.consultant, team: v.team, organization: v.organization, footer: v.footer, language: v.language });
+export const pickDefaults = (v: DetailsValues): DefaultsBag => ({ cloud: v.cloud, consultant: v.consultant, team: v.team, organization: v.organization, footer: v.footer });
 
-export const INITIAL_DEFAULTS: DefaultsBag = { cloud: 'GCP', consultant: REPORT.consultant, team: REPORT.team, organization: 'חברת הדוגמה בע״מ', footer: REPORT.footer, language: 'he' };
+export const INITIAL_DEFAULTS: DefaultsBag = { cloud: 'GCP', consultant: REPORT.consultant, team: REPORT.team, organization: 'חברת הדוגמה בע״מ', footer: REPORT.footer };
 
 /* ------------------------------------------------------------------ completeness */
 const filled = (s: string) => s.trim().length > 0;
@@ -122,8 +127,13 @@ export function completeness(v: DetailsValues): { total: number; done: number; m
 /* ------------------------------------------------------------------ validation */
 export type DetailsErrors = Partial<Record<FieldKey, MessageKey>>;
 
-const SUBSCRIPTION_ID = /^[a-z0-9][a-z0-9._:/-]*$/i;
-const VERSION = /^\d+(\.\d+){0,2}$/;
+/**
+ * Legacy takes subscription ids and the report version as FREE text (one id per line; version "1.0" by default, but
+ * values such as `1.0-draft` exist in saved states), so only the obvious is checked: an id has no whitespace or comma and
+ * fits the product-memory limit (200), a filled version has no line break and is at most 40 characters.
+ */
+const SUBSCRIPTION_ID = /^[^\s,]{1,200}$/;
+const VERSION = /^[^\r\n]{1,40}$/;
 
 /** Validation of FILLED fields (empty required fields are reported by the completeness list, and by `required` after a touch). */
 export function validateDetails(v: DetailsValues, touched: ReadonlySet<FieldKey>): DetailsErrors {
@@ -160,7 +170,8 @@ export function serializeDetails(v: DetailsValues): string {
 export function parseDetails(json: string | null): DetailsValues | null {
   if (!json) return null;
   try {
-    const raw = JSON.parse(json) as Record<string, unknown>;
+    const { language: _staleLanguage, ...raw } = JSON.parse(json) as Record<string, unknown>;
+    void _staleLanguage;
     const day = (x: unknown): Date | null => (typeof x === 'string' ? parseIso(x) : null);
     return { ...initialDetails(), ...(raw as Partial<DetailsValues>), reportDate: day(raw.reportDate), scanFrom: day(raw.scanFrom), scanTo: day(raw.scanTo), coverImage: null };
   } catch {

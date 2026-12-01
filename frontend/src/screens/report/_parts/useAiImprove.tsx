@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '../../../i18n';
 import { Button } from '../../../kit/forms';
 import { LoadingSpinner } from '../../../kit/data';
+import { toast } from '../../../kit/overlays';
+import { useAiSettings } from '../../../lib/aiSettings';
 import { mockImprove } from '../../../mocks/ext-report-core';
 import { LIcon } from './icons';
 
@@ -15,9 +17,12 @@ export interface AiImprove {
 /**
  * "Improve wording with AI" for one field: idle -> working -> suggestion with Accept / Discard. Deterministic mock (no network).
  * The caller applies the accepted text; discarding leaves the field untouched.
+ * Gating is real (parity gap A5): when the server has no AI (`useAiSettings().aiEnabled` false, `/api/health` ai_enabled)
+ * the button is disabled with a hint, and a call that still reaches the (501) endpoint gets the "not configured" copy.
  */
 export function useAiImprove(value: string, onAccept: (text: string) => void, { kind = 'text', disabled = false }: { kind?: 'text' | 'reason'; disabled?: boolean } = {}): AiImprove {
   const { t } = useI18n();
+  const aiEnabled = useAiSettings((st) => st.aiEnabled);
   const [phase, setPhase] = useState<'idle' | 'working' | 'ready'>('idle');
   const [suggestion, setSuggestion] = useState('');
   const timer = useRef<number | undefined>(undefined);
@@ -25,6 +30,10 @@ export function useAiImprove(value: string, onAccept: (text: string) => void, { 
   useEffect(() => cancel, [cancel]);
 
   const run = () => {
+    if (!useAiSettings.getState().aiEnabled) {
+      toast.error(t('scr.report.ai.err501'));
+      return;
+    }
     setPhase('working');
     cancel();
     timer.current = window.setTimeout(() => {
@@ -34,8 +43,17 @@ export function useAiImprove(value: string, onAccept: (text: string) => void, { 
   };
 
   const button = (
-    <Button size="sm" variant="ghost" onClick={run} disabled={disabled || !value.trim() || phase === 'working'} loading={phase === 'working'} iconStart={phase === 'working' ? undefined : <LIcon name="sparkle" size={14} />} className="-ms-2 text-accent">
-      {phase === 'working' ? t('scr.report.ai.working') : t('scr.report.ai.improve')}
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={run}
+      disabled={disabled || !aiEnabled || !value.trim() || phase === 'working'}
+      loading={phase === 'working'}
+      iconStart={phase === 'working' ? undefined : <LIcon name="sparkle" size={14} />}
+      className="-ms-2 text-accent"
+      {...(!aiEnabled ? { title: t('scr.report.ai.off') } : {})}
+    >
+      {phase === 'working' ? t('scr.report.ai.working') : aiEnabled ? t('scr.report.ai.improve') : t('scr.report.ai.unavailable')}
     </Button>
   );
 

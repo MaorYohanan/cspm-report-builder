@@ -1,4 +1,4 @@
-# CSPM Report Builder: new frontend (React + TypeScript + Vite)
+# Wizi (CSPM Report Builder): new frontend (React + TypeScript + Vite)
 
 Isolated from the legacy UI (`index.html`, `static/`). Built with `base: '/app/'`, later served by Flask at `/app/`.
 

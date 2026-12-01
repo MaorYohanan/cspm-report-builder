@@ -1,4 +1,6 @@
-import { DEFAULT_TIER_THRESHOLDS, tierForScore, type TierThresholds } from '../kit/data/charts/tier';
+import { tierForScore, type TierThresholds } from '../kit/data/charts/tier';
+import { RISK_TIER_THRESHOLDS } from '../lib/riskTier';
+import { PIPELINE_DUE_SOON_DAYS, SCAN_FREQUENCY_MONTHS, type ScanFrequency } from '../lib/productRules';
 import { l, type L10n } from './l10n';
 import { CATEGORIES, SEVERITIES, type Category, type Finding, type FindingState, type ScanStatus, type Severity, type Tier } from './types';
 
@@ -10,8 +12,8 @@ const DAY_MS = 86_400_000;
 /* ------------------------------------------------------------------ risk */
 /** Weights from CONTEXT.md: Critical 4, High 3, Medium 2, Low 1. Info scores 0 (it is informational only). */
 export const RISK_WEIGHTS: Record<Severity, number> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
-/** ASSUMPTION (mock only): the real tier thresholds are not defined by the backend yet; the kit default is reused. */
-export const RISK_TIER_THRESHOLDS: TierThresholds = DEFAULT_TIER_THRESHOLDS;
+/** THE tier bands (legacy pipeline badge: <=15 / <=35 / <=60 / above); defined once in `src/lib/riskTier.ts`. */
+export { RISK_TIER_THRESHOLDS };
 
 /** Findings that count towards the risk score: dismissed findings (temporary / acknowledged / excluded) score 0. */
 export const isScoring = (f: Finding): boolean => f.state === 'normal';
@@ -59,6 +61,7 @@ export const CATEGORY_LABELS: Record<Category, L10n> = {
   HSPM: l('תצורת שרתים', 'Host configuration'),
   KSPM: l('תצורת Kubernetes', 'Kubernetes configuration'),
   DSPM: l('נתונים רגישים', 'Sensitive data'),
+  NEXP: l('חשיפת רשת', 'Network exposure'),
   EOLM: l('סוף חיים', 'End of life'),
 };
 
@@ -136,8 +139,8 @@ export function summarize(findings: readonly Finding[]) {
 }
 
 /* ------------------------------------------------------------------ scans */
-/** Within this many days of the due date a product is "due this month" (shown amber) instead of ok. */
-export const DUE_SOON_DAYS = 14;
+/** Within this many days of the due date a product is "due this month" (backend `_pipeline_status`: next due within 30 days). */
+export const DUE_SOON_DAYS = PIPELINE_DUE_SOON_DAYS;
 
 export function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((Date.parse(toIso) - Date.parse(fromIso)) / DAY_MS);
@@ -147,12 +150,32 @@ export function addDays(iso: string, days: number): string {
   return new Date(Date.parse(iso) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-export function scanDue(lastScan: string | null, frequencyDays: number, today: string = TODAY): { status: ScanStatus; daysOverdue: number | null; nextDue: string | null } {
-  if (!lastScan) return { status: 'noScans', daysOverdue: null, nextDue: null };
-  const nextDue = addDays(lastScan, frequencyDays);
+/** Calendar-month addition with day clamping (backend `_add_months`: Jan 31 + 1 month = Feb 28/29). */
+export function addMonths(iso: string, months: number): string {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number) as [number, number, number];
+  const total = m - 1 + months;
+  const year = y + Math.floor(total / 12);
+  const month = (total % 12) + 1;
+  const day = Math.min(d, new Date(Date.UTC(year, month, 0)).getUTCDate());
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * Pipeline status of a product. `lastPublishedAt` is the date of the last PUBLISHED version (a draft never counts);
+ * `frequency` is monthly / quarterly / annual. overdue = next due before today, due this month = within 30 days.
+ */
+export function scanDue(lastPublishedAt: string | null, frequency: ScanFrequency, today: string = TODAY): { status: ScanStatus; daysOverdue: number | null; nextDue: string | null } {
+  if (!lastPublishedAt) return { status: 'noScans', daysOverdue: null, nextDue: null };
+  const nextDue = addMonths(lastPublishedAt, SCAN_FREQUENCY_MONTHS[frequency]);
   const daysOverdue = daysBetween(nextDue, today);
   const status: ScanStatus = daysOverdue > 0 ? 'overdue' : daysOverdue >= -DUE_SOON_DAYS ? 'dueThisMonth' : 'ok';
   return { status, daysOverdue, nextDue };
+}
+
+/** Length in days of one scan period starting at `lastPublishedAt` (calendar months, so 28-31 days per month); a fresh product counts 30 days per month. */
+export function scanPeriodDays(lastPublishedAt: string | null, frequency: ScanFrequency): number {
+  const months = SCAN_FREQUENCY_MONTHS[frequency];
+  return lastPublishedAt ? daysBetween(lastPublishedAt, addMonths(lastPublishedAt, months)) : months * 30;
 }
 
 export function countByScanStatus<T extends { status: ScanStatus }>(rows: readonly T[]): Record<ScanStatus, number> {

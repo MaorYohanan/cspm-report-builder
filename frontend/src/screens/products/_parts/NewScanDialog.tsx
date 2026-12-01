@@ -1,53 +1,46 @@
 import { useEffect, useRef, useState } from 'react';
-import { useI18n } from '../../../i18n';
-import { Badge, ProgressBar } from '../../../kit/data';
+import { useSearchParams } from 'react-router';
+import { useI18n, type MessageKey } from '../../../i18n';
+import { Badge, Banner, ProgressBar } from '../../../kit/data';
 import { Button, Checkbox } from '../../../kit/forms';
-import { Icon } from '../../../kit/layout';
-import { Dialog } from '../../../kit/overlays';
-import { NOW, WIZ_QUERY_TYPE_BY_ID, WIZ_SUBSCRIPTIONS, loc, type Product, type ScanQueryResult, type ScanResult, type WizQueryTypeId } from '../../../mocks';
-import { ALL_PIPELINE_TYPES, nextVersionLabel, scanPlan, type ScanStep } from '../../../mocks/ext-products';
+import { Dialog, toast } from '../../../kit/overlays';
+import { draftExists, planScanDraft } from '../../../lib/versioning';
+import { WIZ_QUERY_TYPE_BY_ID, WIZ_SUBSCRIPTIONS, loc, type Product, type ScanResult } from '../../../mocks';
+import { ALL_PIPELINE_TYPES, scanPlan } from '../../../mocks/ext-products';
 import { isolate } from './helpers';
+import { forcedScanError, planDuration, type ScanPlan, type ScanStartError } from './scanModel';
 import { ScanResultView } from './ScanResultView';
-import { useProductsStore } from './store';
+import { useProductsStore, versionsFor } from './store';
 
 /** Simulated clock: every tick advances the scan by this many ms (a counter, not wall-clock, so tests are deterministic). */
 export const SCAN_TICK_MS = 100;
 
 type Phase = 'configure' | 'running' | 'result';
 
-function buildResult(product: Product, steps: ScanStep[], extra: { excludedByRules: number; skippedRules: number; rulesLoadFailed: boolean }, seq: number, draftVersion: string | null, durationMs: number): ScanResult {
-  const queryTypes: ScanQueryResult[] = steps.map((s) => ({ type: s.type, status: s.outcome, count: s.count, ...(s.error ? { error: s.error } : {}) }));
-  const failed = queryTypes.filter((q) => q.status === 'failed').length;
-  const okCount = queryTypes.filter((q) => q.status === 'ok').length;
-  const fetched = queryTypes.reduce((n, q) => n + q.count, 0);
-  const status: ScanResult['status'] = okCount === 0 && failed > 0 ? 'failed' : failed > 0 ? 'partial' : 'done';
-  return {
-    id: `scan-${NOW.slice(0, 10)}-${product.id}-${seq}`,
-    productId: product.id,
-    startedAt: NOW,
-    finishedAt: new Date(Date.parse(NOW) + durationMs).toISOString(),
-    status,
-    fetched,
-    imported: Math.max(0, Math.round((fetched - extra.excludedByRules) * 0.5)),
-    excludedByRules: extra.excludedByRules,
-    skippedRules: Array.from({ length: extra.skippedRules }, (_, i) => ({ ruleId: `rule-${String(7 + i * 4).padStart(3, '0')}`, reason: i === 0 ? 'ביטוי רגולרי לא תקין: חסר סוגר' : 'הכלל מוגדר עבור שדה path שאינו נתמך בסוג השאילתה' })),
-    rulesLoadFailed: extra.rulesLoadFailed,
-    queryTypes,
-    draftVersion: status === 'failed' ? null : draftVersion,
-    triggeredBy: 'דנה כהן',
-  };
-}
+const ERROR_KEY: Record<ScanStartError, { title: MessageKey; body: MessageKey }> = {
+  draft_exists: { title: 'scr.product-scans.err.draftExists.title', body: 'scr.product-scans.err.draftExists.body' },
+  notConfigured: { title: 'scr.product-scans.err.notConfigured.title', body: 'scr.product-scans.err.notConfigured.body' },
+  network: { title: 'scr.product-scans.err.network.title', body: 'scr.product-scans.err.network.body' },
+  generic: { title: 'scr.product-scans.err.generic.title', body: 'scr.product-scans.err.generic.body' },
+  noSubscriptions: { title: 'scr.product-scans.err.noSubs.title', body: 'scr.product-scans.err.noSubs.body' },
+  invalidSubscriptions: { title: 'scr.product-scans.err.invalidSubs.title', body: 'scr.product-scans.err.invalidSubs.body' },
+  notFound: { title: 'scr.product-scans.err.generic.title', body: 'scr.product-scans.err.generic.body' },
+};
 
 interface Props {
   product: Product;
   open: boolean;
   onClose: () => void;
+  /** Opens the draft on the product timeline (the scan's own, or the one that blocks a new scan). */
   onOpenDraft: (version: string) => void;
 }
 
 /**
- * New-scan modal: configure (subscriptions, optional query types), run (live per-type progress with timers),
- * result (summary incl. excluded-by-rules, skipped rules, failed types as an explicit PARTIAL state, "open the draft").
+ * New-scan modal: configure (only the product's own subscriptions), run (live per-type progress), result (summary incl.
+ * excluded-by-rules, skipped rules, failed types as an explicit PARTIAL state, unmatched memory, "open the draft").
+ * Semantics mirrored from the pipeline routes: a scan creates a Major draft at once and never changes the pipeline status
+ * (only publishing does); it is refused with `draft_exists` while a draft is open; the running job cannot be cancelled, so the
+ * only way out is "Close in background" (the scan keeps running on the server).
  */
 export function NewScanDialog({ product, open, onClose, onOpenDraft }: Props) {
   return open ? <ScanFlow key={product.id} product={product} onClose={onClose} onOpenDraft={onOpenDraft} /> : null;
@@ -55,19 +48,26 @@ export function NewScanDialog({ product, open, onClose, onOpenDraft }: Props) {
 
 function ScanFlow({ product, onClose, onOpenDraft }: Omit<Props, 'open'>) {
   const { t, n, lang } = useI18n();
+  const [search] = useSearchParams();
+  const forced = forcedScanError(search.get('scanError'));
   const versions = useProductsStore((s) => s.versions);
-  const scans = useProductsStore((s) => s.scans);
-  const addScan = useProductsStore((s) => s.addScan);
-  const addVersion = useProductsStore((s) => s.addVersion);
+  const startScan = useProductsStore((s) => s.startScan);
+  const finishScan = useProductsStore((s) => s.finishScan);
+  const finishScanInBackground = useProductsStore((s) => s.finishScanInBackground);
+
+  const latest = versionsFor(versions, product.id).at(-1);
+  const draftBlocks = draftExists(latest);
+  const plannedDraft = planScanDraft(latest);
 
   const [phase, setPhase] = useState<Phase>('configure');
   const [subs, setSubs] = useState<string[]>(product.subscriptionIds);
-  const [types, setTypes] = useState<WizQueryTypeId[]>([...ALL_PIPELINE_TYPES]);
-  const [showTypes, setShowTypes] = useState(false);
-  const [plan, setPlan] = useState<ReturnType<typeof scanPlan> | null>(null);
+  const [error, setError] = useState<ScanStartError | null>(null);
+  const [plan, setPlan] = useState<ScanPlan | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [result, setResult] = useState<ScanResult | null>(null);
+  const [draft, setDraft] = useState<{ scanId: string; version: string } | null>(null);
   const timer = useRef<number | null>(null);
+  const at = useRef(0);
 
   const stop = () => {
     if (timer.current !== null) window.clearInterval(timer.current);
@@ -76,59 +76,83 @@ function ScanFlow({ product, onClose, onOpenDraft }: Omit<Props, 'open'>) {
   useEffect(() => stop, []);
 
   const subName = (id: string) => WIZ_SUBSCRIPTIONS.find((s) => s.id === id)?.name ?? id;
+  const shownError: ScanStartError | null = error ?? (draftBlocks ? 'draft_exists' : null);
 
   const start = () => {
-    const p = scanPlan(product.id, ALL_PIPELINE_TYPES.filter((x) => types.includes(x)));
-    const total = Math.max(...p.steps.map((s) => s.durationMs));
+    setError(null);
+    // Mock switch (`?scanError=501|network|generic`) stands in for the server answers that cannot happen on fixtures.
+    if (forced) {
+      setError(forced);
+      return;
+    }
+    const res = startScan(product.id, subs);
+    if (!res.ok) {
+      setError(res.reason);
+      return;
+    }
+    const p = scanPlan(product.id, ALL_PIPELINE_TYPES);
+    const total = planDuration(p);
+    setDraft({ scanId: res.scanId, version: res.version });
     setPlan(p);
     setElapsed(0);
+    at.current = 0;
     setPhase('running');
-    let at = 0;
     timer.current = window.setInterval(() => {
-      at += SCAN_TICK_MS;
-      setElapsed(at);
-      if (at < total) return;
+      at.current += SCAN_TICK_MS;
+      setElapsed(at.current);
+      if (at.current < total) return;
       stop();
-      const label = nextVersionLabel(versions.filter((v) => v.productId === product.id).map((v) => v.version), 'minor');
-      const scan = buildResult(product, p.steps, p, scans.length + 1, label, total);
-      if (scan.status !== 'failed') addVersion(product.id, label, t('scr.product-scans.draftNote'));
-      addScan(scan, subs);
-      setResult(scan);
+      const done = finishScan(res.scanId, p, total);
+      setResult(done);
       setPhase('result');
     }, SCAN_TICK_MS);
   };
 
-  const cancel = () => {
+  /** The server job cannot be cancelled: stop watching it, let it finish in the background and say so. */
+  const closeInBackground = () => {
     stop();
-    setPhase('configure');
-    setElapsed(0);
+    if (plan && draft) {
+      const total = planDuration(plan);
+      finishScanInBackground(draft.scanId, plan, total, Math.max(0, total - at.current));
+    }
+    toast.info(t('scr.product-scans.toast.background', { name: isolate(product.name) }));
+    onClose();
   };
 
-  const toggle = <T extends string>(list: T[], v: T, on: boolean): T[] => (on ? [...list, v] : list.filter((x) => x !== v));
-  const total = plan ? Math.max(...plan.steps.map((s) => s.durationMs)) : 1;
+  const toggle = (id: string, on: boolean) => setSubs((l) => (on ? [...l, id] : l.filter((x) => x !== id)));
+  const total = plan ? planDuration(plan) : 1;
+  const openVersion = result?.draftVersion ?? draft?.version ?? latest?.version ?? '';
 
   const footer =
     phase === 'configure' ? (
       <>
-        <Button variant="primary" onClick={start} disabled={subs.length === 0 || types.length === 0}>
+        <Button variant="primary" onClick={start} disabled={subs.length === 0 || draftBlocks}>
           {t('scr.product-scans.modal.start')}
         </Button>
+        {draftBlocks && latest && (
+          <Button variant="secondary" onClick={() => onOpenDraft(latest.version)}>
+            {t('scr.product-scans.modal.openDraft', { version: latest.version })}
+          </Button>
+        )}
         <Button variant="ghost" onClick={onClose}>
           {t('common.cancel')}
         </Button>
       </>
     ) : phase === 'running' ? (
-      <Button variant="secondary" onClick={cancel}>
-        {t('scr.product-scans.modal.cancelRun')}
-      </Button>
+      <>
+        <Button variant="secondary" onClick={closeInBackground}>
+          {t('scr.product-scans.modal.closeBackground')}
+        </Button>
+        <span className="text-xs text-muted">{t('scr.product-scans.modal.closeBackgroundNote')}</span>
+      </>
     ) : (
       <>
-        {result?.draftVersion && (
-          <Button variant="primary" onClick={() => onOpenDraft(result.draftVersion ?? '')}>
-            {t('scr.product-scans.modal.openDraft', { version: result.draftVersion })}
+        {openVersion && (
+          <Button variant="primary" onClick={() => onOpenDraft(openVersion)}>
+            {t('scr.product-scans.modal.openDraft', { version: openVersion })}
           </Button>
         )}
-        <Button variant={result?.draftVersion ? 'ghost' : 'primary'} onClick={onClose}>
+        <Button variant={openVersion ? 'ghost' : 'primary'} onClick={onClose}>
           {t('scr.product-scans.modal.close')}
         </Button>
       </>
@@ -138,43 +162,36 @@ function ScanFlow({ product, onClose, onOpenDraft }: Omit<Props, 'open'>) {
     <Dialog
       open
       onOpenChange={(o) => {
-        if (!o) {
+        if (o) return;
+        if (phase === 'running') closeInBackground();
+        else {
           stop();
           onClose();
         }
       }}
-      dismissible={phase !== 'running'}
       size="lg"
       title={phase === 'result' ? t('scr.product-scans.modal.resultTitle') : t('scr.product-scans.modal.title', { name: isolate(product.name) })}
-      description={phase === 'configure' ? t('scr.product-scans.modal.desc') : phase === 'running' ? t('scr.product-scans.modal.runningDesc') : undefined}
+      description={phase === 'configure' ? t('scr.product-scans.modal.desc') : phase === 'running' ? t('scr.product-scans.modal.runningDesc', { version: draft?.version ?? '' }) : undefined}
       footer={footer}
     >
       {phase === 'configure' && (
         <div className="flex flex-col gap-5">
+          {shownError && (
+            <Banner tone={shownError === 'draft_exists' && error === null ? 'warning' : 'danger'} title={t(ERROR_KEY[shownError].title)}>
+              {t(ERROR_KEY[shownError].body)}
+            </Banner>
+          )}
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-sm font-semibold text-heading">{t('scr.product-scans.modal.subs')}</legend>
             {product.subscriptionIds.length === 0 ? (
               <p className="text-sm text-danger">{t('scr.product-scans.modal.noSubs')}</p>
             ) : (
               product.subscriptionIds.map((id) => (
-                <Checkbox key={id} label={<bdi dir="ltr" className="font-mono text-sm">{subName(id)}</bdi>} checked={subs.includes(id)} onCheckedChange={(on) => setSubs((l) => toggle(l, id, on))} />
+                <Checkbox key={id} label={<bdi dir="ltr" className="font-mono text-sm">{subName(id)}</bdi>} checked={subs.includes(id)} onCheckedChange={(on) => toggle(id, on)} />
               ))
             )}
           </fieldset>
-          <div className="flex flex-col gap-2">
-            <button type="button" aria-expanded={showTypes} onClick={() => setShowTypes((v) => !v)} className="kit-focus flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-accent hover:text-accent-hover">
-              <Icon name="chevron-down" width={16} height={16} className={showTypes ? 'rotate-180' : undefined} />
-              {t('scr.product-scans.modal.types', { selected: n(types.length), total: n(ALL_PIPELINE_TYPES.length) })}
-            </button>
-            {showTypes && (
-              <fieldset className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md bg-sunken p-3">
-                <legend className="sr-only">{t('scr.product-scans.modal.typesLegend')}</legend>
-                {ALL_PIPELINE_TYPES.map((id) => (
-                  <Checkbox key={id} label={loc(WIZ_QUERY_TYPE_BY_ID.get(id)?.label ?? { he: id, en: id }, lang)} checked={types.includes(id)} onCheckedChange={(on) => setTypes((l) => toggle(l, id, on))} />
-                ))}
-              </fieldset>
-            )}
-          </div>
+          {plannedDraft.ok && <p className="text-sm text-muted">{t('scr.product-scans.modal.willCreate', { version: plannedDraft.version })}</p>}
         </div>
       )}
 
@@ -185,10 +202,11 @@ function ScanFlow({ product, onClose, onOpenDraft }: Omit<Props, 'open'>) {
             {plan.steps.map((s) => {
               const done = elapsed >= s.durationMs;
               const finished = s.outcome === 'failed' ? 'danger' : s.outcome === 'skipped' ? 'neutral' : 'success';
+              const label = loc(WIZ_QUERY_TYPE_BY_ID.get(s.type)?.label ?? { he: s.type, en: s.type }, lang);
               return (
                 <li key={s.type} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-3 text-sm" data-testid={`run-${s.type}`}>
-                  <span className="truncate text-ink">{loc(WIZ_QUERY_TYPE_BY_ID.get(s.type)?.label ?? { he: s.type, en: s.type }, lang)}</span>
-                  <ProgressBar value={Math.min(elapsed, s.durationMs)} max={s.durationMs} label={loc(WIZ_QUERY_TYPE_BY_ID.get(s.type)?.label ?? { he: s.type, en: s.type }, lang)} tone={done ? (finished === 'danger' ? 'danger' : 'success') : 'accent'} />
+                  <span className="truncate text-ink">{label}</span>
+                  <ProgressBar value={Math.min(elapsed, s.durationMs)} max={s.durationMs} label={label} tone={done ? (finished === 'danger' ? 'danger' : 'success') : 'accent'} />
                   <span className="flex w-24 justify-end">
                     {done ? (
                       <Badge tone={finished} icon={s.outcome === 'failed' ? 'x-circle' : s.outcome === 'skipped' ? 'minus' : 'check-circle'}>

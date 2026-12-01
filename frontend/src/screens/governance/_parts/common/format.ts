@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { useI18n } from '../../../../i18n';
+import { APP_TIME_ZONE } from '../../../../lib/tz';
 
-/** The mock world runs in the organisation's time zone so screenshots and tests never depend on the machine. */
-export const MOCK_TZ = 'Asia/Jerusalem';
+/** Dates render in the fixed display zone (src/lib/tz.ts), never the viewer zone. */
 
 export interface Fmt {
   /** 30 Nov 2026 */
@@ -19,9 +19,9 @@ export function useFmt(): Fmt {
   const { date, n } = useI18n();
   return useMemo<Fmt>(
     () => ({
-      date: (iso) => (iso ? date(iso.length === 10 ? `${iso}T12:00:00+02:00` : iso, { dateStyle: 'medium', timeZone: MOCK_TZ }) : '-'),
-      dateTime: (iso) => (iso ? date(iso, { dateStyle: 'medium', timeStyle: 'short', timeZone: MOCK_TZ }) : '-'),
-      time: (iso) => (iso ? date(iso, { timeStyle: 'short', timeZone: MOCK_TZ }) : '-'),
+      date: (iso) => (iso ? date(iso.length === 10 ? `${iso}T12:00:00+02:00` : iso, { dateStyle: 'medium', timeZone: APP_TIME_ZONE }) : '-'),
+      dateTime: (iso) => (iso ? date(iso, { dateStyle: 'medium', timeStyle: 'short', timeZone: APP_TIME_ZONE }) : '-'),
+      time: (iso) => (iso ? date(iso, { timeStyle: 'short', timeZone: APP_TIME_ZONE }) : '-'),
       bytes: (b) => (b < 1024 * 1024 ? `${n(Math.round(b / 1024))} KB` : `${n(b / (1024 * 1024), { maximumFractionDigits: 1 })} MB`),
     }),
     [date, n],

@@ -127,9 +127,10 @@ const ENV_CLASS: Record<Env, string> = {
   test: 'bg-sunken text-muted border-hairline',
 };
 
-export function EnvChip({ env, className }: { env: Env; className?: string }) {
+/** `env` is free text on a product ("AWS Production"): the four known names get their own tint, anything else is neutral. */
+export function EnvChip({ env, className }: { env: Env | (string & {}); className?: string }) {
   return (
-    <span className={cx('inline-flex items-center rounded-sm border px-1.5 py-px font-mono text-xs font-medium whitespace-nowrap', ENV_CLASS[env], className)}>
+    <span className={cx('inline-flex items-center rounded-sm border px-1.5 py-px font-mono text-xs font-medium whitespace-nowrap', ENV_CLASS[env as Env] ?? ENV_CLASS.test, className)}>
       <bdi dir="ltr">{env}</bdi>
     </span>
   );

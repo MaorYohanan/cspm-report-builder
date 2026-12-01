@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { Banner, IdPill } from '../../../kit/data';
-import { Button, Field, Input, SegmentedControl, Select, Switch, Textarea } from '../../../kit/forms';
+import { Button, Field, Input, SegmentedControl, Select, Switch } from '../../../kit/forms';
 import { Drawer, confirm } from '../../../kit/overlays';
-import { FINDINGS, PRODUCTS, RULE_OPERATORS, RULE_TYPES, WIZ_QUERY_TYPES, type FilterRule, type RuleOperator, type RuleType } from '../../../mocks';
+import { FINDINGS, RULE_OPERATORS, RULE_TYPES, WIZ_QUERY_TYPES, type FilterRule, type RuleOperator, type StoredRuleType } from '../../../mocks';
 import { GIcon } from './common/GIcon';
 import { Mono } from './common/bits';
-import { EMPTY_DRAFT, draftOf, findDuplicate, hasErrors, isPair, previewRule, secondKeyOf, validateDraft, type DraftErrors, type RuleDraft } from './rules';
+import { EMPTY_DRAFT, draftOf, findDuplicate, hasErrors, isLegacyPath, isPair, previewRule, secondKeyOf, validateDraft, type DraftErrors, type RuleDraft } from './rules';
 
 export interface RuleDrawerProps {
   open: boolean;
@@ -48,6 +48,8 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
   const secondKey = secondKeyOf(draft.type);
   const pathTypes = WIZ_QUERY_TYPES.filter((q) => q.supportsPath).length;
 
+  /** The legacy `path` type is offered only while editing a rule that already has it: the UI never creates a new one. */
+  const typeOptions: readonly StoredRuleType[] = rule?.type === 'path' ? [...RULE_TYPES, 'path'] : RULE_TYPES;
   const patch = (p: Partial<RuleDraft>) => {
     setDraft((d) => ({ ...d, ...p }));
     setConflict(null);
@@ -78,7 +80,8 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
   };
 
   const errText = (problem: DraftErrors['pattern'], shown: boolean) => (problem && shown ? t(`scr.gov-filter-rules.err.${problem}` as MessageKey) : undefined);
-  const patternLabel = draft.type === 'category' ? t('scr.gov-filter-rules.field.category') : t('scr.gov-filter-rules.field.title');
+  const legacy = isLegacyPath(draft.type);
+  const patternLabel = draft.type === 'category' ? t('scr.gov-filter-rules.field.category') : legacy ? t('scr.gov-filter-rules.field.path') : t('scr.gov-filter-rules.field.title');
   const secondLabel = secondKey ? t(`scr.gov-filter-rules.field.${secondKey}` as MessageKey) : '';
   const placeholderFor = (op: RuleOperator, kind: 'title' | 'category' | 'path' | 'resource' | 'namespace') => {
     if (op === 'regex') return kind === 'namespace' ? '^(kube-system|default)$' : kind === 'category' ? '^(CSPM|KSPM)$' : '^Default network (exists|found)$';
@@ -136,8 +139,8 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
           <Field label={t('scr.gov-filter-rules.drawer.type')} hint={t(`scr.gov-filter-rules.typeHint.${draft.type}` as MessageKey)}>
             <Select
               value={draft.type}
-              onValueChange={(v) => patch({ type: v as RuleType })}
-              options={RULE_TYPES.map((v) => ({ value: v, label: t(`scr.gov-filter-rules.type.${v}` as MessageKey) }))}
+              onValueChange={(v) => patch({ type: v as StoredRuleType })}
+              options={typeOptions.map((v) => ({ value: v, label: t(`scr.gov-filter-rules.type.${v}` as MessageKey) }))}
             />
           </Field>
 
@@ -159,7 +162,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
               autoComplete="off"
               autoCapitalize="off"
               className="font-mono text-start"
-              placeholder={placeholderFor(draft.operator, draft.type === 'category' ? 'category' : 'title')}
+              placeholder={placeholderFor(draft.operator, draft.type === 'category' ? 'category' : legacy ? 'path' : 'title')}
               value={draft.pattern}
               onChange={(e) => patch({ pattern: e.target.value })}
               onBlur={() => setTouched((x) => ({ ...x, pattern: true }))}
@@ -192,16 +195,6 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
         <PreviewCard preview={preview} pending={(errors.pattern && errors.pattern !== 'empty') || (errors.second && errors.second !== 'empty') ? 'invalid' : 'empty'} />
 
         <section className="flex flex-col gap-4" aria-label={t('scr.gov-filter-rules.drawer.optionsSection')}>
-          <Field label={t('scr.gov-filter-rules.drawer.scope')}>
-            <Select
-              value={draft.scope ?? 'all'}
-              onValueChange={(v) => patch({ scope: v === 'all' ? null : v })}
-              options={[{ value: 'all', label: t('scr.gov-filter-rules.scope.all') }, ...PRODUCTS.map((p) => ({ value: p.id, label: p.name }))]}
-            />
-          </Field>
-          <Field label={t('scr.gov-filter-rules.drawer.note')} showOptional>
-            <Textarea rows={2} maxLength={200} value={draft.note} onChange={(e) => patch({ note: e.target.value })} />
-          </Field>
           <Switch label={t('scr.gov-filter-rules.drawer.active')} description={t('scr.gov-filter-rules.drawer.activeHint')} checked={draft.active} onCheckedChange={(v) => patch({ active: v })} />
         </section>
       </form>

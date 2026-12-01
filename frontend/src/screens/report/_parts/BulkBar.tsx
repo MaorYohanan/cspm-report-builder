@@ -1,6 +1,8 @@
+import { useAiSettings } from '../../../lib/aiSettings';
+import { priorityCode, priorityLabel } from '../../../lib/priority';
 import { useI18n } from '../../../i18n';
 import { Button, IconButton } from '../../../kit/forms';
-import { DropdownMenu, type MenuEntry } from '../../../kit/overlays';
+import { DropdownMenu, promptText, type MenuEntry } from '../../../kit/overlays';
 import { Icon } from '../../../kit/layout';
 import { CATEGORIES, SEVERITIES, type Category, type ExceptionKind, type Priority, type Severity } from '../../../mocks';
 import { LIcon } from './icons';
@@ -22,12 +24,18 @@ export interface BulkBarProps {
 
 /** Appears only while rows are selected: field edits, dismiss, AI enrich, delete, and the "risk after excluding these N" what-if line. */
 export function BulkBar({ count, risk, owners, onSeverity, onPriority, onCategory, onOwner, onDismiss, onEnrich, onDelete, onClear }: BulkBarProps) {
-  const { t, tp, n } = useI18n();
+  const { t, tp, n, lang } = useI18n();
+  const aiEnabled = useAiSettings((st) => st.aiEnabled);
+  // Legacy owner input is free text (findings.js 1927-1943): known owners are shortcuts, "Other..." takes any name.
+  const askOwner = async () => {
+    const name = await promptText({ title: t('scr.report-findings.bulk.ownerOther.title'), label: t('scr.report-findings.bulk.owner'), required: true, confirmLabel: t('common.save') });
+    if (name && name.trim()) onOwner(name.trim());
+  };
   const editItems: MenuEntry[] = [
     { id: 'sev', type: 'submenu', label: t('scr.report-findings.bulk.severity'), items: SEVERITIES.map((s) => ({ id: s, label: t(`severity.${s}`), onSelect: () => onSeverity(s) })) },
-    { id: 'pri', type: 'submenu', label: t('scr.report-findings.bulk.priority'), items: PRIORITY_OPTIONS.map((p) => ({ id: p, label: p, onSelect: () => onPriority(p) })) },
+    { id: 'pri', type: 'submenu', label: t('scr.report-findings.bulk.priority'), items: PRIORITY_OPTIONS.map((p) => ({ id: p, label: `${priorityCode(p)} · ${priorityLabel(p, lang)}`, onSelect: () => onPriority(p) })) },
     { id: 'cat', type: 'submenu', label: t('scr.report-findings.bulk.category'), items: CATEGORIES.map((c) => ({ id: c, label: c, onSelect: () => onCategory(c) })) },
-    { id: 'own', type: 'submenu', label: t('scr.report-findings.bulk.owner'), items: owners.map((o) => ({ id: o, label: o, onSelect: () => onOwner(o) })) },
+    { id: 'own', type: 'submenu', label: t('scr.report-findings.bulk.owner'), items: [...owners.filter((o) => o.trim() !== '').map((o) => ({ id: o, label: o, onSelect: () => onOwner(o) })), { id: 'other', label: t('scr.report-findings.bulk.ownerOther'), onSelect: () => void askOwner() }] },
   ];
   const dismissItems: MenuEntry[] = [
     { id: 'exclude', label: t('scr.report-findings.dismiss.exclude'), description: t('scr.report-findings.dismiss.excludeHint'), onSelect: () => onDismiss('exclude') },
@@ -44,7 +52,7 @@ export function BulkBar({ count, risk, owners, onSeverity, onPriority, onCategor
         </span>
         <DropdownMenu aria-label={t('scr.report-findings.bulk.edit')} items={editItems} trigger={<Button size="sm" variant="secondary" iconEnd={<Icon name="chevron-down" width={14} height={14} />}>{t('scr.report-findings.bulk.edit')}</Button>} />
         <DropdownMenu aria-label={t('scr.report-findings.bulk.dismiss')} items={dismissItems} trigger={<Button size="sm" variant="secondary" iconStart={<LIcon name="eyeOff" size={14} />} iconEnd={<Icon name="chevron-down" width={14} height={14} />}>{t('scr.report-findings.bulk.dismiss')}</Button>} />
-        <Button size="sm" variant="secondary" iconStart={<LIcon name="sparkle" size={14} />} onClick={onEnrich}>
+        <Button size="sm" variant="secondary" iconStart={<LIcon name="sparkle" size={14} />} onClick={onEnrich} disabled={!aiEnabled} {...(!aiEnabled ? { title: t('scr.report.ai.off') } : {})}>
           {t('scr.report-findings.bulk.enrich')}
         </Button>
         <Button size="sm" variant="secondary" iconStart={<LIcon name="trash" size={14} />} onClick={onDelete} className="text-danger">

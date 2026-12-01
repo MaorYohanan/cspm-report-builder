@@ -50,7 +50,7 @@
   "app.palette.group.findings": "Findings",
   "app.palette.group.actions": "Actions",
   "app.notifications.title": "Notifications",
-  "app.notifications.empty": "No new notifications",
+  "app.notifications.empty": "No overdue scans",
   "app.notifications.markAllRead": "Mark all as read",
   "app.notifications.unread": "Unread",
   "app.shortcuts.title": "Keyboard shortcuts",
@@ -58,5 +58,13 @@
   "app.shortcuts.scope.global": "General",
   "app.shortcuts.scope.findings": "Findings screen",
   "app.shortcuts.scope.dialogs": "Dialogs and slide-overs",
-  "app.shortcuts.close": "Close"
+  "app.shortcuts.close": "Close",
+  "app.ai.title": "AI model",
+  "app.ai.trigger": "AI: {model}",
+  "app.ai.unavailable": "AI unavailable",
+  "app.ai.unavailableHint": "AI features are turned off on this server, so every button that uses AI is disabled.",
+  "app.ai.models": "Available models",
+  "app.ai.hint": "The choice is saved in this browser and sent with every AI request.",
+  "app.notifications.scope": "The bell shows only scans that are overdue.",
+  "app.shortcuts.altNote": "Alt+1 to Alt+4 can collide with the browser's tab switching on Linux: the browser may take the key first."
 }
