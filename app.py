@@ -430,6 +430,40 @@ def serve_assets(filename: str):
     return send_from_directory(BASE_DIR / "assets", filename)
 
 
+# ---------------------------------------------------------------------------
+# New UI (React, built from frontend/) served beside the legacy UI at /app/
+# ---------------------------------------------------------------------------
+
+FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
+
+
+@app.route("/app", defaults={"path": ""})
+@app.route("/app/", defaults={"path": ""})
+@app.route("/app/<path:path>")
+def serve_spa(path: str):
+    """Serve the built React app (strangler migration: the legacy UI at / keeps working).
+
+    A real file of the build is served as is (send_from_directory refuses path traversal); an unknown address WITHOUT a file
+    extension is a client-side route and gets index.html; an unknown file (a stale hashed asset) is a plain 404, never HTML.
+    """
+    index_file = FRONTEND_DIST / "index.html"
+    if not index_file.is_file():
+        return jsonify({"error": "The new UI is not built (run `npm ci && npm run build` in frontend/)"}), 404
+    if path:
+        if (FRONTEND_DIST / path).is_file():
+            resp = send_from_directory(FRONTEND_DIST, path)
+            if path.startswith("assets/"):
+                resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            else:
+                resp.headers["Cache-Control"] = "no-cache"
+            return resp
+        if "." in path.rsplit("/", 1)[-1]:
+            return Response("Not found", 404)
+    resp = send_file(index_file)
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 
 
 @app.route("/api/health")

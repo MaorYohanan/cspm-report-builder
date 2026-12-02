@@ -1,3 +1,19 @@
+# Stage 0: build the new React UI (frontend/) into static files served by Flask at /app/
+FROM node:22-slim AS frontend-builder
+
+WORKDIR /frontend
+
+# Corporate TLS-inspection CA (e.g. Netskope): same ./certs handling as the Python stages (no .crt = no-op).
+COPY certs/ /usr/local/share/ca-certificates/corp/
+RUN update-ca-certificates
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+
+# Dependencies first (cached until package*.json changes), then the sources
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
 # Stage 1: Python dependencies builder
 FROM python:3.11-slim AS python-builder
 
@@ -81,6 +97,9 @@ RUN playwright install chromium
 
 # Copy application source code (do this last for better layer caching)
 COPY --chown=appuser:appuser . .
+
+# The built new UI (stage 0) replaces whatever frontend/dist came with the build context
+COPY --from=frontend-builder --chown=appuser:appuser /frontend/dist /app/frontend/dist
 
 EXPOSE 8080
 

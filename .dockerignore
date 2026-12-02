@@ -10,8 +10,10 @@ venv/
 ENV/
 env/
 
-# Node modules
+# Node modules and the host's build of the new UI (the image builds its own in the frontend-builder stage)
 node_modules/
+**/node_modules/
+frontend/dist/
 
 # Git files
 .git/
