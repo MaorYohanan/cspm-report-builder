@@ -25,7 +25,7 @@ export type { KeyValueItem, KeyValueListProps } from './KeyValueList';
 export { DataTable } from './DataTable';
 export type { DataTableProps, DataTableColumn, DataTableGroupBy, GroupHeaderInfo } from './DataTable';
 export { Table } from './Table';
-export type { TableProps, TableColumn } from './Table';
+export type { TableProps, TableColumn, TableSort, SortDir } from './Table';
 export { DistributionBar } from './charts/DistributionBar';
 export type { DistributionBarProps } from './charts/DistributionBar';
 export { Donut } from './charts/Donut';

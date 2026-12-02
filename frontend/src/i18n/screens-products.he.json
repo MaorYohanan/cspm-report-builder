@@ -493,5 +493,6 @@
   "scr.product-pages.live.memory.partial": "{count} רשומות הוסרו לפני שהפעולה נעצרה.",
   "scr.product-pages.live.memory.capReached": "בזיכרון המוצר כבר {max} רשומות והשרת חוסם כל כתיבה. הסירו רשומות ונסו שוב.",
   "scr.product-pages.live.danger.bodyUnknown": "המוצר נמחק יחד עם כל הגרסאות וזיכרון המוצר שלו. לא ניתן לשחזר.",
-  "scr.product-pages.live.delete.cascade": "הממצאים והחריגים השמורים בגרסאות אלה"
+  "scr.product-pages.live.delete.cascade": "הממצאים והחריגים השמורים בגרסאות אלה",
+  "scr.products-registry.col.owner": "בעלים"
 }

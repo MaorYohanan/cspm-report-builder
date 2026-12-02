@@ -7,7 +7,7 @@ import { isApiError } from '../../api/errors';
 import { useCan } from '../../api/session';
 import { useProducts } from '../../data';
 import { useI18n } from '../../i18n';
-import { Badge, Card, EmptyState, EnvChip, RiskTierBadge, Skeleton, SkeletonText, Table, type TableColumn } from '../../kit/data';
+import { Badge, Card, EmptyState, EnvChip, RiskTierBadge, Skeleton, SkeletonText, Table, type SortDir, type TableColumn, type TableSort } from '../../kit/data';
 import { Button, ChipFilter, SearchField, SegmentedControl, Select } from '../../kit/forms';
 import { KitIcon } from '../../kit/forms/icons';
 import { AppLink, Icon, useStoredString } from '../../kit/layout';
@@ -22,7 +22,23 @@ import { ProductFormDrawer } from './_parts/ProductFormDrawer';
 import { productErrorsFromApi, type ProductErrors } from './_parts/validate';
 
 type View = 'grid' | 'list';
-type Sort = 'risk' | 'name' | 'lastScan' | 'owner';
+/** Sortable columns of the table (the grid's sort menu offers the four of them that a card shows). */
+type SortId = 'name' | 'owner' | 'env' | 'version' | 'risk' | 'scan' | 'nextDue' | 'status';
+const FIRST_DIR: Record<SortId, SortDir> = { name: 'asc', owner: 'asc', env: 'asc', version: 'desc', risk: 'desc', scan: 'asc', nextDue: 'asc', status: 'asc' };
+/** Most urgent first: an overdue product sorts before one due this month, before a healthy one, before one never scanned. */
+const STATUS_RANK: Record<string, number> = { overdue: 0, dueThisMonth: 1, ok: 2, noScans: 3 };
+const GRID_SORTS = ['risk', 'name', 'scan', 'owner'] as const satisfies readonly SortId[];
+
+/** '1.10' > '1.9': compare the numeric parts, not the text. */
+function compareVersions(a: string, b: string): number {
+  const pa = a.split('.').map((x) => Number.parseInt(x, 10) || 0);
+  const pb = b.split('.').map((x) => Number.parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
 
 /** Same storage key as the legacy registry, so the remembered choice survives the cutover. */
 const VIEW_KEY = 'products-view-mode';
@@ -104,13 +120,14 @@ export function Registry() {
   const { data, status, error, refetch, actions: productActions } = useProducts();
   const products = useMemo(() => data ?? [], [data]);
 
-  const [viewRaw, setView] = useStoredString(VIEW_KEY, 'grid');
-  const view: View = viewRaw === 'list' ? 'list' : 'grid';
+  // The table is the default view (sortable headers); cards stay one click away. A remembered choice wins.
+  const [viewRaw, setView] = useStoredString(VIEW_KEY, 'list');
+  const view: View = viewRaw === 'grid' ? 'grid' : 'list';
   const [query, setQuery] = useState('');
   const [env, setEnv] = useState<string>('all');
   const [tier, setTier] = useState<'all' | '1' | '2' | '3' | '4'>('all');
   const [overdueOnly, setOverdueOnly] = useState(false);
-  const [sort, setSort] = useState<Sort>('risk');
+  const [sort, setSort] = useState<TableSort>({ id: 'risk', dir: 'desc' });
   const [editor, setEditor] = useState<{ product: ProductSummary | null; initial?: ProductInput } | null>(null);
 
   const models = useMemo<ProductRowModel[]>(
@@ -130,12 +147,42 @@ export function Registry() {
       if (q && !`${p.name} ${p.owner}`.toLowerCase().includes(q)) return false;
       return true;
     });
-    const byName = (a: ProductRowModel, b: ProductRowModel) => a.product.name.localeCompare(b.product.name);
+    const byName = (a: ProductRowModel, b: ProductRowModel) => a.product.name.localeCompare(b.product.name, undefined, { numeric: true });
+    const sign = sort.dir === 'asc' ? 1 : -1;
+    // `undefined` = no value (never scanned, no version, no date): such rows go last in BOTH directions.
+    const key = (m: ProductRowModel): string | number | undefined => {
+      const p = m.product;
+      switch (sort.id as SortId) {
+        case 'owner':
+          return p.owner || undefined;
+        case 'env':
+          return p.env || undefined;
+        case 'version':
+          return m.latest?.version;
+        case 'risk':
+          return m.latest ? p.risk : undefined;
+        case 'scan':
+          return p.lastPublishedAt ?? undefined;
+        case 'nextDue':
+          return p.nextDue ?? undefined;
+        case 'status':
+          return STATUS_RANK[p.scanStatus] ?? 9;
+        default:
+          return p.name;
+      }
+    };
+    const compare = (x: string | number, y: string | number): number => {
+      if (typeof x === 'number' && typeof y === 'number') return x - y;
+      if (sort.id === 'version') return compareVersions(String(x), String(y));
+      return String(x).localeCompare(String(y), sort.id === 'owner' ? 'he' : undefined, { numeric: true });
+    };
     return rows.sort((a, b) => {
-      if (sort === 'name') return byName(a, b);
-      if (sort === 'owner') return a.product.owner.localeCompare(b.product.owner, 'he') || byName(a, b);
-      if (sort === 'lastScan') return (a.product.lastPublishedAt ?? '').localeCompare(b.product.lastPublishedAt ?? '') || byName(a, b);
-      return b.product.risk - a.product.risk || byName(a, b);
+      const ka = key(a);
+      const kb = key(b);
+      if (ka === undefined && kb !== undefined) return 1;
+      if (kb === undefined && ka !== undefined) return -1;
+      const c = ka === undefined || kb === undefined ? 0 : compare(ka, kb) * sign;
+      return c || byName(a, b);
     });
   }, [models, query, env, tier, overdueOnly, sort]);
 
@@ -181,19 +228,24 @@ export function Registry() {
     {
       id: 'name',
       header: t('scr.products-registry.col.product'),
+      sortable: true,
       cell: ({ product: p }) => (
         <div className="flex min-w-0 flex-col">
           <AppLink to={timelineHref(p.id)} className="kit-focus w-fit max-w-full truncate rounded-sm font-semibold text-heading hover:text-accent">
             <bdi dir="ltr">{p.name}</bdi>
           </AppLink>
-          <span className="truncate text-xs text-muted">{p.owner}</span>
+          {/* Narrow screens drop the owner column: the owner moves under the name */}
+          <span className="truncate text-xs text-muted lg:hidden">{p.owner}</span>
         </div>
       ),
     },
-    { id: 'env', header: t('scr.products-registry.col.env'), cell: ({ product: p }) => (p.env ? <EnvChip env={p.env} /> : <span className="text-subtle">—</span>) },
+    { id: 'owner', header: t('scr.products-registry.col.owner'), sortable: true, className: 'max-lg:hidden', cell: ({ product: p }) => <span className="block max-w-48 truncate text-muted">{p.owner || '—'}</span> },
+    { id: 'env', header: t('scr.products-registry.col.env'), sortable: true, className: 'max-md:hidden', cell: ({ product: p }) => (p.env ? <EnvChip env={p.env} /> : <span className="text-subtle">—</span>) },
     {
       id: 'version',
       header: t('scr.products-registry.col.version'),
+      sortable: true,
+      firstDir: 'desc',
       cell: ({ latest }) =>
         latest ? (
           <span className="flex items-center gap-2">
@@ -206,10 +258,12 @@ export function Registry() {
           </Badge>
         ),
     },
-    { id: 'risk', header: t('scr.products-registry.col.risk'), cell: ({ product: p, latest }) => (latest ? <RiskTierBadge tier={p.tier} score={p.risk} /> : <span className="text-subtle" aria-label={t('scr.products-registry.card.noRisk')}>—</span>) },
+    { id: 'risk', header: t('scr.products-registry.col.risk'), sortable: true, firstDir: 'desc', cell: ({ product: p, latest }) => (latest ? <RiskTierBadge tier={p.tier} score={p.risk} /> : <span className="text-subtle" aria-label={t('scr.products-registry.card.noRisk')}>—</span>) },
     {
       id: 'scan',
       header: t('scr.products-registry.col.lastScan'),
+      sortable: true,
+      className: 'max-md:hidden',
       cell: ({ product: p }) =>
         p.lastPublishedAt ? (
           <span className="text-muted" title={date(p.lastPublishedAt)}>
@@ -222,12 +276,14 @@ export function Registry() {
     {
       id: 'nextDue',
       header: t('scr.products-registry.col.nextDue'),
+      sortable: true,
+      className: 'max-xl:hidden',
       cell: ({ product: p }) => {
         const next = p.nextDue;
         return next ? <span className="tabular-nums text-muted">{date(next)}</span> : <span className="text-subtle">—</span>;
       },
     },
-    { id: 'status', header: t('scr.products-registry.col.status'), cell: ({ product: p }) => <ScanStatusChip status={p.scanStatus} /> },
+    { id: 'status', header: t('scr.products-registry.col.status'), sortable: true, cell: ({ product: p }) => <ScanStatusChip status={p.scanStatus} /> },
     {
       id: 'actions',
       header: <span className="sr-only">{t('scr.products-registry.col.actions')}</span>,
@@ -297,14 +353,16 @@ export function Registry() {
             </div>
             <ChipFilter pressed={overdueOnly} onPressedChange={setOverdueOnly} label={t('scr.products-registry.filter.overdue')} count={overdueCount} tone="critical" />
             <div className="ms-auto flex items-center gap-3">
-              <div className="w-48">
-                <Select
-                  aria-label={t('scr.products-registry.sort.label')}
-                  value={sort}
-                  onValueChange={(v) => setSort(v as Sort)}
-                  options={(['risk', 'name', 'lastScan', 'owner'] as const).map((s) => ({ value: s, label: t(`scr.products-registry.sort.${s}`) }))}
-                />
-              </div>
+              {view === 'grid' && (
+                <div className="w-48">
+                  <Select
+                    aria-label={t('scr.products-registry.sort.label')}
+                    value={(GRID_SORTS as readonly string[]).includes(sort.id) ? sort.id : 'risk'}
+                    onValueChange={(v) => setSort({ id: v, dir: FIRST_DIR[v as SortId] })}
+                    options={GRID_SORTS.map((s) => ({ value: s, label: t(`scr.products-registry.sort.${s === 'scan' ? 'lastScan' : s}`) }))}
+                  />
+                </div>
+              )}
               <SegmentedControl
                 aria-label={t('scr.products-registry.view.label')}
                 value={view}
@@ -349,7 +407,7 @@ export function Registry() {
             </ul>
           ) : (
             <Card flush bodyClassName="pt-0 overflow-hidden rounded-lg">
-              <Table data={visible} columns={columns} getRowId={(m) => m.product.id} caption={t('scr.products-registry.tableLabel')} />
+              <Table data={visible} columns={columns} getRowId={(m) => m.product.id} caption={t('scr.products-registry.tableLabel')} sort={sort} onSortChange={setSort} />
             </Card>
           )}
         </div>

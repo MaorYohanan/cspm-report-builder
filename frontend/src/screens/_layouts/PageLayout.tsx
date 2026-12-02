@@ -1,6 +1,7 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useDataMode } from '../../api/dataMode';
+import { viewAsOptions } from '../../api/viewAs';
 import { useSession } from '../../api/session';
 import { DEMO_TOOLS } from '../../app/demo';
 import { BackendUnreachableBanner } from '../../app/BackendUnreachableBanner';
@@ -117,6 +118,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
   // Live mode with no session answer (server down / still loading): never present a made-up role.
   const roleKnown = dataMode !== 'live' || session.role !== null;
   const roleInfo = roleKnown ? ROLE_INFO.find((r) => r.id === role) : undefined;
+  const roleName = (id: string) => loc(ROLE_INFO.find((r) => r.id === id)?.label ?? { he: id, en: id }, lang);
 
   useEffect(() => {
     if (screen) rememberReportStep(screen.id);
@@ -152,23 +154,46 @@ export function PageLayout({ title, description, meta, actions, width = 'default
       </>
     ) : undefined;
 
+  // "View as": a user sees their highest permission only and, when they have weaker ones too, can preview the app as any of them
+  // whenever they like (display only: the server keeps enforcing the real role). A viewer has nothing to switch to, so no section.
+  const viewAsRoles = dataMode === 'live' ? viewAsOptions(session.realRole) : [];
+  const viewAsSection: ProfileMenuSection[] =
+    viewAsRoles.length > 1
+      ? [
+          {
+            id: 'view-as',
+            heading: t('scr.nav.viewAs.heading'),
+            links: viewAsRoles.map((r) => ({
+              id: `viewas-${r}`,
+              label: r === session.realRole ? t('scr.nav.viewAs.yours', { role: roleName(r) }) : roleName(r),
+              onSelect: () => session.setViewAs(r === session.realRole ? null : r),
+              current: r === role,
+            })),
+          },
+        ]
+      : [];
+
   // Demo-only tools (mock phase): preview another role without typing ?role=, and the way back to the screens index.
-  const demoSections: ProfileMenuSection[] | undefined = DEMO_TOOLS
+  const demoSections: ProfileMenuSection[] = DEMO_TOOLS
     ? [
         {
           id: 'demo',
           heading: t('scr.nav.demo.heading'),
           links: [
-            ...ROLE_INFO.map((r) => {
-              const params = new URLSearchParams(search);
-              params.set('role', r.id);
-              return { id: `role-${r.id}`, label: t('scr.nav.demo.viewAs', { role: loc(r.label, lang) }), to: `${pathname}?${params.toString()}`, current: role === r.id };
-            }),
+            // `?role=` is read in mock mode only: in live mode the real "View as" section above does this job.
+            ...(dataMode === 'live'
+              ? []
+              : ROLE_INFO.map((r) => {
+                  const params = new URLSearchParams(search);
+                  params.set('role', r.id);
+                  return { id: `role-${r.id}`, label: t('scr.nav.demo.viewAs', { role: loc(r.label, lang) }), to: `${pathname}?${params.toString()}`, current: role === r.id };
+                })),
             { id: 'screens', label: t('scr.nav.demo.screens'), to: '/_screens' },
           ],
         },
       ]
-    : undefined;
+    : [];
+  const profileSections = [...viewAsSection, ...demoSections];
 
   return (
     <AppShellLayout
@@ -183,14 +208,14 @@ export function PageLayout({ title, description, meta, actions, width = 'default
       profile={{
         // Live data mode: the real signed-in user (e-mail + role), Sign out = the server route (hidden when OAuth is off).
         name: dataMode === 'live' ? (session.email ?? t(session.status === 'error' ? 'scr.session.offline.name' : 'kit.layout.profile.guest')) : 'דנה כהן',
-        ...(roleInfo ? { role: loc(roleInfo.label, lang) } : {}),
+        ...(roleInfo ? { role: session.viewingAs ? t('scr.nav.viewAs.line', { role: loc(roleInfo.label, lang) }) : loc(roleInfo.label, lang) } : {}),
         onShowShortcuts: chrome.onShowShortcuts,
         ...(dataMode === 'live'
           ? session.oauthEnabled && session.status === 'signedIn'
             ? { onLogout: () => window.location.assign('/auth/logout') }
             : {}
           : { onLogout: () => navigate('/mock/auth/login') }),
-        ...(demoSections ? { sections: demoSections } : {}),
+        ...(profileSections.length > 0 ? { sections: profileSections } : {}),
       }}
       topbar={{
         title: topbar?.title ?? screenTitle,

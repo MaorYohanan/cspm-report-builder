@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { effectiveRole, useViewAs } from './viewAs';
 import { configureApiClient, goToLogin } from './client';
 import { useDataMode } from './dataMode';
 import { adaptMe } from './adapters';
@@ -28,6 +29,14 @@ export function mockRoleFromSearch(search: URLSearchParams): SessionRole {
 }
 
 export interface UseSession extends Session {
+  /**
+   * `role` is the EFFECTIVE role: the real one, or a weaker one the user chose to view the app as (display only: the server
+   * always enforces the real role). `realRole` is what the server knows; `viewingAs` is the weaker preview in effect, if any.
+   */
+  realRole: SessionRole | null;
+  viewingAs: SessionRole | null;
+  /** Live mode: switch the preview (null = back to the real role). A role above the real one is ignored. No-op in mock mode (`?role=`). */
+  setViewAs: (role: SessionRole | null) => void;
   /** Re-reads /api/me (roles are re-read from the DB by the server on every request). No-op in mock mode. */
   refetch: () => void;
 }
@@ -58,6 +67,8 @@ export function useSession(): UseSession {
   });
 
   const queryRefetch = query.refetch;
+  const viewAs = useViewAs((v) => v.role);
+  const setViewAsRaw = useViewAs((v) => v.set);
   const anonymous = live && query.data?.status === 'anonymous';
   useEffect(() => {
     if (anonymous) goToLogin();
@@ -65,13 +76,20 @@ export function useSession(): UseSession {
 
   return useMemo<UseSession>(() => {
     if (!live) {
-      return { status: 'signedIn', oauthEnabled: true, email: null, role: mockRoleFromSearch(new URLSearchParams(searchKey)), refetch: () => undefined };
+      const role = mockRoleFromSearch(new URLSearchParams(searchKey));
+      return { status: 'signedIn', oauthEnabled: true, email: null, role, realRole: role, viewingAs: null, setViewAs: () => undefined, refetch: () => undefined };
     }
     const refetch = () => void queryRefetch();
-    if (query.data) return { ...query.data, refetch };
-    if (query.isError) return { status: 'error', oauthEnabled: false, email: null, role: null, refetch };
-    return { status: 'loading', oauthEnabled: false, email: null, role: null, refetch };
-  }, [live, searchKey, query.data, query.isError, queryRefetch]);
+    const setViewAs = (role: SessionRole | null) => setViewAsRaw(role);
+    if (query.data) {
+      const real = query.data.role;
+      const eff = effectiveRole(real, viewAs);
+      return { ...query.data, role: eff, realRole: real, viewingAs: eff !== real ? eff : null, setViewAs, refetch };
+    }
+    const none = { oauthEnabled: false, email: null, role: null, realRole: null, viewingAs: null, setViewAs, refetch };
+    if (query.isError) return { status: 'error', ...none };
+    return { status: 'loading', ...none };
+  }, [live, searchKey, query.data, query.isError, queryRefetch, viewAs, setViewAsRaw]);
 }
 
 /**

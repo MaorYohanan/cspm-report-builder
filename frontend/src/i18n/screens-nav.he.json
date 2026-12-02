@@ -62,5 +62,8 @@
   "scr.nav.rail.statusType.warning": "אזהרה",
   "scr.nav.rail.statusType.info": "לידיעה",
   "scr.nav.rail.statusType.ok": "עבר",
-  "scr.nav.rail.identity": "זהות הדוח"
+  "scr.nav.rail.identity": "זהות הדוח",
+  "scr.nav.viewAs.heading": "תצוגה לפי הרשאה (לתצוגה בלבד)",
+  "scr.nav.viewAs.yours": "{role} (ההרשאה שלך)",
+  "scr.nav.viewAs.line": "תצוגה כ{role}"
 }

@@ -62,5 +62,8 @@
   "scr.nav.rail.statusType.warning": "Warning",
   "scr.nav.rail.statusType.info": "For your information",
   "scr.nav.rail.statusType.ok": "Passed",
-  "scr.nav.rail.identity": "Report identity"
+  "scr.nav.rail.identity": "Report identity",
+  "scr.nav.viewAs.heading": "View as (display only)",
+  "scr.nav.viewAs.yours": "{role} (your permission)",
+  "scr.nav.viewAs.line": "Viewing as {role}"
 }

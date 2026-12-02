@@ -493,5 +493,6 @@
   "scr.product-pages.live.memory.partial": "{count} entries were removed before the action stopped.",
   "scr.product-pages.live.memory.capReached": "This product's memory already holds {max} entries and the server refuses every write. Remove entries and try again.",
   "scr.product-pages.live.danger.bodyUnknown": "The product is deleted together with all of its versions and its product memory. This cannot be undone.",
-  "scr.product-pages.live.delete.cascade": "The findings and exceptions stored in those versions"
+  "scr.product-pages.live.delete.cascade": "The findings and exceptions stored in those versions",
+  "scr.products-registry.col.owner": "Owner"
 }

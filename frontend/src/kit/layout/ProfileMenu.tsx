@@ -8,8 +8,10 @@ import { Icon } from './Icon';
 export interface ProfileMenuLink {
   id: string;
   label: string;
-  /** Route the item links to (a real anchor: middle-click and "open in new tab" work). */
-  to: string;
+  /** Route the item links to (a real anchor: middle-click and "open in new tab" work). Omit it for an action item (`onSelect`). */
+  to?: string;
+  /** Action item (no navigation): runs when chosen. Used by "view as". */
+  onSelect?: () => void;
   /** Marks the option that is active now (aria-current + check). */
   current?: boolean;
 }
@@ -118,14 +120,21 @@ export function ProfileMenu({ name, role, collapsed, onShowShortcuts, onLogout, 
             <div key={section.id} role="group" aria-label={section.heading}>
               <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
               <DropdownMenu.Label className={LABEL}>{section.heading}</DropdownMenu.Label>
-              {section.links.map((link) => (
-                <DropdownMenu.Item key={link.id} asChild className={ITEM}>
-                  <AppLink to={link.to} aria-current={link.current ? 'true' : undefined}>
+              {section.links.map((link) =>
+                link.to === undefined ? (
+                  <DropdownMenu.Item key={link.id} className={ITEM} onSelect={link.onSelect} aria-current={link.current ? 'true' : undefined} data-testid={`profile-${link.id}`}>
                     <span>{link.label}</span>
                     {link.current && <Icon name="check" width={16} height={16} className="text-accent" />}
-                  </AppLink>
-                </DropdownMenu.Item>
-              ))}
+                  </DropdownMenu.Item>
+                ) : (
+                  <DropdownMenu.Item key={link.id} asChild className={ITEM}>
+                    <AppLink to={link.to} aria-current={link.current ? 'true' : undefined}>
+                      <span>{link.label}</span>
+                      {link.current && <Icon name="check" width={16} height={16} className="text-accent" />}
+                    </AppLink>
+                  </DropdownMenu.Item>
+                ),
+              )}
             </div>
           ))}
         </DropdownMenu.Content>

@@ -31,6 +31,7 @@ const T = (key: MessageKey, params?: Params) => translate(lang, key, params);
 
 beforeEach(() => {
   localStorage.clear();
+  localStorage.setItem('products-view-mode', 'grid'); // the table is the default view; most tests are about the cards
   lang = 'he';
   act(() => {
     usePrefs.setState({ theme: 'studio', density: 'comfortable', lang: 'he' });
