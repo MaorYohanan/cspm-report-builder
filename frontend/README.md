@@ -5,7 +5,8 @@ Isolated from the legacy UI (`index.html`, `static/`). Built with `base: '/app/'
 ## Commands (run in `frontend/`)
 | Command | What |
 |---|---|
-| `npm run dev` | Vite dev server on **5173** (proxy `/api` -> `127.0.0.1:8765`, never 8080). Phase 2 work uses its own port: `npx vite --port 5176 --strictPort` |
+| `npm run dev:live` | **Live UI with real data, one command.** Copies the app and a read-only FILE COPY of `instance/app.db`, starts Flask on 8765 from the copy, then Vite on 5173. Your real DB is never opened; edits live in the copy and vanish on Ctrl+C. Open http://127.0.0.1:5173/ |
+| `npm run dev` | Vite dev server on **5173** (proxy `/api` + `/auth` -> `API_TARGET`, default `127.0.0.1:8765`). Needs a backend on 8765, otherwise every page shows 502 and the banner "The server is not reachable". To use your RUNNING app instead (writes hit its real data): `API_TARGET=http://127.0.0.1:8080 npm run dev`. Mock screens only: `/mock/...` needs no backend |
 | `npm run build` / `npm run preview` | typecheck + production build to `dist/` / serve it on 5173 at `/app/` |
 | `npm test` | Vitest: contrast gate, i18n parity, prefs migration, design-rule lint, shell, kit, mocks, screen registry |
 | `npm run lint` | Stylelint (CSS) + ESLint (TS/TSX); `npm run typecheck` |

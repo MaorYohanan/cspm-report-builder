@@ -80,5 +80,9 @@
   "scr.api.err.unknown": "אירעה שגיאה לא צפויה.",
   "scr.api.err.code.draft_exists": "קיימת טיוטה פעילה. פרסם או מחק אותה לפני יצירת גרסה או סריקה חדשה.",
   "scr.demo.chip": "נתוני הדגמה",
-  "scr.demo.chipHint": "העמוד הזה עדיין מציג נתוני הדגמה ולא נתונים אמיתיים מהשרת."
+  "scr.demo.chipHint": "העמוד הזה עדיין מציג נתוני הדגמה ולא נתונים אמיתיים מהשרת.",
+  "scr.session.offline.title": "השרת אינו זמין",
+  "scr.session.offline.body": "לא ניתן לטעון נתונים והרשאות ולכן העריכה כבויה. הפעילו את השרת ונסו שוב.",
+  "scr.session.offline.retry": "נסה שוב",
+  "scr.session.offline.name": "לא מחובר"
 }

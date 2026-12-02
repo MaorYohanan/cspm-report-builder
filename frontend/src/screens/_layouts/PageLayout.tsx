@@ -3,6 +3,7 @@ import { useLocation } from 'react-router';
 import { useDataMode } from '../../api/dataMode';
 import { useSession } from '../../api/session';
 import { DEMO_TOOLS } from '../../app/demo';
+import { BackendUnreachableBanner } from '../../app/BackendUnreachableBanner';
 import { DemoDataChip } from '../../app/DemoDataChip';
 import { useShowDemoChip } from '../../app/useShowDemoChip';
 import { useHrefFor, type HrefFn } from '../../app/hrefFor';
@@ -111,7 +112,9 @@ export function PageLayout({ title, description, meta, actions, width = 'default
   const showDemoChip = useShowDemoChip(screen?.id);
   const area: ScreenArea | undefined = screen?.area;
   const screenTitle = screen ? loc(screen.title, lang) : pathname;
-  const roleInfo = ROLE_INFO.find((r) => r.id === role);
+  // Live mode with no session answer (server down / still loading): never present a made-up role.
+  const roleKnown = dataMode !== 'live' || session.role !== null;
+  const roleInfo = roleKnown ? ROLE_INFO.find((r) => r.id === role) : undefined;
 
   useEffect(() => {
     if (screen) rememberReportStep(screen.id);
@@ -177,7 +180,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
       {...(mainClassName ? { mainClassName } : {})}
       profile={{
         // Live data mode: the real signed-in user (e-mail + role), Sign out = the server route (hidden when OAuth is off).
-        name: dataMode === 'live' ? (session.email ?? t('kit.layout.profile.guest')) : 'דנה כהן',
+        name: dataMode === 'live' ? (session.email ?? t(session.status === 'error' ? 'scr.session.offline.name' : 'kit.layout.profile.guest')) : 'דנה כהן',
         ...(roleInfo ? { role: loc(roleInfo.label, lang) } : {}),
         onShowShortcuts: chrome.onShowShortcuts,
         ...(dataMode === 'live'
@@ -207,6 +210,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
         <div className={cx('flex flex-1', fill && 'min-h-0')}>
           <div className={cx('flex min-w-0 flex-1 flex-col', fill && 'min-h-0')}>
             <div className={cx('mx-auto flex w-full flex-col gap-6 px-8 py-6', MAX_W[width], fill && 'min-h-0 flex-1', className)}>
+              <BackendUnreachableBanner />
               {showDemoChip && <DemoDataChip />}
               {header && <PageHeader title={title ?? screenTitle} {...(description ? { subtitle: description } : {})} {...(meta ? { meta } : {})} {...(headerActions ? { actions: headerActions } : {})} />}
               {sectionTabs && section && <SectionTabs tabs={sectionTabs} activeId={screen?.id} label={t(section.label)} className="-mt-2" />}

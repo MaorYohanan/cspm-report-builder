@@ -3,7 +3,10 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-// Dev server on 5173 only. /api (JSON) and /auth (login, logout: full-page navigations) are proxied to the Flask test port (8765), never 8080.
+// Dev server on 5173 only. /api (JSON) and /auth (login, logout: full-page navigations) are proxied to API_TARGET: by default the Flask
+// test port 8765 (start it with `npm run dev:live`). Pointing it at a running app (API_TARGET=http://127.0.0.1:8080) is the user's explicit
+// choice: writes then hit THAT app's data.
+const API_TARGET = process.env.API_TARGET ?? 'http://127.0.0.1:8765';
 export default defineConfig(({ command, isPreview }) => ({
   base: command === 'build' || isPreview ? '/app/' : '/',
   plugins: [react(), tailwindcss()],
@@ -12,8 +15,8 @@ export default defineConfig(({ command, isPreview }) => ({
     strictPort: true,
     host: '127.0.0.1',
     proxy: {
-      '/api': { target: 'http://127.0.0.1:8765', changeOrigin: false },
-      '/auth': { target: 'http://127.0.0.1:8765', changeOrigin: false },
+      '/api': { target: API_TARGET, changeOrigin: false },
+      '/auth': { target: API_TARGET, changeOrigin: false },
     },
   },
   preview: { port: 5173, strictPort: true, host: '127.0.0.1' },

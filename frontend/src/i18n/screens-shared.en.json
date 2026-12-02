@@ -80,5 +80,9 @@
   "scr.api.err.unknown": "An unexpected error occurred.",
   "scr.api.err.code.draft_exists": "A draft is already open. Publish or delete it before creating a new version or starting a scan.",
   "scr.demo.chip": "Demo data",
-  "scr.demo.chipHint": "This page still shows demo data, not real data from the server."
+  "scr.demo.chipHint": "This page still shows demo data, not real data from the server.",
+  "scr.session.offline.title": "The server is not reachable",
+  "scr.session.offline.body": "Data and permissions cannot load, so editing is turned off. Start the backend and try again.",
+  "scr.session.offline.retry": "Try again",
+  "scr.session.offline.name": "Not connected"
 }
