@@ -1,0 +1,38 @@
+{
+  "url": "/api/list-states",
+  "status": 200,
+  "body": [
+    {
+      "client": "Example Client",
+      "corrupted": false,
+      "filename": "state_a1b2c3d4e5f6.json",
+      "id": "a1b2c3d4e5f6",
+      "reportDate": "2026-01-15",
+      "size": 82
+    },
+    {
+      "client": "",
+      "corrupted": true,
+      "filename": "state_aaaaaaaaaaaa.json",
+      "id": "aaaaaaaaaaaa",
+      "reportDate": "",
+      "size": 16
+    },
+    {
+      "client": "",
+      "corrupted": false,
+      "filename": "state_cccccccccccc.json",
+      "id": "cccccccccccc",
+      "reportDate": "",
+      "size": 16
+    },
+    {
+      "client": "Example Client two",
+      "corrupted": false,
+      "filename": "state_f6e5d4c3b2a1.json",
+      "id": "f6e5d4c3b2a1",
+      "reportDate": "2026-02-01",
+      "size": 86
+    }
+  ]
+}

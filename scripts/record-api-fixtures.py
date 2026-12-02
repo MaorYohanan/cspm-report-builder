@@ -19,6 +19,10 @@ Safety (same rules as tests/db_copy.py):
   from the recorded data (product ids -> product-a.., names -> Product A.., subscriptions -> sub-001.., owners -> Owner A..,
   e-mails -> owner@example.com, org / client / consultant / team -> Example ..., finding titles and every free-text field ->
   synthetic text of the same shape) and aborts, writing nothing, if a real value survives. No real string is hard-coded anywhere.
+* Phase 4 (governance / admin / library): the tables that hold ORGANISATION data (exclude rules, users, finding templates) are REPLACED INSIDE
+  THE COPY by clearly synthetic rows before they are recorded, and the Library directories (states/, output/) are swapped for a temp directory of
+  synthetic files (the real ones are never listed). The backup ZIP is built from the copy and only its entry names, headers and row counts are
+  recorded (never its bytes). `restoredInCopy` / `replacedInCopy` in _meta.json say what was replaced.
 """
 from __future__ import annotations
 
@@ -205,13 +209,76 @@ def record(flask_app, dry: bool) -> int:
             db.session.commit()
             seeded.append("product:fixture-empty")
 
+        # ---- Phase 4: organisation tables are REPLACED inside the copy by synthetic rows (their real content is org data) -------
         from backend.models import FindingTemplate
 
-        if db.session.query(FindingTemplate).count() == 0:
-            db.session.add(FindingTemplate(name="Example template", category="CSPM", severity="high", title="Example finding title", description="תיאור לדוגמה",
-                                           impact="השפעה לדוגמה", recommendations="המלצה ראשונה\nהמלצה שנייה", active=True))
+        replaced: dict[str, dict] = {}
+
+        def replace_table(model, label: str, rows: list):
+            had = db.session.query(model).count()
+            db.session.query(model).delete()
+            db.session.add_all(rows)
             db.session.commit()
-            seeded.append("template:Example template")
+            replaced[label] = {"hadRows": had, "nowRows": len(rows)}
+            seeded.append(f"{label}:synthetic x{len(rows)}")
+
+        def at(day: int, hour: int = 9) -> datetime:
+            return datetime(2026, 1, 1 + day, hour, 0, 0)  # deterministic, naive (what SQLite hands back)
+
+        replace_table(
+            FindingTemplate,
+            "finding_templates",
+            [
+                FindingTemplate(name="Example template", category="CSPM", severity="high", title="Example finding title", description="תיאור לדוגמה",
+                                impact="השפעה לדוגמה", recommendations="המלצה ראשונה\nהמלצה שנייה", active=True, created_at=at(1)),
+                FindingTemplate(name="Example template two", category="EAPM", severity="critical", title="Example finding title", description="תיאור לדוגמה",
+                                impact="", recommendations="", active=True, created_at=at(2)),
+                FindingTemplate(name="Example template inactive", category="VULN", severity="low", title="Example finding title", description="",
+                                impact="השפעה לדוגמה", recommendations="המלצה ראשונה", active=False, created_at=at(3)),
+            ],
+        )
+        replace_table(
+            ExcludeRule,
+            "exclude_rules",
+            [
+                ExcludeRule(field="title", operator="startsWith", pattern="Example title prefix", active=True, created_at=at(1)),
+                ExcludeRule(field="title", operator="contains", pattern="example fragment", active=False, created_at=at(2)),
+                ExcludeRule(field="category", operator="contains", pattern="EXAMPLE", active=True, created_at=at(3)),
+                ExcludeRule(field="title_path", operator="startsWith", pattern=json.dumps({"title": "Example title", "path": "example/"}), active=True, created_at=at(4)),
+                ExcludeRule(field="title_resource", operator="contains", pattern=json.dumps({"title": "Example title", "resource": "example-resource-"}), active=True, created_at=at(5)),
+                ExcludeRule(field="title_namespace", operator="regex", pattern=json.dumps({"title": "^Example title$", "namespace": "^(example-a|example-b)$"}), active=True, created_at=at(6)),
+                ExcludeRule(field="path", operator="startsWith", pattern="example/legacy/", active=True, created_at=at(7)),
+                ExcludeRule(field="title", operator="regex", pattern="^Example (one|two) title$", active=False, created_at=at(8)),
+            ],
+        )
+        replace_table(
+            User,
+            "users",
+            [
+                User(email="admin@example.com", role="admin", created_at=at(0, 8)),
+                User(email="editor-a@example.com", role="editor", created_at=at(1, 8)),
+                User(email="editor-b@example.com", role="editor", created_at=at(2, 8)),
+                User(email="viewer@example.com", role="viewer", created_at=at(3, 8)),
+            ],
+        )
+        meta["replacedInCopy"] = replaced
+
+        # Library: the real states/ and output/ directories are never listed; the route module is pointed at a temp directory of synthetic files.
+        import backend.routes.files as files_module
+
+        library_dir = Path(tempfile.mkdtemp(prefix="fixture-library-"))
+        states_dir, output_dir = library_dir / "states", library_dir / "output"
+        states_dir.mkdir()
+        output_dir.mkdir()
+        files_module.init_directories(files_module.BASE_DIR, states_dir, output_dir)
+        (states_dir / "state_a1b2c3d4e5f6.json").write_text(json.dumps({"meta": {"client": "Example Client", "reportDate": "2026-01-15"}, "findings": []}), encoding="utf-8")
+        (states_dir / "state_f6e5d4c3b2a1.json").write_text(json.dumps({"meta": {"client": "Example Client two", "reportDate": "2026-02-01"}, "findings": []}), encoding="utf-8")
+        (states_dir / "state_aaaaaaaaaaaa.json").write_text("this is not json", encoding="utf-8")  # -> corrupted: true
+        (states_dir / "state_cccccccccccc.json").write_text(json.dumps({"findings": []}), encoding="utf-8")  # no meta: empty client / reportDate
+        for name, size in (("example-report-he.pdf", 1234), ("example-bundle.zip", 2048), ("example-findings.xlsx", 512), ("example-findings.csv", 256),
+                           ("example-interactive.html", 4096), ("example-notes.txt", 64), ("example-no-extension", 8)):
+            (output_dir / name).write_bytes(b"x" * size)
+        seeded.append("library:synthetic temp directory (4 states, 7 outputs)")
 
         meta["seededInCopy"] = seeded
         print(f"[recorder] seeded inside the copy: {seeded}")
@@ -309,6 +376,13 @@ def record(flask_app, dry: bool) -> int:
         get("audit-log.filtered", "/api/admin/audit-log?page_size=3&page=1&action=version.publish&date_from=2020-01-01", transform=trim)
         get("audit-log.bad-date", "/api/admin/audit-log?date_from=nope")
         get("templates.active", "/api/templates/active", transform=lambda b: trim(b[:MAX_ITEMS]))
+        # Phase 4: every one of these is built from the synthetic rows seeded above (and is not anonymised again: see SKIP_FILES)
+        get("exclude-rules", "/api/wizi/exclude-rules")
+        get("users", "/api/users")
+        get("templates.admin", "/api/admin/templates")
+        get("list-states", "/api/list-states")
+        get("list-outputs", "/api/list-outputs")
+        get("list-outputs.paged", "/api/list-outputs?page=2&page_size=3")
 
         get("health.ai-off", "/api/health")
         os.environ["GEMINI_API_KEY"] = "fixture-not-a-real-key"
@@ -350,6 +424,32 @@ def record(flask_app, dry: bool) -> int:
         get("scan-status.job-done", f"/api/pipeline/fixture-scan-fetching/scan-status/{fake_id}")
         with scan_jobs_lock:
             scan_jobs.pop(fake_id, None)
+
+        # backup: GET builds the ZIP from the COPY and writes a `system.backup` audit event (in the copy). Only the entry names, the headers and
+        # `backup_info.json` are kept, never the bytes. It runs LAST so the audit-log fixtures above are not changed by it.
+        import io
+        import zipfile
+
+        res = client.get("/api/admin/backup", headers=AUTH)
+        names: list[str] = []
+        info: dict = {}
+        if res.status_code == 200:
+            with zipfile.ZipFile(io.BytesIO(res.data)) as zf:
+                names = sorted(zf.namelist())
+                info = json.loads(zf.read("backup_info.json"))
+        files["backup.download"] = {
+            "url": "/api/admin/backup",
+            "status": res.status_code,
+            "body": {
+                "headers": {"Content-Type": res.headers.get("Content-Type"), "Content-Disposition": res.headers.get("Content-Disposition")},
+                "entries": names,
+                "backupInfo": {k: info.get(k) for k in ("timestamp", "system_version", "row_counts")},
+            },
+        }
+        print(f"  {res.status_code}  /api/admin/backup  -> backup.download ({len(res.data)} bytes, not kept)")
+        get("audit-log.backup", "/api/admin/audit-log?action=system.backup&page_size=1", transform=trim)
+
+    shutil.rmtree(library_dir, ignore_errors=True)
 
     # ---- anonymise (always, also in --check), then write ------------------------------------------------------------
     from fixture_anonymiser import anonymise

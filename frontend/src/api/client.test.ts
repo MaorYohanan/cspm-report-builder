@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { messages } from '../i18n';
 import { installFetchMock, type FetchMock } from '../test/fetchMock';
 import { fixture, fixtureBody } from '../test/fixtures';
-import { apiFetch, buildUrl, configureApiClient, resetApiClientState, toApiError } from './client';
+import { apiDownload, apiFetch, buildUrl, configureApiClient, filenameFromDisposition, resetApiClientState, toApiError } from './client';
 import { errorMessageKey, messageKeyOf } from './errorMessages';
 import { ApiError, isApiError, kindOfStatus, type ApiErrorKind } from './errors';
-import { createProduct, deleteMemoryEntry, getScanStatus, listAuditLog, listProducts, startScan, updateProduct } from './endpoints';
+import { createProduct, deleteMemoryEntry, downloadBackup, getScanStatus, listAuditLog, listProducts, restoreBackup, restoreUploadName, startScan, updateProduct, uploadState } from './endpoints';
 
 let api: FetchMock;
 const navigateToLogin = vi.fn();
@@ -204,5 +204,89 @@ describe('error messages (i18n: no Hebrew in the SPA code)', () => {
   it('a thrown non-ApiError is the generic message', () => {
     expect(messageKeyOf(new Error('boom'))).toBe('scr.api.err.unknown');
     expect(messageKeyOf(new ApiError({ status: 429, kind: 'rateLimit', message: 'x' }))).toBe('scr.api.err.rateLimit');
+  });
+});
+
+describe('multipart uploads (formData)', () => {
+  it('sends the FormData as is: no JSON Content-Type (the browser adds the boundary), the file under its field name', async () => {
+    api = installFetchMock([{ method: 'POST', url: '/api/admin/restore', body: { status: 'success' } }]);
+    const file = new File(['PK'], 'cspm-backup.zip', { type: 'application/zip' });
+    await restoreBackup(file);
+    const init = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as RequestInit;
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeInstanceOf(FormData);
+    expect((init.headers as Record<string, string>)['Content-Type']).toBeUndefined();
+    expect((init.headers as Record<string, string>).Accept).toBe('application/json');
+    const sent = api.callsTo('POST', '/api/admin/restore')[0]!.body as { backup: File };
+    expect(sent.backup.name).toBe('cspm-backup.zip');
+    expect(sent.backup.size).toBe(2);
+  });
+
+  it('the upload name is sent with a lower-case .zip (the server checks the extension case-sensitively)', async () => {
+    expect(restoreUploadName('BACKUP.ZIP')).toBe('BACKUP.zip');
+    expect(restoreUploadName('a.Zip')).toBe('a.zip');
+    expect(restoreUploadName('a.zip.txt')).toBe('a.zip.txt');
+    api = installFetchMock([{ method: 'POST', url: '/api/admin/restore', body: { status: 'success' } }]);
+    await restoreBackup(new File(['PK'], 'BACKUP.ZIP'));
+    expect((api.callsTo('POST', '/api/admin/restore')[0]!.body as { backup: File }).backup.name).toBe('BACKUP.zip');
+  });
+
+  it('library upload uses the `file` field', async () => {
+    api = installFetchMock([{ method: 'POST', url: '/api/upload-state', status: 201, body: { id: 'a1b2c3d4e5f6', filename: 'state_a1b2c3d4e5f6.json' } }]);
+    await expect(uploadState(new File(['{}'], 'mine.json', { type: 'application/json' }))).resolves.toEqual({ id: 'a1b2c3d4e5f6', filename: 'state_a1b2c3d4e5f6.json' });
+    expect((api.callsTo('POST', '/api/upload-state')[0]!.body as { file: File }).file.name).toBe('mine.json');
+  });
+
+  it('a JSON body and a FormData are exclusive: the FormData wins and no Content-Type is set', async () => {
+    api = installFetchMock([{ method: 'POST', url: '/x', body: {} }]);
+    await apiFetch('/x', { method: 'POST', formData: new FormData(), body: { a: 1 } });
+    const init = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as RequestInit;
+    expect(init.body).toBeInstanceOf(FormData);
+  });
+});
+
+describe('downloads (apiDownload)', () => {
+  const bytes = new Uint8Array([80, 75, 3, 4, 0, 0]);
+
+  it('returns the Blob, the file name from Content-Disposition (unquoted, as Flask sends it) and the content type', async () => {
+    api = installFetchMock([{ url: '/api/admin/backup', body: bytes, headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename=cspm-backup-2026-12-02-110333.zip' } }]);
+    const file = await downloadBackup();
+    expect(file.filename).toBe('cspm-backup-2026-12-02-110333.zip');
+    expect(file.contentType).toBe('application/zip');
+    expect(file.blob.size).toBe(6);
+    expect(new Uint8Array(await file.blob.arrayBuffer())).toEqual(bytes); // the bytes are untouched
+    const init = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as RequestInit;
+    expect((init.headers as Record<string, string>).Accept).toBe('*/*');
+  });
+
+  it('without a Content-Disposition the fallback name is used', async () => {
+    api = installFetchMock([{ url: '/api/admin/backup', body: bytes }]);
+    expect((await downloadBackup()).filename).toBe('cspm-backup.zip');
+    expect((await apiDownload('/api/admin/backup', {}, 'x.bin')).filename).toBe('x.bin');
+  });
+
+  it('a failed download is a typed ApiError with the global 401 / 403 behaviour', async () => {
+    api = installFetchMock([
+      { url: '/api/admin/backup', status: 403, body: { error: 'Forbidden' }, times: 1 },
+      { url: '/api/admin/backup', status: 401, body: { error: 'Unauthorized' }, times: 1 },
+      { url: '/api/admin/backup', status: 500, body: { error: 'server text' }, times: 1 },
+    ]);
+    expect(await errorOf(downloadBackup())).toMatchObject({ kind: 'forbidden' });
+    expect(onForbidden).toHaveBeenCalledTimes(1);
+    expect(await errorOf(downloadBackup())).toMatchObject({ kind: 'unauthorized' });
+    expect(navigateToLogin).toHaveBeenCalledTimes(1);
+    expect(await errorOf(downloadBackup())).toMatchObject({ kind: 'server', status: 500 });
+  });
+
+  it('filenameFromDisposition: quoted, bare, RFC 5987, escaped quotes, path separators stripped', () => {
+    expect(filenameFromDisposition('attachment; filename="a b.zip"')).toBe('a b.zip');
+    expect(filenameFromDisposition('attachment; filename=a.zip')).toBe('a.zip');
+    expect(filenameFromDisposition("attachment; filename*=UTF-8''%D7%92%D7%99%D7%91%D7%95%D7%99.zip")).toBe('גיבוי.zip');
+    expect(filenameFromDisposition('attachment; filename="plain.zip"; filename*=UTF-8\'\'real.zip')).toBe('real.zip');
+    expect(filenameFromDisposition('attachment; filename="a\\"b.zip"')).toBe('a"b.zip');
+    expect(filenameFromDisposition('attachment; filename="../../etc/passwd"')).toBe('passwd');
+    expect(filenameFromDisposition('attachment')).toBeNull();
+    expect(filenameFromDisposition(null)).toBeNull();
+    expect(filenameFromDisposition('attachment; filename=""')).toBeNull();
   });
 });

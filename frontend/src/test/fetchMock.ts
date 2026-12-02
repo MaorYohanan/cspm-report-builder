@@ -16,8 +16,10 @@ export interface MockRoute {
   method?: string;
   url: string | RegExp;
   status?: number;
-  /** JSON-serialised unless it is a string (sent as is: plain-text / HTML error pages). */
+  /** JSON-serialised unless it is a string (sent as is: plain-text / HTML error pages) or binary (a Blob / ArrayBuffer / Uint8Array: a file download). */
   body?: unknown | ((req: RecordedCall) => unknown);
+  /** Response headers (e.g. `Content-Disposition`, `Content-Type`); win over the defaults. */
+  headers?: Record<string, string>;
   /** Throw a TypeError like a failed network request. */
   networkError?: boolean;
   /** Answer only the first N times, then fall through to the next matching route. */
@@ -33,6 +35,7 @@ export interface RecordedCall {
   /** Path + query string. */
   url: string;
   query: URLSearchParams;
+  /** The parsed JSON, the raw text, or (a multipart upload) `{<field>: File | string}` from the FormData. */
   body: unknown;
 }
 
@@ -61,6 +64,8 @@ export function installFetchMock(initial: readonly MockRoute[] = []): FetchMock 
       } catch {
         body = init.body;
       }
+    } else if (init?.body instanceof FormData) {
+      body = Object.fromEntries(init.body.entries());
     }
     const call: RecordedCall = { method: (init?.method ?? 'GET').toUpperCase(), path: u.pathname, url: u.pathname + u.search, query: u.searchParams, body };
     calls.push(call);
@@ -78,9 +83,11 @@ export function installFetchMock(initial: readonly MockRoute[] = []): FetchMock 
     if (route.delayMs) await new Promise((r) => setTimeout(r, route.delayMs));
     if (route.networkError) throw new TypeError('Failed to fetch');
     const payload = typeof route.body === 'function' ? (route.body as (req: RecordedCall) => unknown)(call) : route.body;
+    const binary = payload instanceof Blob || payload instanceof ArrayBuffer || payload instanceof Uint8Array;
     const text = typeof payload === 'string' ? payload : payload === undefined ? '' : JSON.stringify(payload);
-    const isJson = typeof payload !== 'string' && payload !== undefined;
-    return new Response(text, { status: route.status ?? 200, headers: isJson ? { 'Content-Type': 'application/json' } : { 'Content-Type': 'text/html' } });
+    const isJson = typeof payload !== 'string' && payload !== undefined && !binary;
+    const defaults = binary ? { 'Content-Type': 'application/octet-stream' } : isJson ? { 'Content-Type': 'application/json' } : { 'Content-Type': 'text/html' };
+    return new Response(binary ? (payload as BodyInit) : text, { status: route.status ?? 200, headers: { ...defaults, ...route.headers } });
   };
 
   vi.stubGlobal('fetch', vi.fn(handler));

@@ -1,0 +1,30 @@
+{
+  "url": "/api/users",
+  "status": 200,
+  "body": [
+    {
+      "created_at": "2026-01-01T08:00:00",
+      "email": "admin@example.com",
+      "id": 1,
+      "role": "admin"
+    },
+    {
+      "created_at": "2026-01-02T08:00:00",
+      "email": "editor-a@example.com",
+      "id": 2,
+      "role": "editor"
+    },
+    {
+      "created_at": "2026-01-03T08:00:00",
+      "email": "editor-b@example.com",
+      "id": 3,
+      "role": "editor"
+    },
+    {
+      "created_at": "2026-01-04T08:00:00",
+      "email": "viewer@example.com",
+      "id": 4,
+      "role": "viewer"
+    }
+  ]
+}

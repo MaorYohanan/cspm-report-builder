@@ -30,8 +30,7 @@ describe('hrefFor: one screen id, two address spaces', () => {
 
   it('live mode: a screen WITHOUT a live route keeps its /mock path and carries the shell marker', () => {
     expect(hrefFor('live', 'report-findings')).toBe('/mock/report/findings?shell=live');
-    expect(hrefFor('live', 'admin-users')).toBe('/mock/admin/users?shell=live');
-    expect(hrefFor('live', 'gov-memory', { productId: 'p1' })).toBe('/mock/governance/memory?shell=live&product=p1');
+    expect(hrefFor('live', 'report-findings', { productId: 'p1' })).toBe('/mock/report/findings?shell=live&product=p1');
   });
 
   it('rejects an unknown screen id', () => {
@@ -77,9 +76,9 @@ describe('navigation helpers take a resolver (default: mock, so existing callers
     expect(areaTarget('products', live)).toBe('/products');
     expect(areaTarget('overview', live)).toBe('/');
     expect(areaTarget('governance', live)).toBe('/governance/exceptions');
-    expect(areaTarget('admin', live)).toBe('/mock/admin/users?shell=live'); // Users is not wired yet
+    expect(areaTarget('admin', live)).toBe('/admin/users'); // a live route (Phase 4), still the "demo data" page until it is wired
     expect(sidebarTarget('library')).toBe('/mock/library/files');
-    expect(sidebarTarget('library', live)).toBe('/mock/library/files?shell=live');
+    expect(sidebarTarget('library', live)).toBe('/library/files');
   });
 
   it('breadcrumb trail of a product page links to the live product in live mode', () => {

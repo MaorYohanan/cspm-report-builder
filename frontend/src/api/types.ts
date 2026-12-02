@@ -333,3 +333,160 @@ export interface TemplateRaw {
   active: boolean;
   created_at: string | null;
 }
+
+/* ------------------------------------------------------------------ exclude rules (Wiz import filter) */
+/** `field` values the server accepts (wiz.py `_VALID_FIELDS`; the pair keys come from exclude_matching.PAIR_KEYS). `path` is legacy (the UI never creates one). */
+export type ApiRuleField = 'title' | 'category' | 'path' | 'title_resource' | 'title_path' | 'title_namespace';
+export type ApiRuleOperator = 'startsWith' | 'contains' | 'regex';
+
+/**
+ * One exclude rule (wiz.py `_rule_to_dict`:938). A PAIR rule (`title_resource` | `title_path` | `title_namespace`) stores BOTH patterns as
+ * ONE JSON text in `pattern`: `{"title": "...", "resource"|"path"|"namespace": "..."}` (both non-empty strings, exactly those two keys).
+ * `created_at` is `datetime.isoformat()`: with SQLite it has NO offset (a naive UTC instant), with Postgres a `+00:00` offset.
+ */
+export interface ExcludeRuleRaw {
+  id: number;
+  field: string;
+  operator: string;
+  pattern: string;
+  active: boolean;
+  created_at: string | null;
+}
+
+/** GET /api/wizi/exclude-rules (viewer): ALL rules, ordered by id, no paging. */
+export interface ExcludeRulesResponse {
+  rules: ExcludeRuleRaw[];
+}
+
+/**
+ * POST /api/wizi/exclude-rules (editor) -> 201 `{rule}`. All of field, operator and pattern are trimmed server-side; `active` defaults to true.
+ * 400 `{error}` (English sentences, no code): "field must be one of [...]", "operator must be one of [...]", "pattern must be non-empty",
+ * "pattern must be <=500 characters", "<field> pattern must be {...} with both non-empty" and, for operator `regex`, ONE Hebrew sentence
+ * (invalid or unsafe regular expression: nested quantifiers, alternation under a quantifier, lookaround / backreference, too many quantifiers).
+ * 409 `{error: "duplicate", rule}` when a rule (active or not) has the same field + operator + pattern, ignoring case.
+ */
+export interface ExcludeRuleRequest {
+  field: ApiRuleField;
+  operator: ApiRuleOperator;
+  pattern: string;
+  active?: boolean;
+}
+
+/** PUT /api/wizi/exclude-rules/<id> (editor): ANY subset; the merged rule is re-validated, so a toggle of an unsafe regex rule answers 400. 404 `{error: "Rule not found"}`. */
+export type ExcludeRulePatch = Partial<ExcludeRuleRequest>;
+
+/** 200 (PUT) / 201 (POST). */
+export interface ExcludeRuleResponse {
+  rule: ExcludeRuleRaw;
+}
+
+/** The 409 body: the rule that already exists. */
+export interface DuplicateRuleBody {
+  error: 'duplicate';
+  rule: ExcludeRuleRaw;
+}
+
+/** DELETE /api/wizi/exclude-rules/<id> (editor) -> 200. */
+export interface DeleteRuleResponse {
+  deleted: number;
+}
+
+/* ------------------------------------------------------------------ users (admin) */
+/** One row of GET /api/users (auth.py:128), oldest first. Only these four fields exist. `created_at` is naive UTC under SQLite (no offset). */
+export interface UserRaw {
+  id: number;
+  email: string;
+  role: ApiRole;
+  created_at: string | null;
+}
+
+/** POST /api/users body: the e-mail is lower-cased and trimmed, must contain "@" (no length check; the column is 254). 409 `{error: "User already exists"}`, 400 "Invalid email" / "Role must be one of: ...". */
+export interface CreateUserRequest {
+  email: string;
+  role: ApiRole;
+}
+/** 201 body of POST and 200 body of PATCH: NO `created_at`. */
+export interface UserWriteResponse {
+  id: number;
+  email: string;
+  role: ApiRole;
+}
+/** PATCH /api/users/<id>: ONLY `role`. 400 "Cannot change your own role" when it is the signed-in user and the new role is not admin; 404 `{error: "Not found"}`. */
+export interface UpdateUserRequest {
+  role: ApiRole;
+}
+/** DELETE /api/users/<id> -> 200. 400 "Cannot delete your own account". There is NO last-admin guard and NO audit event for add / delete. */
+export interface DeleteUserResponse {
+  ok: true;
+}
+
+/* ------------------------------------------------------------------ organisation templates (admin) */
+/** `_VALID_CATEGORIES` (auth.py:28) and `_VALID_SEVERITIES` (:29): also DB CHECK constraints. The server upper-cases the category and lower-cases the severity. */
+export type ApiTemplateCategory = 'CSPM' | 'KSPM' | 'DSPM' | 'VULN' | 'NEXP' | 'EAPM' | 'HSPM' | 'SECR' | 'EOLM';
+export type ApiTemplateSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
+
+/**
+ * POST /api/admin/templates (admin) -> 201 with a `TemplateRaw` (the same shape as GET /api/admin/templates rows).
+ * name (required, unique by EXACT match after trim -> 409 "Template with this name already exists"), category, severity, title (required) are
+ * validated; description / impact / recommendations are optional plain text (stored NULL when blank, returned as ""). NO length checks server-side
+ * (DB columns: name 200, title 500; SQLite does not enforce them, Postgres answers 500). New templates are always active.
+ */
+export interface CreateTemplateRequest {
+  name: string;
+  category: ApiTemplateCategory;
+  severity: ApiTemplateSeverity;
+  title: string;
+  description?: string;
+  impact?: string;
+  recommendations?: string;
+}
+/** PATCH /api/admin/templates/<id>: any subset, including `active` (the toggle). 404 `{error: "Not found"}`; 400 "Name cannot be empty" / "Title cannot be empty" / category / severity sentences. */
+export type UpdateTemplateRequest = Partial<CreateTemplateRequest> & { active?: boolean };
+/** DELETE /api/admin/templates/<id> -> 200. No audit event for any template write. */
+export interface DeleteTemplateResponse {
+  success: true;
+}
+
+/* ------------------------------------------------------------------ backup + restore (admin) */
+/** POST /api/admin/restore (admin): multipart field `backup` (a `.zip`, case-sensitive extension). 200 `{status: "success"}`. */
+export interface RestoreResponse {
+  status: 'success';
+}
+
+/* ------------------------------------------------------------------ library (saved states + generated outputs) */
+/** One row of GET /api/list-states (files.py:83): the files `state_<12 hex>.json`; `client` / `reportDate` come from the file's `meta` (empty strings when absent or unreadable). */
+export interface StateFileRaw {
+  id: string;
+  filename: string;
+  client: string;
+  reportDate: string;
+  size: number;
+  corrupted: boolean;
+}
+
+/** One file of GET /api/list-outputs (files.py:132): ONLY name, size and extension (no date, no owner). */
+export interface OutputFileRaw {
+  filename: string;
+  size: number;
+  /** File extension without the dot (`pdf`, `zip`, `html`, `csv`, `xlsx` ...), "" when there is none. */
+  type: string;
+}
+
+/** GET /api/list-outputs?page=&page_size= (viewer): page_size 1..200 (default 100), sorted by file name. */
+export interface OutputListResponse {
+  files: OutputFileRaw[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+/** POST /api/upload-state (editor): multipart `file` (UTF-8 JSON) or a raw JSON body. 201; 400 "Invalid JSON". */
+export interface UploadStateResponse {
+  id: string;
+  filename: string;
+}
+
+/** DELETE /api/delete-state/<id> and /api/delete-output/<filename> (editor) -> 200; 404 `{error: "State not found" | "File not found"}`. */
+export interface DeleteFileResponse {
+  deleted: true;
+}

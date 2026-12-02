@@ -1,13 +1,44 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureBody } from '../../test/fixtures';
-import type { AuditLogResponse, ExceptionRowRaw, HealthResponse, MeResponse, MemoryResponse, PipelineRowRaw, ProductListItemRaw, ProductRaw, ScanStatusRaw, TemplateRaw, VersionSummaryRaw } from '../types';
+import { ApiError } from '../errors';
+import type {
+  AuditLogResponse,
+  ExceptionRowRaw,
+  ExcludeRulesResponse,
+  HealthResponse,
+  MeResponse,
+  MemoryResponse,
+  OutputListResponse,
+  PipelineRowRaw,
+  ProductListItemRaw,
+  ProductRaw,
+  ScanStatusRaw,
+  StateFileRaw,
+  TemplateRaw,
+  UserRaw,
+  VersionSummaryRaw,
+} from '../types';
 import {
   adaptAuditEvent,
   adaptAuditPage,
   adaptExceptions,
+  adaptExcludeRule,
+  adaptExcludeRules,
   adaptHealth,
+  adaptLastBackup,
+  adaptLibrary,
   adaptMe,
   adaptMemory,
+  adaptMemoryAll,
+  adaptOrgTemplate,
+  adaptOrgTemplates,
+  adaptUsers,
+  parsePair,
+  ruleInputToRaw,
+  serialisePair,
+  templateInputToCreate,
+  templateInputToPatch,
+  utcInstant,
   adaptPipelineRows,
   adaptPipelineStatus,
   adaptProductDetail,
@@ -226,8 +257,196 @@ describe('audit log', () => {
 describe('templates', () => {
   it('keeps the plain-text fields; recommendations stay one string with line breaks', () => {
     const t = adaptTemplates(fixtureBody<TemplateRaw[]>('templates.active'));
-    expect(t).toHaveLength(1);
+    expect(t).toHaveLength(2); // the recorder seeds two ACTIVE templates (and one inactive: see templates.admin)
     expect(t[0]).toMatchObject({ category: 'CSPM', severity: 'high', recommendations: 'המלצה ראשונה\nהמלצה שנייה' });
     expect(t[0]).not.toHaveProperty('active');
+  });
+});
+
+/* ------------------------------------------------------------------ Phase 4: governance / admin / library */
+const rulesRaw = () => fixtureBody<ExcludeRulesResponse>('exclude-rules').rules;
+
+describe('utcInstant (created_at of the admin tables is naive UTC under SQLite)', () => {
+  it('completes a missing offset with Z and leaves an explicit one alone', () => {
+    expect(utcInstant('2026-01-02T09:00:00')).toBe('2026-01-02T09:00:00Z');
+    expect(utcInstant('2026-01-02T09:00:00.123456')).toBe('2026-01-02T09:00:00.123456Z');
+    expect(utcInstant('2026-01-02T09:00:00+00:00')).toBe('2026-01-02T09:00:00+00:00');
+    expect(utcInstant('2026-01-02T09:00:00Z')).toBe('2026-01-02T09:00:00Z');
+    expect(utcInstant(null)).toBeNull();
+  });
+});
+
+describe('exclude rules', () => {
+  it('adapts every recorded rule: ids as strings, the type names of the screens, a Jerusalem DAY, pair patterns split into title + second', () => {
+    const rules = adaptExcludeRules(rulesRaw());
+    expect(rules).toHaveLength(8);
+    expect(rules.map((r) => r.type)).toEqual(['title', 'title', 'category', 'title+path', 'title+resource', 'title+namespace', 'path', 'title']);
+    expect(rules[0]).toEqual({ id: '1', type: 'title', operator: 'startsWith', pattern: 'Example title prefix', active: true, createdAt: '2026-01-02' });
+    expect(rules[1]).toMatchObject({ id: '2', active: false });
+    expect(rules[3]).toMatchObject({ type: 'title+path', pattern: 'Example title', path: 'example/' });
+    expect(rules[4]).toMatchObject({ type: 'title+resource', pattern: 'Example title', resource: 'example-resource-' });
+    expect(rules[5]).toMatchObject({ type: 'title+namespace', operator: 'regex', pattern: '^Example title$', namespace: '^(example-a|example-b)$' });
+    expect(rules[6]).toMatchObject({ type: 'path', pattern: 'example/legacy/' }); // legacy: the pattern IS the path pattern
+    expect(rules.some((r) => r.malformed)).toBe(false);
+    for (const r of rules) expect(r.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('a naive UTC created_at close to midnight lands on the Jerusalem day', () => {
+    expect(adaptExcludeRule({ id: 9, field: 'title', operator: 'contains', pattern: 'x', active: true, created_at: '2026-07-19T22:30:00' }).createdAt).toBe('2026-07-20');
+    expect(adaptExcludeRule({ id: 9, field: 'title', operator: 'contains', pattern: 'x', active: true, created_at: null }).createdAt).toBe('');
+  });
+
+  it('a pair rule whose JSON is not {title, <second>} is KEPT and flagged malformed (the server skips it at scan time)', () => {
+    const base = { id: 7, field: 'title_resource', operator: 'contains', active: true, created_at: null };
+    expect(adaptExcludeRule({ ...base, pattern: 'plain text' })).toMatchObject({ type: 'title+resource', pattern: 'plain text', resource: '', malformed: true });
+    expect(adaptExcludeRule({ ...base, pattern: '{"title":"a","path":"b"}' })).toMatchObject({ malformed: true }); // wrong second key
+    expect(adaptExcludeRule({ ...base, pattern: '{"title":"a","resource":" "}' })).toMatchObject({ malformed: true }); // blank part
+    expect(adaptExcludeRule({ ...base, pattern: '{"title":"a","resource":"b","extra":"c"}' })).toMatchObject({ malformed: true });
+    expect(adaptExcludeRule({ ...base, pattern: '["a","b"]' })).toMatchObject({ malformed: true });
+    expect(adaptExcludeRule({ ...base, field: 'bogus', pattern: 'x' })).toMatchObject({ type: 'title', malformed: true });
+    expect(adaptExcludeRule({ ...base, field: 'title', operator: 'bogus', pattern: 'x' })).toMatchObject({ operator: 'contains', malformed: true });
+  });
+
+  it('parsePair / serialisePair round-trip (also Hebrew and quotes) and accept any key order like the server', () => {
+    const text = serialisePair('namespace', 'כותרת "מצוטטת"', 'ns-1');
+    expect(parsePair('namespace', text)).toEqual({ title: 'כותרת "מצוטטת"', second: 'ns-1' });
+    expect(parsePair('namespace', '{"namespace":"b","title":"a"}')).toEqual({ title: 'a', second: 'b' });
+    expect(parsePair('path', '{"title":"a"}')).toBeNull();
+  });
+
+  it('every recorded rule survives adapt -> request body -> adapt (the drawer round trip)', () => {
+    for (const raw of rulesRaw()) {
+      const rule = adaptExcludeRule(raw);
+      const second = rule.type === 'title+path' ? rule.path : rule.type === 'title+resource' ? rule.resource : rule.type === 'title+namespace' ? rule.namespace : '';
+      const body = ruleInputToRaw({ type: rule.type, operator: rule.operator, pattern: rule.pattern, second: second ?? '', active: rule.active });
+      expect(body.field).toBe(raw.field);
+      expect(adaptExcludeRule({ ...raw, ...body, id: raw.id, created_at: raw.created_at })).toEqual(rule);
+    }
+  });
+
+  it('the request body trims, maps the type to the API field and serialises a pair into one JSON text', () => {
+    expect(ruleInputToRaw({ type: 'title', operator: 'contains', pattern: '  abc  ', second: 'ignored', active: true })).toEqual({ field: 'title', operator: 'contains', pattern: 'abc', active: true });
+    expect(ruleInputToRaw({ type: 'title+path', operator: 'startsWith', pattern: ' T ', second: ' p/ ', active: false })).toEqual({ field: 'title_path', operator: 'startsWith', pattern: '{"title":"T","path":"p/"}', active: false });
+    expect(ruleInputToRaw({ type: 'path', operator: 'regex', pattern: '^x$', second: '', active: true }).field).toBe('path');
+  });
+});
+
+describe('users', () => {
+  it('keeps id (string), e-mail, role and the creation INSTANT (naive UTC read as UTC)', () => {
+    const users = adaptUsers(fixtureBody<UserRaw[]>('users'));
+    expect(users).toEqual([
+      { id: '1', email: 'admin@example.com', role: 'admin', createdAt: '2026-01-01T08:00:00Z' },
+      { id: '2', email: 'editor-a@example.com', role: 'editor', createdAt: '2026-01-02T08:00:00Z' },
+      { id: '3', email: 'editor-b@example.com', role: 'editor', createdAt: '2026-01-03T08:00:00Z' },
+      { id: '4', email: 'viewer@example.com', role: 'viewer', createdAt: '2026-01-04T08:00:00Z' },
+    ]);
+    expect(Object.keys(users[0]!).sort()).toEqual(['createdAt', 'email', 'id', 'role']); // nothing else exists in the API
+  });
+
+  it('an unknown role degrades to viewer (the least privilege) and a missing created_at to ""', () => {
+    expect(adaptUsers([{ id: 5, email: 'x@example.com', role: 'owner' as never, created_at: null }])[0]).toMatchObject({ role: 'viewer', createdAt: '' });
+  });
+});
+
+describe('organisation templates (admin list)', () => {
+  it('keeps the plain-text fields, the active flag and a creation DAY; blank optional fields are empty strings', () => {
+    const rows = adaptOrgTemplates(fixtureBody<TemplateRaw[]>('templates.admin'));
+    expect(rows.map((t) => [t.id, t.name, t.category, t.severity, t.active])).toEqual([
+      ['1', 'Example template', 'CSPM', 'high', true],
+      ['2', 'Example template two', 'EAPM', 'critical', true],
+      ['3', 'Example template inactive', 'VULN', 'low', false],
+    ]);
+    expect(rows[0]).toMatchObject({ recommendations: 'המלצה ראשונה\nהמלצה שנייה', createdAt: '2026-01-02' });
+    expect(rows[1]).toMatchObject({ impact: '', recommendations: '' });
+  });
+
+  it('the active list is the active subset of the admin list', () => {
+    const active = fixtureBody<TemplateRaw[]>('templates.active').map((t) => t.name);
+    const admin = fixtureBody<TemplateRaw[]>('templates.admin').filter((t) => t.active).map((t) => t.name);
+    expect(active).toEqual(admin);
+  });
+
+  it('request bodies: create trims and never sends `active`; update sends the whole form', () => {
+    const input = { name: ' N ', category: 'CSPM' as const, severity: 'high' as const, title: ' T ', description: ' d ', impact: '', recommendations: 'a\nb ', active: false };
+    expect(templateInputToCreate(input)).toEqual({ name: 'N', category: 'CSPM', severity: 'high', title: 'T', description: 'd', impact: '', recommendations: 'a\nb' });
+    expect(templateInputToPatch(input)).toMatchObject({ name: 'N', active: false });
+    expect(adaptOrgTemplate({ id: 3, name: 'n', category: 'XXXX', severity: 'weird', title: 't', description: '', impact: '', recommendations: '', active: true, created_at: null })).toMatchObject({ category: 'CSPM', severity: 'info', createdAt: '' });
+  });
+});
+
+describe('memory of all products', () => {
+  const products = [
+    { id: 'product-a', name: 'Product A' },
+    { id: 'product-b', name: 'Product B' },
+    { id: 'product-c', name: 'Product C' },
+  ];
+  const memory = () => fixtureBody<MemoryResponse>('memory');
+
+  it('groups entries by product in list order; ids are product-scoped because the server key is only unique inside a product', () => {
+    const res = adaptMemoryAll({ products, loaded: { 'product-a': memory(), 'product-c': memory() }, failed: {} });
+    const n = Object.keys(memory().entries).length;
+    expect(res.entries).toHaveLength(2 * n);
+    expect(res.entries.slice(0, n).every((e) => e.productId === 'product-a')).toBe(true);
+    expect(res.entries.slice(n).every((e) => e.productId === 'product-c')).toBe(true);
+    expect(new Set(res.entries.map((e) => e.id)).size).toBe(2 * n); // the SAME server key in two products does not collide
+    expect(res.entries[0]!.id).toBe(`product-a::${Object.keys(memory().entries)[0]}`);
+    expect(res.products.map((p) => p.id)).toEqual(['product-a', 'product-b', 'product-c']); // also the product with no entries
+    expect(res.failures).toEqual([]);
+  });
+
+  it('a product whose read failed is listed in failures with its name and contributes nothing', () => {
+    const error = new ApiError({ status: 500, kind: 'server', message: 'x' });
+    const res = adaptMemoryAll({ products, loaded: { 'product-a': memory() }, failed: { 'product-b': error } });
+    expect(res.failures).toEqual([{ productId: 'product-b', productName: 'Product B', error }]);
+    expect(res.entries.every((e) => e.productId === 'product-a')).toBe(true);
+  });
+});
+
+describe('library', () => {
+  it('saved states: the listed name, the meta of the file, corrupted; empty meta is left out', () => {
+    const lib = adaptLibrary(fixtureBody<StateFileRaw[]>('list-states'), []);
+    expect(lib.states).toHaveLength(4);
+    expect(lib.states[0]).toEqual({ id: 'a1b2c3d4e5f6', name: 'state_a1b2c3d4e5f6.json', kind: 'state', origin: 'saved-state', sizeBytes: expect.any(Number), client: 'Example Client', reportDate: '2026-01-15' });
+    const corrupted = lib.states.find((s) => s.corrupted);
+    expect(corrupted).toMatchObject({ id: 'aaaaaaaaaaaa', origin: 'saved-state' });
+    expect(corrupted).not.toHaveProperty('client');
+    const noMeta = lib.states.find((s) => s.id === 'cccccccccccc')!;
+    expect(noMeta).not.toHaveProperty('client');
+    expect(noMeta).not.toHaveProperty('reportDate');
+    expect(noMeta).not.toHaveProperty('corrupted');
+  });
+
+  it('outputs: id = the file name, kind from the extension, unknown extensions are `other`', () => {
+    const page = fixtureBody<OutputListResponse>('list-outputs');
+    const lib = adaptLibrary([], page.files, page.total);
+    expect(lib.outputs.map((o) => [o.name, o.kind])).toEqual([
+      ['example-bundle.zip', 'zip'],
+      ['example-findings.csv', 'csv'],
+      ['example-findings.xlsx', 'xlsx'],
+      ['example-interactive.html', 'html'],
+      ['example-no-extension', 'other'],
+      ['example-notes.txt', 'other'],
+      ['example-report-he.pdf', 'pdf'],
+    ]);
+    expect(lib.outputs.every((o) => o.id === o.name && o.origin === 'generated')).toBe(true);
+    expect(lib.outputsTotal).toBe(7);
+    expect(Object.keys(lib.outputs[0]!).sort()).toEqual(['id', 'kind', 'name', 'origin', 'sizeBytes']); // no date, owner, product or version exists
+  });
+
+  it('the paged recording is page 2 of 3 files out of 7', () => {
+    const page = fixtureBody<OutputListResponse>('list-outputs.paged');
+    expect([page.page, page.page_size, page.total, page.files.length]).toEqual([2, 3, 7, 3]);
+  });
+});
+
+describe('last backup (from the audit log)', () => {
+  it('is the newest system.backup event: when, who and the file name (the audit entity id)', () => {
+    const last = adaptLastBackup(fixtureBody<AuditLogResponse>('audit-log.backup'));
+    expect(last).toMatchObject({ actor: 'app-token', filename: expect.stringMatching(/^cspm-backup-\d{4}-\d{2}-\d{2}-\d{6}\.zip$/) });
+    expect(last!.at).toMatch(/Z$/);
+  });
+
+  it('null when the log has no backup event', () => {
+    expect(adaptLastBackup({ items: [], page: 1, page_size: 1, total: 0 })).toBeNull();
   });
 });

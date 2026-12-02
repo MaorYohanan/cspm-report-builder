@@ -16,7 +16,7 @@
         "id": 17,
         "product_id": null,
         "source_ip": null,
-        "timestamp": "2026-12-02T07:35:20.243582Z",
+        "timestamp": "2026-12-02T11:06:44.448410Z",
         "user_agent": "Mozilla/5.0 (fixture)"
       },
       {
@@ -32,7 +32,7 @@
         "id": 16,
         "product_id": null,
         "source_ip": null,
-        "timestamp": "2026-12-02T07:35:20.239749Z",
+        "timestamp": "2026-12-02T11:06:44.445108Z",
         "user_agent": "Mozilla/5.0 (fixture)"
       },
       {
@@ -48,7 +48,7 @@
         "id": 15,
         "product_id": null,
         "source_ip": null,
-        "timestamp": "2026-12-02T07:35:20.236372Z",
+        "timestamp": "2026-12-02T11:06:44.441159Z",
         "user_agent": "Mozilla/5.0 (fixture)"
       },
       {
@@ -65,7 +65,7 @@
         "id": 14,
         "product_id": null,
         "source_ip": null,
-        "timestamp": "2026-12-02T07:35:20.233047Z",
+        "timestamp": "2026-12-02T11:06:44.437389Z",
         "user_agent": "Mozilla/5.0 (fixture)"
       },
       {
@@ -82,7 +82,7 @@
         "id": 13,
         "product_id": null,
         "source_ip": null,
-        "timestamp": "2026-12-02T07:35:20.230118Z",
+        "timestamp": "2026-12-02T11:06:44.433854Z",
         "user_agent": "Mozilla/5.0 (fixture)"
       }
     ],

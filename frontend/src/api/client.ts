@@ -17,6 +17,8 @@ export interface ApiRequestOptions {
   query?: Readonly<Record<string, QueryValue>>;
   /** JSON body (sets Content-Type). */
   body?: unknown;
+  /** Multipart body (a file upload). The browser sets the Content-Type with the boundary itself; use instead of `body`. */
+  formData?: FormData;
   signal?: AbortSignal;
   /** Skip the global 401 / 403 side effects (used by the session probe itself). */
   quiet?: boolean;
@@ -97,12 +99,15 @@ export function toApiError(status: number, body: unknown): ApiError {
   return new ApiError({ status, kind: kindOfStatus(status), message, ...(code ? { code } : {}), ...(field ? { field } : {}), body });
 }
 
-export async function apiFetch<T>(path: string, opts: ApiRequestOptions = {}): Promise<T> {
-  const { method = 'GET', query, body, signal, quiet = false } = opts;
-  const headers: Record<string, string> = { Accept: 'application/json' };
+/** The request + the shared error handling (401 / 403 side effects, typed errors). Returns the response only when it is 2xx. */
+async function perform(path: string, opts: ApiRequestOptions, accept: string): Promise<Response> {
+  const { method = 'GET', query, body, formData, signal, quiet = false } = opts;
+  const headers: Record<string, string> = { Accept: accept };
   const init: RequestInit = { method, credentials: 'same-origin', headers };
   if (signal) init.signal = signal;
-  if (body !== undefined) {
+  if (formData !== undefined) {
+    init.body = formData;
+  } else if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
@@ -115,10 +120,9 @@ export async function apiFetch<T>(path: string, opts: ApiRequestOptions = {}): P
     throw new ApiError({ status: 0, kind: 'network', message: cause instanceof Error ? cause.message : 'Network error' });
   }
 
-  const parsed = await readBody(res);
-  if (res.ok) return parsed as T;
+  if (res.ok) return res;
 
-  const error = toApiError(res.status, parsed);
+  const error = toApiError(res.status, await readBody(res));
   if (!quiet) {
     if (error.kind === 'unauthorized') {
       goToLogin();
@@ -127,6 +131,43 @@ export async function apiFetch<T>(path: string, opts: ApiRequestOptions = {}): P
     }
   }
   throw error;
+}
+
+export async function apiFetch<T>(path: string, opts: ApiRequestOptions = {}): Promise<T> {
+  return (await readBody(await perform(path, opts, 'application/json'))) as T;
+}
+
+/** A downloaded file: the bytes are never decoded, logged or cached by the client. */
+export interface DownloadedFile {
+  blob: Blob;
+  /** From `Content-Disposition` (path separators stripped), else `fallbackName`. */
+  filename: string;
+  contentType: string;
+}
+
+/** Pure: the file name of a `Content-Disposition` header (`filename*=UTF-8''...` wins over `filename="..."`), or null. */
+export function filenameFromDisposition(header: string | null | undefined): string | null {
+  if (!header) return null;
+  const decode = (v: string): string => {
+    try {
+      return decodeURIComponent(v);
+    } catch {
+      return v;
+    }
+  };
+  const star = /filename\*\s*=\s*utf-8''([^;]+)/i.exec(header);
+  const quoted = /filename\s*=\s*"((?:[^"\\]|\\.)*)"/i.exec(header);
+  const bare = /filename\s*=\s*([^;"]+)/i.exec(header);
+  const raw = star?.[1] ? decode(star[1].trim()) : quoted?.[1] ? quoted[1].replace(/\\(.)/g, '$1') : (bare?.[1]?.trim() ?? '');
+  const name = raw.split(/[\\/]/).pop()?.trim() ?? '';
+  return name || null;
+}
+
+/** GET (or any verb) a binary response, e.g. the backup ZIP. Same errors and 401 / 403 behaviour as `apiFetch`. */
+export async function apiDownload(path: string, opts: ApiRequestOptions = {}, fallbackName = 'download'): Promise<DownloadedFile> {
+  const res = await perform(path, opts, '*/*');
+  const blob = await res.blob();
+  return { blob, filename: filenameFromDisposition(res.headers.get('Content-Disposition')) ?? fallbackName, contentType: res.headers.get('Content-Type') ?? blob.type };
 }
 
 export const apiGet = <T>(path: string, query?: ApiRequestOptions['query'], signal?: AbortSignal): Promise<T> =>

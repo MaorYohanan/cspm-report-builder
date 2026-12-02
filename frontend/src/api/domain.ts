@@ -9,6 +9,8 @@ import type { ScanFrequency } from '../lib/productRules';
 import type { VersionStatus } from '../lib/versioning';
 import type { Severity } from '../lib/syntheticFindings';
 import type { MemorySource } from '../lib/memoryKinds';
+import type { Category, LibraryKind, RuleOperator, StoredRuleType } from '../mocks/types';
+import type { ApiError } from './errors';
 
 /* ------------------------------------------------------------------ session */
 export type SessionRole = 'admin' | 'editor' | 'viewer';
@@ -247,4 +249,126 @@ export interface TemplateLive {
   impact: string;
   /** Plain text, one recommendation per line. */
   recommendations: string;
+}
+
+/* ------------------------------------------------------------------ filter rules (Wiz import exclude rules) */
+/**
+ * One exclude rule. Same shape as the mock `FilterRule`. Pair rules (`title+path` | `title+resource` | `title+namespace`) are split here:
+ * `pattern` = the TITLE part, and `path` / `resource` / `namespace` the second part (the API stores both as ONE JSON text).
+ * `createdAt` is a DAY (YYYY-MM-DD, app time zone). `id` is the numeric API id as a string.
+ * NOT in the API: scope, note, author, hit counter (decision 3b).
+ */
+export interface FilterRuleLive {
+  id: string;
+  type: StoredRuleType;
+  operator: RuleOperator;
+  pattern: string;
+  path?: string;
+  resource?: string;
+  namespace?: string;
+  active: boolean;
+  createdAt: string;
+  /** Live only: a pair rule whose stored JSON is not `{title, <second>}`. The server skips such a rule at scan time (it is counted in `skipped_rules`). */
+  malformed?: boolean;
+}
+
+/** What the rule drawer submits (same fields as the screen's `RuleDraft`): `second` is only used by the pair types. */
+export interface FilterRuleInput {
+  type: StoredRuleType;
+  operator: RuleOperator;
+  pattern: string;
+  second: string;
+  active: boolean;
+}
+
+/* ------------------------------------------------------------------ users */
+/** `GET /api/users` returns id, email, role, created_at and nothing else. `id` is the numeric API id as a string; `createdAt` an instant (UTC). */
+export interface UserLive {
+  id: string;
+  email: string;
+  role: SessionRole;
+  createdAt: string;
+}
+
+/* ------------------------------------------------------------------ organisation templates (admin) */
+/** Same shape as the mock `OrgTemplate`. `id` is the numeric API id as a string; `createdAt` a DAY (YYYY-MM-DD, app time zone). Plain-text fields. */
+export interface OrgTemplateLive {
+  id: string;
+  name: string;
+  category: Category;
+  severity: Severity;
+  title: string;
+  description: string;
+  impact: string;
+  /** One recommendation per line. */
+  recommendations: string;
+  active: boolean;
+  createdAt: string;
+}
+
+/** The editable part of an organisation template (the template drawer): what create / update send. */
+export interface OrgTemplateInput {
+  name: string;
+  category: Category;
+  severity: Severity;
+  title: string;
+  description: string;
+  impact: string;
+  recommendations: string;
+  active: boolean;
+}
+
+/* ------------------------------------------------------------------ memory of all products (governance) */
+export interface MemoryProductRef {
+  id: string;
+  name: string;
+}
+
+/** A product whose memory could not be read: the rest of the list is still shown. */
+export interface MemoryProductFailure {
+  productId: string;
+  productName: string;
+  error: ApiError;
+}
+
+export interface MemoryAllResult {
+  /** Every product the list endpoint returned (also those with no entries or whose memory failed). */
+  products: MemoryProductRef[];
+  /** Entries of the products that loaded, grouped by product in list order. */
+  entries: MemoryEntryLive[];
+  failures: MemoryProductFailure[];
+}
+
+/* ------------------------------------------------------------------ library */
+/**
+ * A saved state or a generated output. Same shape as the mock `LibraryFile`, with ONE extension: `kind` may be `other` (an output with an
+ * extension the screen has no label for). Only what `list-states` / `list-outputs` return: no date, owner, product or version.
+ * `id`: the state id (12 hex) for a saved state, the FILE NAME for an output (that is what the delete / download routes take).
+ */
+export interface LibraryFileLive {
+  id: string;
+  name: string;
+  kind: LibraryKind | 'other';
+  origin: 'saved-state' | 'generated';
+  sizeBytes: number;
+  /** Saved states only (empty strings in the API when the file has no meta; then they are left out here). */
+  client?: string;
+  reportDate?: string;
+  /** Saved states only: the file could not be parsed. */
+  corrupted?: boolean;
+}
+
+export interface LibraryListing {
+  states: LibraryFileLive[];
+  outputs: LibraryFileLive[];
+  /** Outputs on the server (the list may be shorter only if the page cap was hit). */
+  outputsTotal: number;
+}
+
+/** The last `system.backup` audit event (the only way to know when a backup was taken). */
+export interface LastBackup {
+  at: string;
+  actor: string;
+  /** The file name the server gave (the audit entity id). */
+  filename: string | null;
 }

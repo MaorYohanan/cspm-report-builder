@@ -15,7 +15,13 @@ export const LIVE_ROUTES: Readonly<Record<string, string>> = {
   'product-memory': '/products/:productId/memory',
   'product-settings': '/products/:productId/settings',
   'gov-exceptions': '/governance/exceptions',
+  'gov-filter-rules': '/governance/filter-rules',
+  'gov-memory': '/governance/memory',
   'admin-audit': '/admin/audit-log',
+  'admin-users': '/admin/users',
+  'admin-templates': '/admin/templates',
+  'admin-backup': '/admin/backup',
+  library: '/library/files',
 };
 
 /**

@@ -92,6 +92,23 @@ the GET endpoints with the Flask test client, ANONYMISES everything (`scripts/fi
 writes `src/api/__fixtures__/*.json` + `_meta.json` (what the copy had and what was seeded inside it). The fixtures are therefore safe to commit to the public fork. `api/contract.test.ts` has a leak guard (allow-list of the synthetic shapes, contains no real string) and fails when a
 recorded shape no longer matches `api/types.ts`. Synthetic ids in tests: `product-a` (overdue), `product-b` (published versions, detail), `product-c` (upcoming, memory), `product-d` (draft only), `product-e` (no snapshot).
 
+## Phase 4 domains (governance, admin, library)
+
+Hooks in `src/data/`, all following the contract above (mock + live both always called, same domain type, `{status, data, error, refetch, isFetching, actions}`):
+
+| Hook | Domain type (`api/domain.ts`) | Actions | Backend facts that matter |
+|---|---|---|---|
+| `useFilterRules()` | `FilterRuleLive` (= the mock `FilterRule`; pair rules split into `pattern` + `path`/`resource`/`namespace`; `malformed?`) | `create`, `update`, `setActive` (optimistic, rolled back), `remove`, `setActiveMany` (throttled) | `GET /api/wizi/exclude-rules` returns ALL rules. 409 `duplicate` (`duplicateRuleId(e)`), 400 codes `pattern_empty`, `pattern_too_long`, `pair_malformed`, `regex_unsafe`, `rule_bad_field/operator`; `ruleFieldErrors(e, isPair)` maps them to form fields. A TOGGLE re-validates the rule: an unsafe regex rule cannot be switched on (400 `regex_unsafe`). The server validator is authoritative; `regexSafety.ts` stays the pre-check |
+| `useMemoryAll()` | `MemoryEntryLive[]` + `products`, `failedProducts` | `remove(entries)` (throttled, stops at 429) | NO cross-product endpoint: `GET /api/products` then a memory read per product, 4 at a time; a failing product is isolated; entry id is `<productId>::<server key>` (the server key is only unique per product) |
+| `useUsers()` | `UserLive` (id, email, role, createdAt) + `meId` | `add`, `setRole`, `remove` | self role change / self delete are 400 `self_role_change` / `self_delete`; NO last-admin guard; e-mail lower-cased by the server; 409 `user_exists`; only a role change is audited |
+| `useOrgTemplates()` | `OrgTemplateLive` | `create`, `update`, `setActive`, `remove` | name unique by exact match (409 `template_name_taken`), title required, NO server length limits, new = active, no audit events; every write also invalidates the ACTIVE list (`qk.templates`) |
+| `useBackup()`, `useLastBackup()` | `BackupData` (`downloading`, `restoring`, actions), `LastBackup` | `download({save})`, `restore(file)`; `checkBackupFile` | download = ZIP blob + `Content-Disposition` name (never logged); restore = ONE multipart request, replaces ALL tables incl. users: codes `restore_invalid` (400, nothing changed), `restore_failed`, `restore_partial` (500, data WAS restored), 413 `tooLarge` (cap 50 MiB, `BACKUP_UPLOAD_MAX_BYTES`); success invalidates every query. Last backup = newest `system.backup` audit event |
+| `useLibrary()` | `LibraryListing` of `LibraryFileLive` | `remove`, `removeMany` (throttled), `upload` (throttled), `download`, `loadState` | state id = 12 hex, OUTPUT id = file name; outputs paged by the hook (200 per page); delete routes exist for both; retention: server start deletes outputs older than `CLEANUP_DAYS` (default 30, `LIBRARY_RETENTION_DEFAULT_DAYS`), the value is NOT exposed by any endpoint |
+
+Shared pieces: `api/serverErrors.ts` (pure classifiers: status + the server's sentence -> `code` + form `field`; `restore_failed` never claims "rolled back"), `data/throttle.ts` (`runThrottled` for bulk writes: one request at a time, per-item failures isolated, 429 / 403 / 401 / network / 5xx STOP the run and report `remaining`; `mapLimited` for bounded-concurrency reads), `lib/saveBlob.ts`, `apiDownload` + `formData` in `api/client.ts`.
+`created_at` of rules, users and templates is a NAIVE UTC string under SQLite (no `Z`): `adapters.utcInstant` completes it.
+Fixtures: the recorder REPLACES the exclude rules, users and templates inside its temp copy by synthetic rows and lists the Library from a synthetic temp directory (`_meta.json` -> `replacedInCopy`).
+
 ## GAPS: fields the mock types have and the API does not (decided: leave out)
 
 | Mock field | Live |
@@ -104,6 +121,8 @@ recorded shape no longer matches `api/types.ts`. Synthetic ids in tests: `produc
 | `AuditEvent.action` / `entity.type` typed to the 16 known actions | `string`: unknown actions pass through raw (`AuditEventLive`) |
 | audit `actor_role`, `outcome` | not returned by the API |
 | `MemoryEntry` status, last seen, created by, loose match | not stored; `MemoryEntryLive` has subscription, title, ruleKey, source, reason |
+| `FilterRule` scope / note / author / hit counter, `UserRecord` name / last sign-in / status, template priority / owner, library date / owner / product / version | not in the API; the live domain types have none of them |
+| restore: the per-reason list of rejected files (traversal, symlink, missing files ...) | the server sends ONE Hebrew sentence per failure: only `restore_invalid` is known |
 
 ## Backend facts that differ from what the mocks assumed
 

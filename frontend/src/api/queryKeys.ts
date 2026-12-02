@@ -28,14 +28,31 @@ export const qk = {
   exceptions: ['exceptions'] as const,
   memory: (productId: string) => ['memory', productId] as const,
   audit: (query: AuditLogQuery) => ['audit-log', query] as const,
+  /** Every cached audit-log query (any filter / page). */
+  auditAll: ['audit-log'] as const,
+  /** The ACTIVE organisation templates (the findings template dropdown). */
   templates: ['templates', 'active'] as const,
+  /** Phase 4 domains. */
+  excludeRules: ['exclude-rules'] as const,
+  users: ['users'] as const,
+  /** The management list of organisation templates (admin; active and inactive). */
+  adminTemplates: ['templates', 'admin'] as const,
+  /** The aggregate behind Governance > Memory (one product list + one memory read per product). Each product's own read is `memory(productId)`. */
+  memoryAll: ['memory-all'] as const,
+  /** The newest `system.backup` audit event (a filtered audit read, page size 1). */
+  lastBackup: ['last-backup'] as const,
+  library: {
+    all: ['library'] as const,
+    states: ['library', 'states'] as const,
+    outputs: ['library', 'outputs'] as const,
+  },
 };
 
 /**
  * What a write makes stale. Call the matching function in `onSuccess` of the mutation (src/data README: one line per action).
  *  - a product change moves the registry, the pipeline status / overdue badge and (on delete) exceptions + memory
  *  - a version save / publish / delete moves the versions list, the product's latest version, the pipeline (publish) and exceptions (publish)
- *  - a memory write moves only that product's memory
+ *  - a memory write moves that product's memory and the cross-product aggregate (governance memory)
  *  - a scan start creates a draft (versions + products) and is polled through `qk.scanStatus`
  */
 export const invalidate = {
@@ -48,7 +65,12 @@ export const invalidate = {
   productDeleted: (qc: QueryClient, productId: string): Promise<unknown> => {
     qc.removeQueries({ queryKey: qk.versions.list(productId) });
     qc.removeQueries({ queryKey: qk.memory(productId) });
-    return Promise.all([qc.invalidateQueries({ queryKey: qk.products.all }), qc.invalidateQueries({ queryKey: qk.pipeline }), qc.invalidateQueries({ queryKey: qk.exceptions })]);
+    return Promise.all([
+      qc.invalidateQueries({ queryKey: qk.products.all }),
+      qc.invalidateQueries({ queryKey: qk.pipeline }),
+      qc.invalidateQueries({ queryKey: qk.exceptions }),
+      qc.invalidateQueries({ queryKey: qk.memoryAll }),
+    ]);
   },
   versionChanged: (qc: QueryClient, productId: string): Promise<unknown> =>
     Promise.all([
@@ -60,6 +82,19 @@ export const invalidate = {
   /** A scan started (a Major draft now exists) or finished (the draft is filled): versions + registry. The pipeline status does NOT move (only a publish does). */
   scanChanged: (qc: QueryClient, productId: string): Promise<unknown> =>
     Promise.all([qc.invalidateQueries({ queryKey: qk.versions.list(productId) }), qc.invalidateQueries({ queryKey: qk.products.all })]),
-  memoryChanged: (qc: QueryClient, productId: string): Promise<unknown> => qc.invalidateQueries({ queryKey: qk.memory(productId) }),
+  memoryChanged: (qc: QueryClient, productId: string): Promise<unknown> =>
+    Promise.all([qc.invalidateQueries({ queryKey: qk.memory(productId) }), qc.invalidateQueries({ queryKey: qk.memoryAll })]),
+  /** An exclude-rule write (create / update / toggle / delete): the list and the audit log (`exclude_rule.*` events). */
+  ruleChanged: (qc: QueryClient): Promise<unknown> => Promise.all([qc.invalidateQueries({ queryKey: qk.excludeRules }), qc.invalidateQueries({ queryKey: qk.auditAll })]),
+  /** A user write: the list, and the audit log (only a role change is audited). */
+  userChanged: (qc: QueryClient): Promise<unknown> => Promise.all([qc.invalidateQueries({ queryKey: qk.users }), qc.invalidateQueries({ queryKey: qk.auditAll })]),
+  /** A template write: the admin list AND the active list the findings dropdown reads (no audit event exists for templates). */
+  templateChanged: (qc: QueryClient): Promise<unknown> => Promise.all([qc.invalidateQueries({ queryKey: qk.adminTemplates }), qc.invalidateQueries({ queryKey: qk.templates })]),
+  /** A saved state / output was uploaded or deleted (no audit event). */
+  libraryChanged: (qc: QueryClient): Promise<unknown> => qc.invalidateQueries({ queryKey: qk.library.all }),
+  /** A backup was downloaded: it writes a `system.backup` audit event. */
+  backupTaken: (qc: QueryClient): Promise<unknown> => Promise.all([qc.invalidateQueries({ queryKey: qk.lastBackup }), qc.invalidateQueries({ queryKey: qk.auditAll })]),
+  /** A restore replaces EVERY table: nothing cached is trustworthy (the session too: the user table was replaced). */
+  restored: (qc: QueryClient): Promise<unknown> => qc.invalidateQueries(),
   session: (qc: QueryClient): Promise<unknown> => qc.invalidateQueries({ queryKey: qk.session }),
 };

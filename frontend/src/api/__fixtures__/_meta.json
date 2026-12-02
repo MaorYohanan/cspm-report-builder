@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-12-02T07:35:20Z",
+  "recordedAt": "2026-12-02T11:06:44Z",
   "source": "temp copy of instance/app.db, GET only",
   "rowsInCopy": {
     "products": 14,
@@ -8,6 +8,20 @@
     "audit": 10,
     "users": 4,
     "exclude_rules": 53
+  },
+  "replacedInCopy": {
+    "finding_templates": {
+      "hadRows": 0,
+      "nowRows": 3
+    },
+    "exclude_rules": {
+      "hadRows": 53,
+      "nowRows": 8
+    },
+    "users": {
+      "hadRows": 4,
+      "nowRows": 4
+    }
   },
   "seededInCopy": [
     "audit:product.delete",
@@ -21,7 +35,10 @@
     "scan:product-j",
     "scan:product-k",
     "product:product-e",
-    "template:Example template"
+    "finding_templates:synthetic x3",
+    "exclude_rules:synthetic x8",
+    "users:synthetic x4",
+    "library:synthetic temp directory (4 states, 7 outputs)"
   ],
   "products": [
     "product-a",

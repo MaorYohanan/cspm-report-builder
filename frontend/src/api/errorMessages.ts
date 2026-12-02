@@ -19,9 +19,32 @@ const BY_KIND: Readonly<Record<ApiErrorKind, MessageKey>> = {
   unknown: 'scr.api.err.unknown',
 };
 
-/** Machine codes the server sends (only `draft_exists` today); a code wins over the status kind. */
+/**
+ * Machine codes: the two the server sends (`draft_exists`, and `duplicate` for exclude rules) plus the ones `api/serverErrors.ts` derives from
+ * the server's sentences for the governance / admin routes. A code wins over the status kind.
+ */
 const BY_CODE: Readonly<Record<string, MessageKey>> = {
   draft_exists: 'scr.api.err.code.draft_exists',
+  duplicate: 'scr.api.err.code.duplicate',
+  rule_bad_field: 'scr.api.err.code.rule_bad_field',
+  rule_bad_operator: 'scr.api.err.code.rule_bad_operator',
+  pattern_empty: 'scr.api.err.code.pattern_empty',
+  pattern_too_long: 'scr.api.err.code.pattern_too_long',
+  pair_malformed: 'scr.api.err.code.pair_malformed',
+  regex_unsafe: 'scr.api.err.code.regex_unsafe',
+  user_invalid_email: 'scr.api.err.code.user_invalid_email',
+  user_invalid_role: 'scr.api.err.code.user_invalid_role',
+  user_exists: 'scr.api.err.code.user_exists',
+  self_role_change: 'scr.api.err.code.self_role_change',
+  self_delete: 'scr.api.err.code.self_delete',
+  template_name_empty: 'scr.api.err.code.template_name_empty',
+  template_title_empty: 'scr.api.err.code.template_title_empty',
+  template_invalid_category: 'scr.api.err.code.template_invalid_category',
+  template_invalid_severity: 'scr.api.err.code.template_invalid_severity',
+  template_name_taken: 'scr.api.err.code.template_name_taken',
+  restore_invalid: 'scr.api.err.code.restore_invalid',
+  restore_failed: 'scr.api.err.code.restore_failed',
+  restore_partial: 'scr.api.err.code.restore_partial',
 };
 
 export function errorMessageKey(error: Pick<ApiError, 'kind' | 'code'>): MessageKey {

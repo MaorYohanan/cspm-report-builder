@@ -5,13 +5,25 @@
     {
       "active": true,
       "category": "CSPM",
-      "created_at": "2026-12-02T07:35:20.287319",
+      "created_at": "2026-01-02T09:00:00",
       "description": "תיאור לדוגמה",
       "id": 1,
       "impact": "השפעה לדוגמה",
       "name": "Example template",
       "recommendations": "המלצה ראשונה\nהמלצה שנייה",
       "severity": "high",
+      "title": "Example finding title"
+    },
+    {
+      "active": true,
+      "category": "EAPM",
+      "created_at": "2026-01-03T09:00:00",
+      "description": "תיאור לדוגמה",
+      "id": 2,
+      "impact": "",
+      "name": "Example template two",
+      "recommendations": "",
+      "severity": "critical",
       "title": "Example finding title"
     }
   ]

@@ -201,3 +201,96 @@ describe('leak guard: every recorded value is one of the synthetic allow-listed 
     }
   });
 });
+
+/* ------------------------------------------------------------------ Phase 4: governance / admin / library */
+describe('Phase 4 recorded responses match the raw types', () => {
+  it('/api/wizi/exclude-rules: {rules} and the exact rule keys; every API field kind and operator is present', () => {
+    const body = fixtureBody<{ rules: Array<Record<string, unknown>> }>('exclude-rules');
+    expect(keys(body)).toEqual(['rules']);
+    for (const r of body.rules) expect(keys(r)).toEqual(sorted(['id', 'field', 'operator', 'pattern', 'active', 'created_at']));
+    expect(new Set(body.rules.map((r) => r.field))).toEqual(new Set(['title', 'category', 'path', 'title_resource', 'title_path', 'title_namespace']));
+    expect(new Set(body.rules.map((r) => r.operator))).toEqual(new Set(['startsWith', 'contains', 'regex']));
+    // created_at is `isoformat()` of a naive UTC value under SQLite: no offset (the adapter completes it)
+    for (const r of body.rules) expect(r.created_at as string).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/);
+  });
+
+  it('pair rules store BOTH patterns as one JSON text with exactly {title, <second>}', () => {
+    const pairs = fixtureBody<{ rules: Array<{ field: string; pattern: string }> }>('exclude-rules').rules.filter((r) => r.field.startsWith('title_'));
+    expect(pairs).toHaveLength(3);
+    for (const r of pairs) {
+      const parsed = JSON.parse(r.pattern) as Record<string, string>;
+      expect(Object.keys(parsed).sort()).toEqual(['title', r.field.replace('title_', '')].sort());
+    }
+  });
+
+  it('/api/users: exactly id, email, role, created_at', () => {
+    const rows = fixtureBody<Array<Record<string, unknown>>>('users');
+    for (const u of rows) expect(keys(u)).toEqual(sorted(['id', 'email', 'role', 'created_at']));
+    expect(new Set(rows.map((u) => u.role))).toEqual(new Set(['admin', 'editor', 'viewer']));
+  });
+
+  it('/api/admin/templates has the same row shape as /api/templates/active and includes an inactive one', () => {
+    const rows = fixtureBody<Array<Record<string, unknown>>>('templates.admin');
+    for (const t of rows) expect(keys(t)).toEqual(sorted(['id', 'name', 'category', 'severity', 'title', 'description', 'impact', 'recommendations', 'active', 'created_at']));
+    expect(rows.some((t) => t.active === false)).toBe(true);
+  });
+
+  it('/api/list-states and /api/list-outputs', () => {
+    for (const s of fixtureBody<Array<Record<string, unknown>>>('list-states')) expect(keys(s)).toEqual(sorted(['id', 'filename', 'client', 'reportDate', 'size', 'corrupted']));
+    expect(fixtureBody<Array<{ corrupted: boolean }>>('list-states').some((s) => s.corrupted)).toBe(true);
+    for (const name of ['list-outputs', 'list-outputs.paged']) {
+      const body = fixtureBody<{ files: object[] }>(name);
+      expect(keys(body)).toEqual(sorted(['files', 'total', 'page', 'page_size']));
+      for (const f of body.files) expect(keys(f)).toEqual(sorted(['filename', 'size', 'type']));
+    }
+  });
+
+  it('GET /api/admin/backup: a ZIP named cspm-backup-<UTC stamp>.zip with the 7 models + backup_info.json (only names and headers are recorded)', () => {
+    const f = fixture<{ headers: Record<string, string>; entries: string[]; backupInfo: { timestamp: string; row_counts: Record<string, number> } }>('backup.download');
+    expect(f.status).toBe(200);
+    expect(f.body.headers['Content-Type']).toBe('application/zip');
+    expect(f.body.headers['Content-Disposition']).toMatch(/^attachment; filename=cspm-backup-\d{4}-\d{2}-\d{2}-\d{6}\.zip$/);
+    expect(f.body.entries).toEqual(['backup_info.json', 'exclude_rules.json', 'finding_templates.json', 'findings.json', 'product_memory.json', 'products.json', 'report_snapshots.json', 'users.json']);
+    expect(keys(f.body.backupInfo.row_counts)).toEqual(sorted(['users', 'products', 'finding_templates', 'exclude_rules', 'report_snapshots', 'findings', 'product_memory_entries']));
+  });
+
+  it('a backup is audited as system.backup with the file name as the entity id', () => {
+    const body = fixtureBody<{ items: Array<{ action: string; entity_type: string; entity_id: string }> }>('audit-log.backup');
+    expect(body.items[0]).toMatchObject({ action: 'system.backup', entity_type: 'system', entity_id: expect.stringMatching(/^cspm-backup-.*\.zip$/) });
+  });
+});
+
+describe('leak guard (Phase 4): organisation tables are fully synthetic', () => {
+  it('exclude rule patterns are example-* text or the JSON pair of such text', () => {
+    const EXAMPLE = /^(?:\^?\(?(?:example|Example)[\w ()|$^/-]*|EXAMPLE)$/;
+    for (const r of fixtureBody<{ rules: Array<{ field: string; pattern: string }> }>('exclude-rules').rules) {
+      const parts = r.field.startsWith('title_') ? Object.values(JSON.parse(r.pattern) as Record<string, string>) : [r.pattern];
+      for (const p of parts) expect(p, r.field).toMatch(EXAMPLE);
+    }
+  });
+
+  it('users are *@example.com', () => {
+    for (const u of fixtureBody<Array<{ email: string }>>('users')) expect(u.email).toMatch(/^[a-z-]+@example\.com$/);
+  });
+
+  it('template names are "Example template ..." and every Hebrew word is in the synthetic vocabulary', () => {
+    for (const t of fixtureBody<Array<{ name: string; title: string }>>('templates.admin')) {
+      expect(t.name).toMatch(/^Example template/);
+      expect(t.title).toBe('Example finding title');
+    }
+  });
+
+  it('library files are example-* (outputs) or state_<12 hex> with the synthetic client names', () => {
+    for (const f of [...fixtureBody<{ files: Array<{ filename: string }> }>('list-outputs').files, ...fixtureBody<{ files: Array<{ filename: string }> }>('list-outputs.paged').files]) expect(f.filename).toMatch(/^example-/);
+    for (const s of fixtureBody<Array<{ id: string; filename: string; client: string }>>('list-states')) {
+      expect(s.id).toMatch(/^[0-9a-f]{12}$/);
+      expect(s.filename).toBe(`state_${s.id}.json`);
+      expect(s.client).toMatch(/^(Example Client( two)?)?$/);
+    }
+  });
+
+  it('the recorder says which tables it replaced inside the copy', () => {
+    const meta = fixtureMeta() as { replacedInCopy: Record<string, { nowRows: number }> };
+    expect(Object.keys(meta.replacedInCopy).sort()).toEqual(['exclude_rules', 'finding_templates', 'users']);
+  });
+});

@@ -41,7 +41,8 @@ FREE_TEXT_KEYS = {
 META_FIXED = {"orgName": "Example Org", "client": "Example Client - 000000000000", "consultant": "Example Consultant", "teamName": "Example Team"}
 # values that only ever contain generic tooling words: keep their value after the label
 KEEP_LABELS = {"cloud", "region", "type", "result", "severity", "status"}
-SKIP_FILES = {"templates.active"}  # fully synthetic (seeded by the recorder)
+# fully synthetic (seeded by the recorder, which REPLACES the real rows inside the temp copy): never touched, never scanned for names
+SKIP_FILES = {"templates.active", "templates.admin", "exclude-rules", "users", "list-states", "list-outputs", "list-outputs.paged", "backup.download"}
 TITLE_KEYS = {"title", "findingTitle"}
 
 

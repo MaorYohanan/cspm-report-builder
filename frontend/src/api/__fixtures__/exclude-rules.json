@@ -1,0 +1,72 @@
+{
+  "url": "/api/wizi/exclude-rules",
+  "status": 200,
+  "body": {
+    "rules": [
+      {
+        "active": true,
+        "created_at": "2026-01-02T09:00:00",
+        "field": "title",
+        "id": 1,
+        "operator": "startsWith",
+        "pattern": "Example title prefix"
+      },
+      {
+        "active": false,
+        "created_at": "2026-01-03T09:00:00",
+        "field": "title",
+        "id": 2,
+        "operator": "contains",
+        "pattern": "example fragment"
+      },
+      {
+        "active": true,
+        "created_at": "2026-01-04T09:00:00",
+        "field": "category",
+        "id": 3,
+        "operator": "contains",
+        "pattern": "EXAMPLE"
+      },
+      {
+        "active": true,
+        "created_at": "2026-01-05T09:00:00",
+        "field": "title_path",
+        "id": 4,
+        "operator": "startsWith",
+        "pattern": "{\"title\": \"Example title\", \"path\": \"example/\"}"
+      },
+      {
+        "active": true,
+        "created_at": "2026-01-06T09:00:00",
+        "field": "title_resource",
+        "id": 5,
+        "operator": "contains",
+        "pattern": "{\"title\": \"Example title\", \"resource\": \"example-resource-\"}"
+      },
+      {
+        "active": true,
+        "created_at": "2026-01-07T09:00:00",
+        "field": "title_namespace",
+        "id": 6,
+        "operator": "regex",
+        "pattern": "{\"title\": \"^Example title$\", \"namespace\": \"^(example-a|example-b)$\"}"
+      },
+      {
+        "active": true,
+        "created_at": "2026-01-08T09:00:00",
+        "field": "path",
+        "id": 7,
+        "operator": "startsWith",
+        "pattern": "example/legacy/"
+      },
+      {
+        "active": false,
+        "created_at": "2026-01-09T09:00:00",
+        "field": "title",
+        "id": 8,
+        "operator": "regex",
+        "pattern": "^Example (one|two) title$"
+      }
+    ]
+  }
+}

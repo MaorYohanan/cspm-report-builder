@@ -65,7 +65,7 @@ describe('every live route renders', () => {
     expect(within(nav).getByRole('link', { name: /^Products/ })).toHaveAttribute('href', '/products');
     expect(within(nav).getByRole('link', { name: 'Governance' })).toHaveAttribute('href', '/governance/exceptions');
     expect(within(nav).getByRole('link', { name: /^Current report/ }).getAttribute('href')).toMatch(/^\/mock\/report\/.*shell=live/);
-    expect(within(nav).getByRole('link', { name: 'Library' })).toHaveAttribute('href', '/mock/library/files?shell=live');
+    expect(within(nav).getByRole('link', { name: 'Library' })).toHaveAttribute('href', '/library/files');
   });
 });
 
@@ -73,8 +73,8 @@ describe('landing addresses redirect', () => {
   it.each([
     ['/governance', '/governance/exceptions'],
     ['/products/product-b', '/products/product-b/versions'],
-    ['/admin', '/mock/admin/users'],
-    ['/library', '/mock/library/files'],
+    ['/admin', '/admin/users'],
+    ['/library', '/library/files'],
   ])('%s -> %s', async (from, to) => {
     const router = setup(from);
     await waitFor(() => expect(router.state.location.pathname).toBe(to));

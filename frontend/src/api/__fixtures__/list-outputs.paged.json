@@ -1,0 +1,26 @@
+{
+  "url": "/api/list-outputs?page=2&page_size=3",
+  "status": 200,
+  "body": {
+    "files": [
+      {
+        "filename": "example-interactive.html",
+        "size": 4096,
+        "type": "html"
+      },
+      {
+        "filename": "example-no-extension",
+        "size": 8,
+        "type": ""
+      },
+      {
+        "filename": "example-notes.txt",
+        "size": 64,
+        "type": "txt"
+      }
+    ],
+    "page": 2,
+    "page_size": 3,
+    "total": 7
+  }
+}

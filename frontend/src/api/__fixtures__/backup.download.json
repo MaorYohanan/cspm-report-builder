@@ -1,0 +1,33 @@
+{
+  "url": "/api/admin/backup",
+  "status": 200,
+  "body": {
+    "headers": {
+      "Content-Type": "application/zip",
+      "Content-Disposition": "attachment; filename=cspm-backup-2026-12-02-110644.zip"
+    },
+    "entries": [
+      "backup_info.json",
+      "exclude_rules.json",
+      "finding_templates.json",
+      "findings.json",
+      "product_memory.json",
+      "products.json",
+      "report_snapshots.json",
+      "users.json"
+    ],
+    "backupInfo": {
+      "timestamp": "2026-12-02T11:06:44.694222+00:00",
+      "system_version": null,
+      "row_counts": {
+        "users": 4,
+        "products": 18,
+        "finding_templates": 3,
+        "exclude_rules": 8,
+        "report_snapshots": 29,
+        "findings": 495,
+        "product_memory_entries": 297
+      }
+    }
+  }
+}

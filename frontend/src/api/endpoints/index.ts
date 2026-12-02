@@ -3,29 +3,48 @@
  * Roles (backend `require_role`): viewer = every GET; editor = create/update product, save/publish version, scans, memory
  * writes; admin = delete product / version, audit log, users, templates, backup.
  */
-import { apiFetch, apiGet } from '../client';
+import { apiDownload, apiFetch, apiGet, type DownloadedFile } from '../client';
+import { classifyRestoreError, classifyRuleError, classifyTemplateError, classifyUserError, refined } from '../serverErrors';
 import type {
   AuditLogQuery,
   AuditLogResponse,
+  CreateTemplateRequest,
+  CreateUserRequest,
+  DeleteFileResponse,
   DeleteMemoryRequest,
   DeleteProductResponse,
+  DeleteRuleResponse,
+  DeleteTemplateResponse,
+  DeleteUserResponse,
   DiffSummaryRequest,
   DiffSummaryResponse,
   ExceptionRowRaw,
+  ExcludeRulePatch,
+  ExcludeRuleRequest,
+  ExcludeRuleResponse,
+  ExcludeRulesResponse,
   HealthResponse,
   MeResponse,
   MemoryResponse,
+  OutputListResponse,
   PipelineRowRaw,
   ProductInputRaw,
   ProductListItemRaw,
   ProductRaw,
+  RestoreResponse,
   SaveVersionRequest,
   ScanStatusRaw,
   StartScanRequest,
   StartScanResponse,
+  StateFileRaw,
   TemplateRaw,
+  UpdateTemplateRequest,
+  UpdateUserRequest,
+  UploadStateResponse,
   UpsertMemoryRequest,
   UpsertMemoryResponse,
+  UserRaw,
+  UserWriteResponse,
   VersionDetailRaw,
   VersionSummaryRaw,
 } from '../types';
@@ -72,3 +91,61 @@ export const deleteMemoryEntry = (productId: string, body: DeleteMemoryRequest, 
 /* ------------------------------------------------------------------ audit log, templates */
 export const listAuditLog = (query: AuditLogQuery = {}, signal?: AbortSignal): Promise<AuditLogResponse> => apiGet<AuditLogResponse>('/api/admin/audit-log', { ...query }, signal);
 export const listActiveTemplates = (signal?: AbortSignal): Promise<TemplateRaw[]> => apiGet<TemplateRaw[]>('/api/templates/active', undefined, signal);
+
+/* ------------------------------------------------------------------ exclude rules (Wiz import filter; editor writes, viewer reads) */
+const ruleUrl = (id: number | string): string => `/api/wizi/exclude-rules/${seg(String(id))}`;
+export const listExcludeRules = (signal?: AbortSignal): Promise<ExcludeRulesResponse> => apiGet<ExcludeRulesResponse>('/api/wizi/exclude-rules', undefined, signal);
+/** 400 -> `ApiError.code` rule_bad_field | rule_bad_operator | pattern_empty | pattern_too_long | pair_malformed | regex_unsafe (+ `field`); 409 -> code `duplicate` (the existing rule is in `error.body`). */
+export const createExcludeRule = (body: ExcludeRuleRequest): Promise<ExcludeRuleResponse> =>
+  refined(apiFetch<ExcludeRuleResponse>('/api/wizi/exclude-rules', { method: 'POST', body }), classifyRuleError);
+/** PUT with ANY subset; the merged rule is re-validated (a toggle of an unsafe regex rule is a 400 `regex_unsafe`). */
+export const updateExcludeRule = (id: number | string, body: ExcludeRulePatch): Promise<ExcludeRuleResponse> =>
+  refined(apiFetch<ExcludeRuleResponse>(ruleUrl(id), { method: 'PUT', body }), classifyRuleError);
+export const deleteExcludeRule = (id: number | string): Promise<DeleteRuleResponse> => apiFetch<DeleteRuleResponse>(ruleUrl(id), { method: 'DELETE' });
+
+/* ------------------------------------------------------------------ users (admin) */
+const userUrl = (id: number | string): string => `/api/users/${seg(String(id))}`;
+export const listUsers = (signal?: AbortSignal): Promise<UserRaw[]> => apiGet<UserRaw[]>('/api/users', undefined, signal);
+export const createUser = (body: CreateUserRequest): Promise<UserWriteResponse> => refined(apiFetch<UserWriteResponse>('/api/users', { method: 'POST', body }), classifyUserError);
+export const updateUser = (id: number | string, body: UpdateUserRequest): Promise<UserWriteResponse> => refined(apiFetch<UserWriteResponse>(userUrl(id), { method: 'PATCH', body }), classifyUserError);
+export const deleteUser = (id: number | string): Promise<DeleteUserResponse> => refined(apiFetch<DeleteUserResponse>(userUrl(id), { method: 'DELETE' }), classifyUserError);
+
+/* ------------------------------------------------------------------ organisation templates (admin; the active list is `listActiveTemplates`) */
+const templateUrl = (id: number | string): string => `/api/admin/templates/${seg(String(id))}`;
+export const listAdminTemplates = (signal?: AbortSignal): Promise<TemplateRaw[]> => apiGet<TemplateRaw[]>('/api/admin/templates', undefined, signal);
+export const createTemplate = (body: CreateTemplateRequest): Promise<TemplateRaw> => refined(apiFetch<TemplateRaw>('/api/admin/templates', { method: 'POST', body }), classifyTemplateError);
+export const updateTemplate = (id: number | string, body: UpdateTemplateRequest): Promise<TemplateRaw> => refined(apiFetch<TemplateRaw>(templateUrl(id), { method: 'PATCH', body }), classifyTemplateError);
+export const deleteTemplate = (id: number | string): Promise<DeleteTemplateResponse> => apiFetch<DeleteTemplateResponse>(templateUrl(id), { method: 'DELETE' });
+
+/* ------------------------------------------------------------------ backup + restore (admin) */
+/** The backup ZIP as a Blob + the file name from `Content-Disposition`. The bytes are never decoded or logged. Writes a `system.backup` audit event. */
+export const downloadBackup = (signal?: AbortSignal): Promise<DownloadedFile> => apiDownload('/api/admin/backup', signal ? { signal } : {}, 'cspm-backup.zip');
+
+/** The server checks `.endswith(".zip")` case-sensitively; the upload is sent under the lower-cased extension so `BACKUP.ZIP` works too. */
+export const restoreUploadName = (name: string): string => name.replace(/\.zip$/i, '.zip');
+
+/**
+ * ONE multipart request (field `backup`), no progress. Replaces ALL data (users, products, templates, rules, snapshots, findings, memory) and
+ * answers 200 `{status: "success"}`. Failures carry `code` restore_invalid (400) | restore_failed | restore_partial (500); 413 is kind `tooLarge`.
+ */
+export const restoreBackup = (file: Blob & { name?: string }, signal?: AbortSignal): Promise<RestoreResponse> => {
+  const form = new FormData();
+  form.append('backup', file, restoreUploadName(file.name ?? 'backup.zip'));
+  return refined(apiFetch<RestoreResponse>('/api/admin/restore', { method: 'POST', formData: form, ...(signal ? { signal } : {}) }), classifyRestoreError);
+};
+
+/* ------------------------------------------------------------------ library (saved states + generated outputs) */
+export const listStates = (signal?: AbortSignal): Promise<StateFileRaw[]> => apiGet<StateFileRaw[]>('/api/list-states', undefined, signal);
+export const listOutputs = (page = 1, pageSize = 200, signal?: AbortSignal): Promise<OutputListResponse> => apiGet<OutputListResponse>('/api/list-outputs', { page, page_size: pageSize }, signal);
+/** editor; multipart `file` (UTF-8 JSON). 400 "Invalid JSON". */
+export const uploadState = (file: Blob & { name?: string }): Promise<UploadStateResponse> => {
+  const form = new FormData();
+  form.append('file', file, file.name ?? 'state.json');
+  return apiFetch<UploadStateResponse>('/api/upload-state', { method: 'POST', formData: form });
+};
+/** The stored JSON of a saved state (viewer; the library "Load" reads it client-side). */
+export const fetchStateFile = (id: string, signal?: AbortSignal): Promise<unknown> => apiGet<unknown>(`/api/download-state/${seg(id)}`, undefined, signal);
+export const downloadState = (id: string, signal?: AbortSignal): Promise<DownloadedFile> => apiDownload(`/api/download-state/${seg(id)}`, signal ? { signal } : {}, 'cspm_report_state.json');
+export const downloadOutput = (filename: string, signal?: AbortSignal): Promise<DownloadedFile> => apiDownload(`/api/download-output/${seg(filename)}`, signal ? { signal } : {}, filename);
+export const deleteState = (id: string): Promise<DeleteFileResponse> => apiFetch<DeleteFileResponse>(`/api/delete-state/${seg(id)}`, { method: 'DELETE' });
+export const deleteOutput = (filename: string): Promise<DeleteFileResponse> => apiFetch<DeleteFileResponse>(`/api/delete-output/${seg(filename)}`, { method: 'DELETE' });

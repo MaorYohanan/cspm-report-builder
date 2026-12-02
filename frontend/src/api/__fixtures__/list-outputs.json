@@ -1,0 +1,46 @@
+{
+  "url": "/api/list-outputs",
+  "status": 200,
+  "body": {
+    "files": [
+      {
+        "filename": "example-bundle.zip",
+        "size": 2048,
+        "type": "zip"
+      },
+      {
+        "filename": "example-findings.csv",
+        "size": 256,
+        "type": "csv"
+      },
+      {
+        "filename": "example-findings.xlsx",
+        "size": 512,
+        "type": "xlsx"
+      },
+      {
+        "filename": "example-interactive.html",
+        "size": 4096,
+        "type": "html"
+      },
+      {
+        "filename": "example-no-extension",
+        "size": 8,
+        "type": ""
+      },
+      {
+        "filename": "example-notes.txt",
+        "size": 64,
+        "type": "txt"
+      },
+      {
+        "filename": "example-report-he.pdf",
+        "size": 1234,
+        "type": "pdf"
+      }
+    ],
+    "page": 1,
+    "page_size": 100,
+    "total": 7
+  }
+}

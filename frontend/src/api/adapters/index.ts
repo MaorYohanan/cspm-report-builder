@@ -8,38 +8,59 @@ import { SCAN_FREQUENCIES, type ScanFrequency } from '../../lib/productRules';
 import { MEMORY_SOURCES, type MemorySource } from '../../lib/memoryKinds';
 import type { ScanStatus } from '../../kit/data';
 import type { AuditDetails } from '../../lib/auditVocabulary';
+import { SEVERITIES, CATEGORIES, RULE_OPERATORS, type Category, type LibraryKind, type RuleOperator, type StoredRuleType } from '../../mocks/types';
+import type { Severity } from '../../lib/syntheticFindings';
+import type { ApiError } from '../errors';
 import type {
   AuditEventLive,
   AuditPage,
   Capabilities,
   ExceptionLive,
   ExceptionsResult,
+  FilterRuleInput,
+  FilterRuleLive,
+  LastBackup,
+  LibraryFileLive,
+  LibraryListing,
+  MemoryAllResult,
   MemoryEntryLive,
+  OrgTemplateInput,
+  OrgTemplateLive,
   PipelineViewRowLive,
   ProductDetail,
   ProductSummary,
   ScanProgress,
   Session,
+  SessionRole,
   TemplateLive,
   UnmatchedMemory,
+  UserLive,
   VersionDetailLive,
   VersionRecord,
 } from '../domain';
 import type {
   ApiMemorySource,
   ApiPipelineStatus,
+  ApiRuleField,
   AuditEventRaw,
   AuditLogResponse,
+  CreateTemplateRequest,
   ExceptionRowRaw,
+  ExcludeRuleRaw,
+  ExcludeRuleRequest,
   HealthResponse,
   MeResponse,
   MemoryResponse,
+  OutputFileRaw,
   PipelineRowRaw,
   ProductListItemRaw,
   ProductRaw,
   ScanStatusRaw,
+  StateFileRaw,
   TemplateRaw,
   UnmatchedMemoryRaw,
+  UpdateTemplateRequest,
+  UserRaw,
   VersionDetailRaw,
   VersionSummaryRaw,
 } from '../types';
@@ -293,3 +314,178 @@ export function adaptAuditPage(r: AuditLogResponse): AuditPage {
 /* ------------------------------------------------------------------ templates */
 export const adaptTemplates = (rows: readonly TemplateRaw[]): TemplateLive[] =>
   rows.map((t) => ({ id: t.id, name: t.name, category: t.category, severity: t.severity, title: t.title, description: t.description, impact: t.impact, recommendations: t.recommendations }));
+
+/* ------------------------------------------------------------------ instants of the admin tables */
+/**
+ * `created_at` of rules, users and templates is `datetime.isoformat()` of a UTC value: under SQLite it has NO offset (naive), under Postgres a
+ * `+00:00`. A bare `Date.parse` would read the naive form as LOCAL time, so a missing offset is completed with `Z` (the values are UTC).
+ */
+export function utcInstant(value: string | null | undefined): string | null {
+  if (!value) return null;
+  return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`;
+}
+
+/* ------------------------------------------------------------------ exclude rules */
+const RULE_TYPE_BY_FIELD: Readonly<Record<ApiRuleField, StoredRuleType>> = {
+  title: 'title',
+  category: 'category',
+  path: 'path',
+  title_resource: 'title+resource',
+  title_path: 'title+path',
+  title_namespace: 'title+namespace',
+};
+export const RULE_FIELD_BY_TYPE: Readonly<Record<StoredRuleType, ApiRuleField>> = {
+  title: 'title',
+  category: 'category',
+  path: 'path',
+  'title+resource': 'title_resource',
+  'title+path': 'title_path',
+  'title+namespace': 'title_namespace',
+};
+/** The key of the second pattern inside a pair rule's JSON (exclude_matching.PAIR_KEYS). */
+export type PairKey = 'resource' | 'path' | 'namespace';
+const PAIR_KEY_BY_TYPE: Readonly<Partial<Record<StoredRuleType, PairKey>>> = { 'title+resource': 'resource', 'title+path': 'path', 'title+namespace': 'namespace' };
+
+/** The JSON text a pair rule stores in `pattern`: `{"title": ..., "<second>": ...}` (what the legacy rule dialog and the server both use). */
+export const serialisePair = (key: PairKey, title: string, second: string): string => JSON.stringify({ title, [key]: second });
+
+/** Inverse of `serialisePair`; null unless the JSON has EXACTLY the keys `title` and `key`, both non-blank strings (the server's own check). */
+export function parsePair(key: PairKey, pattern: string): { title: string; second: string } | null {
+  let parts: unknown;
+  try {
+    parts = JSON.parse(pattern);
+  } catch {
+    return null;
+  }
+  if (typeof parts !== 'object' || parts === null || Array.isArray(parts)) return null;
+  const obj = parts as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  if (keys.length !== 2 || !keys.includes('title') || !keys.includes(key)) return null;
+  const title = obj.title;
+  const second = obj[key];
+  if (typeof title !== 'string' || typeof second !== 'string' || !title.trim() || !second.trim()) return null;
+  return { title, second };
+}
+
+export function adaptExcludeRule(r: ExcludeRuleRaw): FilterRuleLive {
+  const type = RULE_TYPE_BY_FIELD[r.field as ApiRuleField];
+  const operator = (RULE_OPERATORS as readonly string[]).includes(r.operator) ? (r.operator as RuleOperator) : null;
+  const base = { id: String(r.id), active: r.active, createdAt: appDay(utcInstant(r.created_at)) ?? '' };
+  // An unknown field / operator cannot come from the server's allowlist; it is kept visible (never dropped) and flagged like a broken pair rule.
+  if (!type || !operator) return { ...base, type: type ?? 'title', operator: operator ?? 'contains', pattern: r.pattern, malformed: true };
+  const key = PAIR_KEY_BY_TYPE[type];
+  if (!key) return { ...base, type, operator, pattern: r.pattern };
+  const pair = parsePair(key, r.pattern);
+  if (!pair) return { ...base, type, operator, pattern: r.pattern, [key]: '', malformed: true };
+  return { ...base, type, operator, pattern: pair.title, [key]: pair.second };
+}
+
+export const adaptExcludeRules = (rows: readonly ExcludeRuleRaw[]): FilterRuleLive[] => rows.map(adaptExcludeRule);
+
+/** The drawer's values -> the request body: trimmed, a pair rule serialised to its JSON text. */
+export function ruleInputToRaw(input: FilterRuleInput): ExcludeRuleRequest {
+  const key = PAIR_KEY_BY_TYPE[input.type];
+  const pattern = input.pattern.trim();
+  return {
+    field: RULE_FIELD_BY_TYPE[input.type],
+    operator: input.operator,
+    pattern: key ? serialisePair(key, pattern, input.second.trim()) : pattern,
+    active: input.active,
+  };
+}
+
+/* ------------------------------------------------------------------ users */
+const asRole = (r: string): SessionRole => (r === 'admin' || r === 'editor' || r === 'viewer' ? r : 'viewer');
+
+export const adaptUser = (u: UserRaw): UserLive => ({ id: String(u.id), email: u.email, role: asRole(u.role), createdAt: utcInstant(u.created_at) ?? '' });
+export const adaptUsers = (rows: readonly UserRaw[]): UserLive[] => rows.map(adaptUser);
+
+/* ------------------------------------------------------------------ organisation templates (admin) */
+// Both enums are DB CHECK constraints (models.py), so an unknown value cannot be stored; the fallbacks only keep the types honest.
+const asCategory = (c: string): Category => ((CATEGORIES as readonly string[]).includes(c) ? (c as Category) : 'CSPM');
+const asSeverity = (s: string): Severity => ((SEVERITIES as readonly string[]).includes(s) ? (s as Severity) : 'info');
+
+export const adaptOrgTemplate = (t: TemplateRaw): OrgTemplateLive => ({
+  id: String(t.id),
+  name: t.name,
+  category: asCategory(t.category),
+  severity: asSeverity(t.severity),
+  title: t.title,
+  description: t.description,
+  impact: t.impact,
+  recommendations: t.recommendations,
+  active: t.active,
+  createdAt: appDay(utcInstant(t.created_at)) ?? '',
+});
+export const adaptOrgTemplates = (rows: readonly TemplateRaw[]): OrgTemplateLive[] => rows.map(adaptOrgTemplate);
+
+/** Create body: trimmed, the server upper-cases the category / lower-cases the severity (already the case the form uses). `active` is not sent (always true on create). */
+export const templateInputToCreate = (i: OrgTemplateInput): CreateTemplateRequest => ({
+  name: i.name.trim(),
+  category: i.category,
+  severity: i.severity,
+  title: i.title.trim(),
+  description: i.description.trim(),
+  impact: i.impact.trim(),
+  recommendations: i.recommendations.trim(),
+});
+/** Update body: the whole form including `active`. */
+export const templateInputToPatch = (i: OrgTemplateInput): UpdateTemplateRequest => ({ ...templateInputToCreate(i), active: i.active });
+
+/* ------------------------------------------------------------------ memory of all products */
+/** What the cross-product memory read gathers: the product list, each product's memory that loaded and the error of each that did not. */
+export interface MemoryAllInput {
+  products: ReadonlyArray<Pick<ProductListItemRaw, 'id' | 'name'>>;
+  loaded: Readonly<Record<string, MemoryResponse>>;
+  failed: Readonly<Record<string, ApiError>>;
+}
+
+/**
+ * Products in list order; entries grouped by product; a product whose read failed is listed in `failures` and contributes no entries.
+ * The server key `subscription::title` is only unique INSIDE a product, so across products the entry id is `<productId>::<server key>`.
+ */
+export function adaptMemoryAll({ products, loaded, failed }: MemoryAllInput): MemoryAllResult {
+  const entries: MemoryEntryLive[] = [];
+  const failures: MemoryAllResult['failures'] = [];
+  for (const p of products) {
+    const memory = loaded[p.id];
+    if (memory) entries.push(...adaptMemory(p.id, memory).map((e) => ({ ...e, id: `${p.id}::${e.id}` })));
+    const error = failed[p.id];
+    if (error) failures.push({ productId: p.id, productName: p.name, error });
+  }
+  return { products: products.map((p) => ({ id: p.id, name: p.name })), entries, failures };
+}
+
+/* ------------------------------------------------------------------ library */
+const OUTPUT_KINDS: Readonly<Record<string, LibraryKind>> = { pdf: 'pdf', zip: 'zip', html: 'html', csv: 'csv', xlsx: 'xlsx', json: 'json' };
+
+export const adaptStateFile = (s: StateFileRaw): LibraryFileLive => ({
+  id: s.id,
+  name: s.filename,
+  kind: 'state',
+  origin: 'saved-state',
+  sizeBytes: s.size,
+  ...(s.client ? { client: s.client } : {}),
+  ...(s.reportDate ? { reportDate: s.reportDate } : {}),
+  ...(s.corrupted ? { corrupted: true } : {}),
+});
+
+export const adaptOutputFile = (o: OutputFileRaw): LibraryFileLive => ({
+  id: o.filename,
+  name: o.filename,
+  kind: OUTPUT_KINDS[o.type.toLowerCase()] ?? 'other',
+  origin: 'generated',
+  sizeBytes: o.size,
+});
+
+export const adaptLibrary = (states: readonly StateFileRaw[], outputs: readonly OutputFileRaw[], outputsTotal: number = outputs.length): LibraryListing => ({
+  states: states.map(adaptStateFile),
+  outputs: outputs.map(adaptOutputFile),
+  outputsTotal,
+});
+
+/** The newest `system.backup` event of an audit page read with `action=system.backup` (newest first); null when there is none. */
+export function adaptLastBackup(page: AuditLogResponse): LastBackup | null {
+  const e = page.items.find((i) => i.action === 'system.backup');
+  return e ? { at: e.timestamp ?? '', actor: e.actor, filename: e.entity_id } : null;
+}

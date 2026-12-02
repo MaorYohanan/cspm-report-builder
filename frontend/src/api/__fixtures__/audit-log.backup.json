@@ -1,0 +1,33 @@
+{
+  "url": "/api/admin/audit-log?action=system.backup&page_size=1",
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "action": "system.backup",
+        "actor": "app-token",
+        "details": {
+          "row_counts": {
+            "exclude_rules": 8,
+            "finding_templates": 3,
+            "findings": 495,
+            "product_memory_entries": 297,
+            "products": 18,
+            "report_snapshots": 29,
+            "users": 4
+          }
+        },
+        "entity_id": "cspm-backup-2026-12-02-110644.zip",
+        "entity_type": "system",
+        "id": 18,
+        "product_id": null,
+        "source_ip": "192.0.2.2",
+        "timestamp": "2026-12-02T11:06:44.723510Z",
+        "user_agent": "fixture-recorder/1.0"
+      }
+    ],
+    "page": 1,
+    "page_size": 1,
+    "total": 2
+  }
+}

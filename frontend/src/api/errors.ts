@@ -28,7 +28,7 @@ export interface ApiErrorInit {
   status: number;
   kind: ApiErrorKind;
   message: string;
-  /** Machine code when the server sends one: only `draft_exists` today (`{error: "draft_exists", message: "<Hebrew>"}`). */
+  /** Machine code: the server sends one for `draft_exists` and `duplicate` (`{error: "draft_exists", message: "<Hebrew>"}`); the governance / admin endpoints add more (api/serverErrors.ts). */
   code?: string;
   /** Product / request field named by a 400 message (`name: must be ...`, `Missing required field: owner`). */
   field?: string;
