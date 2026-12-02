@@ -1,0 +1,14 @@
+{
+  "url": "/api/pipeline/product-k/scan-status/33",
+  "status": 200,
+  "body": {
+    "done": 0,
+    "error": "Wiz request failed",
+    "excluded_by_rules": 0,
+    "findings_count": 0,
+    "rules_load_failed": false,
+    "skipped_rules": [],
+    "status": "error",
+    "total": 12
+  }
+}

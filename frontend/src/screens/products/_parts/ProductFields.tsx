@@ -1,10 +1,12 @@
 import { useId, useState } from 'react';
+import { useDataMode } from '../../../api/dataMode';
+import { useProducts } from '../../../data';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { Button, Field, Input, Select } from '../../../kit/forms';
 import { KitIcon } from '../../../kit/forms/icons';
 import { SCAN_FREQUENCIES, SUGGESTED_ENVS, type ScanFrequency } from '../../../lib/productRules';
 import { WIZ_SUBSCRIPTIONS } from '../../../mocks';
-import { useProductsStore, type ProductInput } from './store';
+import type { ProductInput } from './store';
 import { ENV_MAX, NAME_MAX, SUBS_MAX, validateSubscriptionId, type ProductErrors } from './validate';
 
 /** Multi-input of subscription ids: type + Enter (or paste a list), chips with remove, per-id validation. */
@@ -34,7 +36,9 @@ export function SubscriptionIdsInput({ value, onChange, disabled, error: formErr
     onChange(next);
   };
 
-  const suggestions = WIZ_SUBSCRIPTIONS.filter((s) => s.productId === null && !value.includes(s.id));
+  // Suggestions are the (mock) Wiz subscription fixtures; there is no live source for them yet, so live mode offers none.
+  const live = useDataMode() === 'live';
+  const suggestions = live ? [] : WIZ_SUBSCRIPTIONS.filter((s) => s.productId === null && !value.includes(s.id));
 
   return (
     <div className="flex flex-col gap-2">
@@ -109,7 +113,8 @@ export interface ProductFieldsProps {
 function EnvField({ value, onChange, error, disabled }: { value: string; onChange: (v: string) => void; error?: string | undefined; disabled?: boolean | undefined }) {
   const { t, n } = useI18n();
   const listId = useId();
-  const products = useProductsStore((s) => s.products);
+  const { data } = useProducts();
+  const products = data ?? [];
   // Keep every existing value selectable (a product created with "AWS Production" must not lose it on edit).
   const options = [...new Set([...SUGGESTED_ENVS, ...products.map((p) => p.env).filter(Boolean), ...(value ? [value] : [])])];
   return (

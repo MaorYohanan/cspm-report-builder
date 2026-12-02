@@ -10,6 +10,8 @@ import { initPrefs, usePrefs, type Lang } from '../lib/prefs';
 import { routes } from '../router';
 import { SCREENS, SCREEN_AREAS, areaEntry, findScreenByPath, screensOfArea } from './registry';
 import { PRODUCT_TABS, SECTIONS, pathOf } from './_layouts/nav';
+import { installFetchMock } from '../test/fetchMock';
+import { liveRoutes } from '../test/fixtures';
 
 /*
  * Navigation contract of the app (see .plan/ui-upgrade/navigation-map.md): every screen is reachable from the UI itself,
@@ -294,6 +296,8 @@ describe('?role / ?state preservation', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/mock/governance/filter-rules'));
     expect(new URLSearchParams(router.state.location.search).get('role')).toBe('editor');
     expect(new URLSearchParams(router.state.location.search).get('state')).toBe('readonly');
+    // The router location changes before the lazy page has replaced the old DOM: wait for the new page, or the click below hits the old sidebar.
+    await screen.findByRole('heading', { level: 1, name: 'Filter rules' });
     for (const l of within(sidebar()).getAllByRole('link')) expect(l.getAttribute('href'), l.textContent ?? '').toMatch(/role=editor/);
 
     await user.click(within(sidebar()).getByRole('link', { name: /Current report/ }));
@@ -334,7 +338,7 @@ describe('?role / ?state preservation', () => {
 
 /* ================================================================== catch-all */
 describe('page not found', () => {
-  it.each(['/mock/nowhere/at-all', '/not/a/route', '/mock/report/findings/extra/segments'])('%s lands on a designed page inside the shell with links home', async (url) => {
+  it.each(['/mock/nowhere/at-all', '/mock/report/findings/extra/segments'])('%s lands on a designed page inside the shell with links home', async (url) => {
     const { user, router } = setup(`${url}?role=viewer`);
     expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
     expect(sidebar()).toBeInTheDocument();
@@ -345,6 +349,22 @@ describe('page not found', () => {
     expect(within(sidebar()).queryByRole('link', { current: 'page' })).toBeNull(); // not a page of any area
     await user.click(screen.getByRole('link', { name: 'Back to Overview' }));
     await waitFor(() => expect(at(router)).toBe('/mock/overview/dashboard?role=viewer'));
+  });
+
+  it('an unknown address OUTSIDE /mock is the same designed page in live mode: the session decides the role, ?role= is ignored', async () => {
+    const api = installFetchMock(liveRoutes()); // recorded /api/me: OAuth off, so every gate is open (admin)
+    try {
+      const { user, router } = setup('/not/a/route?role=viewer');
+      expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
+      expect(sidebar()).toBeInTheDocument();
+      const areas = screen.getByRole('navigation', { name: 'Or go straight to an area' });
+      await waitFor(() => expect(within(areas).getAllByRole('link').map((l) => l.textContent)).toEqual(['Current report', 'Products', 'Governance', 'Library', 'Admin']));
+      await user.click(screen.getByRole('link', { name: 'Back to Overview' }));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+      expect(api.unmatched).toEqual([]);
+    } finally {
+      api.restore();
+    }
   });
 
   it('is available in Hebrew and for admins with the Admin area', async () => {

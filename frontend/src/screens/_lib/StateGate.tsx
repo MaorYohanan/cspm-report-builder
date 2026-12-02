@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react';
+import { errorMessageKey } from '../../api/errorMessages';
+import type { ApiError } from '../../api/errors';
+import type { DataStatus } from '../../data/result';
 import { useI18n } from '../../i18n';
 import { Banner, EmptyState, LoadingSpinner, Skeleton, SkeletonText, type EmptyStateProps } from '../../kit/data';
 import { Button } from '../../kit/forms';
 import type { IconName } from '../../kit/layout';
-import { useScreenState } from './useScreenState';
+import { useScreenState, type ScreenState } from './useScreenState';
 
 export interface StateGateProps {
   /** Rendered for `default` and `readonly`. */
@@ -20,6 +23,12 @@ export interface StateGateProps {
   isEmpty?: boolean;
   icon?: IconName;
   className?: string;
+  /**
+   * Live data (src/data hooks): `loading` -> skeleton, `error` -> banner with the message of the error's KIND (never the server's
+   * text), `ready` -> children / empty state. A `?state=` preview (mock mode) wins over it, so the review states keep working.
+   */
+  status?: DataStatus;
+  error?: ApiError | null;
 }
 
 function GenericSkeleton() {
@@ -48,9 +57,11 @@ function GenericSkeleton() {
  * readonly/default -> children (a read-only notice is shown above in `readonly`). Screens may pass a tailored
  * `skeleton` / `empty` but must still route through the gate so `?state=` works everywhere.
  */
-export function StateGate({ children, empty, emptySlot, skeleton, onRetry, isEmpty = false, icon, className }: StateGateProps) {
+export function StateGate({ children, empty, emptySlot, skeleton, onRetry, isEmpty = false, icon, className, status, error }: StateGateProps) {
   const { t } = useI18n();
-  const { state, readonly } = useScreenState();
+  const { state: previewState, readonly } = useScreenState();
+  const dataState: ScreenState = status === 'loading' ? 'loading' : status === 'error' ? 'error' : 'default';
+  const state: ScreenState = previewState !== 'default' ? previewState : dataState;
 
   if (state === 'loading') return <div className={className}>{skeleton ?? <GenericSkeleton />}</div>;
 
@@ -58,7 +69,7 @@ export function StateGate({ children, empty, emptySlot, skeleton, onRetry, isEmp
     return (
       <div className={className} data-testid="state-error">
         <Banner tone="danger" title={t('scr.state.errorTitle')} action={onRetry ? <Button size="sm" variant="secondary" onClick={onRetry}>{t('scr.state.retry')}</Button> : undefined}>
-          {t('scr.state.errorBody')}
+          {error ? t(errorMessageKey(error)) : t('scr.state.errorBody')}
         </Banner>
       </div>
     );

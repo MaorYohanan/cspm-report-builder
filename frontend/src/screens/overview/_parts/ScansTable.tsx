@@ -1,3 +1,4 @@
+import { useHrefFor } from '../../../app/hrefFor';
 import { useI18n } from '../../../i18n';
 import { Card, EmptyState, EnvChip, RiskTierBadge, Table, type TableColumn } from '../../../kit/data';
 import { Button, ChipGroup } from '../../../kit/forms';
@@ -20,6 +21,7 @@ interface ScansTableProps {
 }
 
 export function ScansTable({ rows, counts, filter, onFilterChange, canWrite, onScan, busyId }: ScansTableProps) {
+  const hrefFor = useHrefFor();
   const { t, tp, date } = useI18n();
   const shown = sortByUrgency(filter === 'all' ? rows : rows.filter((r) => r.status === filter));
 
@@ -34,7 +36,7 @@ export function ScansTable({ rows, counts, filter, onFilterChange, canWrite, onS
       header: t('scr.overview.scans.col.product'),
       cell: (r) => (
         <span className="flex flex-wrap items-baseline gap-x-2">
-          <AppLink to={`/mock/products/versions?product=${r.productId}`} className="font-semibold text-accent hover:underline">
+          <AppLink to={hrefFor('product-versions', { productId: r.productId })} className="font-semibold text-accent hover:underline">
             <bdi dir="ltr">{r.name}</bdi>
           </AppLink>
           {r.lastPublishedVersion && (
@@ -105,7 +107,7 @@ export function ScansTable({ rows, counts, filter, onFilterChange, canWrite, onS
       subtitle={t('scr.overview.scans.subtitle')}
       flush
       actions={
-        <AppLink to="/mock/products/registry" className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
+        <AppLink to={hrefFor('products-registry')} className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
           {t('scr.overview.scans.all')}
           <Icon name="chevron" directional width={14} height={14} />
         </AppLink>

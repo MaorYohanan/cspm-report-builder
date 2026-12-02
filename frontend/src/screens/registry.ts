@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { liveScreenIdOfPath } from '../app/liveRoutes';
 import { l, type L10n } from '../mocks/l10n';
 
 /**
@@ -71,10 +72,13 @@ export function screensOfArea(area: ScreenArea): ScreenDef[] {
   return SCREENS.filter((s) => s.area === area);
 }
 
-/** Registry entry of a pathname (exact match, trailing slash tolerated). */
+/** Registry entry of a pathname: the `/mock/...` path, or a LIVE path (`/products/<id>/versions`, ...); trailing slash tolerated. */
 export function findScreenByPath(pathname: string): ScreenDef | undefined {
   const clean = pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname;
-  return SCREENS.find((s) => s.path === clean);
+  const mock = SCREENS.find((s) => s.path === clean);
+  if (mock) return mock;
+  const liveId = liveScreenIdOfPath(clean);
+  return liveId ? SCREEN_BY_ID.get(liveId) : undefined;
 }
 
 /** First screen of an area (target of the sidebar item). */

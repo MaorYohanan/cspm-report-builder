@@ -10,8 +10,8 @@ interface AppLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'hr
 }
 
 function RouterAppLink({ to, keep = true, ...rest }: AppLinkProps) {
-  const { search } = useLocation();
-  return <Link to={keep ? keepParams(to, search) : to} {...rest} />;
+  const { search, pathname } = useLocation();
+  return <Link to={keep ? keepParams(to, search, pathname) : to} {...rest} />;
 }
 
 /** Router link when a router is mounted, plain anchor otherwise (galleries and isolated tests). Keeps `?state`/`?role` across pages. */

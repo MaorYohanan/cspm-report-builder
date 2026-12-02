@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
+import { useHrefFor } from '../../app/hrefFor';
 import { useI18n } from '../../i18n';
 import { AppLink, Icon, LinkButton, ReportStepBar, ReportStepper, StepHeader, StepMenu, type StepBarAction } from '../../kit/layout';
 import { cx } from '../../kit/shared/cx';
@@ -104,6 +105,7 @@ export function ReportLayout({ current, topbar, bar = 'steps', barCenter, fill =
   const { pathname, hash } = useLocation();
   const { canWrite } = useScreenState();
   const { product } = useProductParam();
+  const hrefFor = useHrefFor();
   const list = useReportSteps(current);
   const at = ORDER.indexOf(current);
   const view = (id: ReportStepId | undefined) => (id ? list[ORDER.indexOf(id)] : undefined);
@@ -158,7 +160,7 @@ export function ReportLayout({ current, topbar, bar = 'steps', barCenter, fill =
         {related && related.length > 0 && (
           <nav aria-label={t('scr.nav.related.label')} className="flex items-center gap-1">
             {related.map((l) => (
-              <LinkButton key={l.key} to={l.to({ productId: product.id })} variant="ghost" size="sm" iconEnd={<Icon name="chevron" directional width={14} height={14} />}>
+              <LinkButton key={l.key} to={l.to({ productId: product.id }, hrefFor)} variant="ghost" size="sm" iconEnd={<Icon name="chevron" directional width={14} height={14} />}>
                 {t(l.key)}
               </LinkButton>
             ))}

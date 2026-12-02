@@ -1,3 +1,4 @@
+import { useHrefFor } from '../../../app/hrefFor';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { Card } from '../../../kit/data';
 import { Icon, LinkButton, type IconName } from '../../../kit/layout';
@@ -11,6 +12,7 @@ const STEPS: Array<{ n: number; icon: IconName; title: MessageKey; body: Message
 /** Empty state of the Overview (no products yet): three numbered steps and the one primary action. */
 export function Onboarding({ canWrite }: { canWrite: boolean }) {
   const { t } = useI18n();
+  const hrefFor = useHrefFor();
   return (
     <Card className="mx-auto w-full max-w-3xl" bodyClassName="flex flex-col gap-6 px-8 pt-8 pb-8">
       <div className="flex flex-col items-center gap-2 text-center">
@@ -35,7 +37,7 @@ export function Onboarding({ canWrite }: { canWrite: boolean }) {
       <div className="flex flex-wrap items-center justify-center gap-3">
         {canWrite ? (
           <>
-            <LinkButton variant="primary" size="lg" to="/mock/products/registry" iconStart={<Icon name="plus" width={18} height={18} />}>
+            <LinkButton variant="primary" size="lg" to={hrefFor('products-registry')} iconStart={<Icon name="plus" width={18} height={18} />}>
               {t('scr.overview.onboarding.cta')}
             </LinkButton>
             <LinkButton size="lg" to="/mock/report/wiz-import">

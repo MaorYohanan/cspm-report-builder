@@ -1,0 +1,18 @@
+{
+  "url": "/api/products/product-b",
+  "status": 200,
+  "body": {
+    "createdAt": "2026-06-02T20:03:13Z",
+    "env": "AWS",
+    "id": "product-b",
+    "latestRiskScore": 5,
+    "latestVersion": "1.1",
+    "name": "Product B",
+    "owner": "Owner B",
+    "ownerEmail": "owner@example.com",
+    "scanFrequency": "quarterly",
+    "subscriptionIds": [
+      "sub-003"
+    ]
+  }
+}

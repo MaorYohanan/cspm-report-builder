@@ -1,0 +1,26 @@
+{
+  "url": "/api/products/product-b/versions",
+  "status": 200,
+  "body": [
+    {
+      "publishedAt": "2026-07-09T05:57:37Z",
+      "reportVersion": "1.0",
+      "riskScore": 5,
+      "savedAt": "2026-07-09T05:57:30Z",
+      "status": "published",
+      "version": "1.1",
+      "versionNotes": "",
+      "versionType": "draft"
+    },
+    {
+      "publishedAt": "2026-06-11T11:09:17Z",
+      "reportVersion": "1.0",
+      "riskScore": 15,
+      "savedAt": "2026-06-11T11:09:01Z",
+      "status": "published",
+      "version": "1.0",
+      "versionNotes": "",
+      "versionType": "draft"
+    }
+  ]
+}

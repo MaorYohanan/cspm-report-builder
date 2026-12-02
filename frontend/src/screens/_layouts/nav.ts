@@ -1,3 +1,4 @@
+import { mockHref, type HrefFn } from '../../app/hrefFor';
 import type { MessageKey } from '../../i18n';
 import type { BreadcrumbItem, IconName } from '../../kit/layout';
 import { SCREEN_BY_ID, areaEntry, screensOfArea, type ScreenArea, type ScreenDef } from '../registry';
@@ -29,7 +30,8 @@ export const MOCK_NAV: readonly MockNavItem[] = [
 ];
 
 /** Landing screen of an area (Governance -> Exceptions, Admin -> Users, Products -> Registry, Current report -> Findings). */
-export const areaTarget = (area: ScreenArea): string => areaEntry(area).path;
+/** `href` resolves the address in the current shell mode (default: the mock address, so pure callers and tests are unchanged). */
+export const areaTarget = (area: ScreenArea, href: HrefFn = mockHref): string => href(areaEntry(area).id);
 
 /* ------------------------------------------------------------------ current report: remember the step the user is on */
 const STEP_KEY = 'cspm2_report_step';
@@ -54,15 +56,15 @@ export function rememberReportStep(screenId: string): void {
 }
 
 /** Target of the "Current report" sidebar item: the step the user last worked on (Findings when there is none). */
-export function sidebarTarget(area: ScreenArea): string {
-  if (area !== 'report') return areaTarget(area);
+export function sidebarTarget(area: ScreenArea, href: HrefFn = mockHref): string {
+  if (area !== 'report') return areaTarget(area, href);
   try {
     const step = sessionStorage.getItem(STEP_KEY);
-    if (step && step in REPORT_STEP_PATHS) return REPORT_STEP_PATHS[step as ReportStepId];
+    if (step && step in REPORT_STEP_PATHS) return href(`report-${step}`);
   } catch {
     /* ignore */
   }
-  return areaTarget('report');
+  return areaTarget('report', href);
 }
 
 /* ------------------------------------------------------------------ section tabs */
@@ -129,6 +131,8 @@ export interface TrailLabels {
   areaLabel: string;
   title: (s: ScreenDef) => string;
   product?: { id: string; name: string };
+  /** Link resolver of the current shell mode (default: mock addresses). */
+  href?: HrefFn;
 }
 
 /**
@@ -138,12 +142,13 @@ export interface TrailLabels {
 export function buildTrail(screen: ScreenDef, labels: TrailLabels): BreadcrumbItem[] | undefined {
   const { area } = screen;
   if (area === 'auth' || screensOfArea(area).length <= 1) return undefined;
-  const items: BreadcrumbItem[] = [{ label: labels.areaLabel, to: areaTarget(area) }];
+  const href = labels.href ?? mockHref;
+  const items: BreadcrumbItem[] = [{ label: labels.areaLabel, to: areaTarget(area, href) }];
   if (isProductPage(screen.id) && labels.product) {
-    items.push({ label: labels.product.name, to: `${pathOf('product-versions')}?product=${labels.product.id}` });
+    items.push({ label: labels.product.name, to: href('product-versions', { productId: labels.product.id }) });
   }
   const parent = PARENT_SCREEN[screen.id] ? SCREEN_BY_ID.get(PARENT_SCREEN[screen.id]!) : undefined;
-  if (parent) items.push({ label: labels.title(parent), to: parent.path });
+  if (parent) items.push({ label: labels.title(parent), to: href(parent.id) });
   items.push({ label: labels.title(screen) });
   return items;
 }
@@ -155,12 +160,12 @@ export interface RelatedContext {
 
 export interface RelatedLink {
   key: MessageKey;
-  to: (ctx: RelatedContext) => string;
+  to: (ctx: RelatedContext, href: HrefFn) => string;
   /** Hidden from read-only roles (the target page is a write flow). */
   needsWrite?: boolean;
 }
 
-const WIZ_IMPORT: RelatedLink = { key: 'scr.nav.related.wizImport', to: () => pathOf('report-wiz-import'), needsWrite: true };
+const WIZ_IMPORT: RelatedLink = { key: 'scr.nav.related.wizImport', to: (_ctx, href) => href('report-wiz-import'), needsWrite: true };
 
 /**
  * Cross-links between pages that belong together but are not siblings in a tab strip. Rendered by PageLayout in the
@@ -170,6 +175,6 @@ export const RELATED: Readonly<Record<string, readonly RelatedLink[]>> = {
   'report-details': [WIZ_IMPORT],
   'report-review': [WIZ_IMPORT],
   'gov-filter-rules': [WIZ_IMPORT],
-  'gov-memory': [{ key: 'scr.nav.related.productMemory', to: ({ productId }) => `${pathOf('product-memory')}?product=${productId}` }],
-  'product-memory': [{ key: 'scr.nav.related.govMemory', to: ({ productId }) => `${pathOf('gov-memory')}?product=${productId}` }],
+  'gov-memory': [{ key: 'scr.nav.related.productMemory', to: ({ productId }, href) => href('product-memory', { productId }) }],
+  'product-memory': [{ key: 'scr.nav.related.govMemory', to: ({ productId }, href) => href('gov-memory', { productId }) }],
 };

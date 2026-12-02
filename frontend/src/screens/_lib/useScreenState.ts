@@ -1,5 +1,8 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
+import { useDataMode } from '../../api/dataMode';
+import { mockRoleFromSearch, useSession } from '../../api/session';
+import type { SessionStatus } from '../../api/domain';
 import type { Role } from '../../mocks';
 
 export const SCREEN_STATES = ['default', 'empty', 'loading', 'error', 'readonly'] as const;
@@ -19,17 +22,17 @@ export interface ScreenStateInfo {
   isLoading: boolean;
   isError: boolean;
   isEmpty: boolean;
+  /** Live mode: where the session is (`loading` until /api/me answered; role gates are closed meanwhile). Mock mode: `signedIn`. */
+  sessionStatus: SessionStatus;
 }
 
 const isState = (v: string | null): v is ScreenState => v !== null && (SCREEN_STATES as readonly string[]).includes(v);
-const isRole = (v: string | null): v is Role => v !== null && (SCREEN_ROLES as readonly string[]).includes(v);
 
 /** Pure parser (also used by the screenshot script and tests). */
 export function parseScreenState(search: URLSearchParams): ScreenStateInfo {
   const rawState = search.get('state');
   const state: ScreenState = isState(rawState) ? rawState : 'default';
-  const rawRole = search.get('role');
-  const role: Role = isRole(rawRole) ? rawRole : state === 'readonly' ? 'viewer' : 'admin';
+  const role: Role = mockRoleFromSearch(search);
   const readonly = role === 'viewer' || state === 'readonly';
   return {
     state,
@@ -40,15 +43,38 @@ export function parseScreenState(search: URLSearchParams): ScreenStateInfo {
     isLoading: state === 'loading',
     isError: state === 'error',
     isEmpty: state === 'empty',
+    sessionStatus: 'signedIn',
   };
 }
 
 /**
- * The screen-state convention: every screen reads `?state=default|empty|loading|error|readonly` and
- * `?role=admin|editor|viewer` through this hook and must honour all of them (see <StateGate>).
+ * The screen-state convention: every screen reads the role and the preview state through this hook and honours all of them
+ * (see <StateGate>).
+ *  - mock mode: `?state=default|empty|loading|error|readonly` and `?role=admin|editor|viewer` (reviewer previews).
+ *  - live mode: the URL is IGNORED. The role comes from the session (`/api/me`; OAuth off = admin, nothing is gated), the
+ *    state is always `default` (a live screen derives loading / error / empty from its data, see <StateGate status>), and
+ *    until the session answers the role is closed (viewer) so write controls never flash on.
  */
 export function useScreenState(): ScreenStateInfo {
+  const mode = useDataMode();
+  const session = useSession();
   const [search] = useSearchParams();
   const key = search.toString();
-  return useMemo(() => parseScreenState(new URLSearchParams(key)), [key]);
+  const role = session.role;
+  const sessionStatus = session.status;
+  return useMemo(() => {
+    if (mode !== 'live') return parseScreenState(new URLSearchParams(key));
+    const liveRole: Role = role ?? 'viewer';
+    return {
+      state: 'default' as const,
+      role: liveRole,
+      readonly: liveRole === 'viewer',
+      canWrite: liveRole !== 'viewer',
+      isAdmin: liveRole === 'admin',
+      isLoading: false,
+      isError: false,
+      isEmpty: false,
+      sessionStatus,
+    };
+  }, [mode, key, role, sessionStatus]);
 }

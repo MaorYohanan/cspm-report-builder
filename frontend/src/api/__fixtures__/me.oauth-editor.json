@@ -1,0 +1,10 @@
+{
+  "url": "/api/me",
+  "status": 200,
+  "body": {
+    "authenticated": true,
+    "email": "owner@example.com",
+    "oauth_enabled": true,
+    "role": "editor"
+  }
+}

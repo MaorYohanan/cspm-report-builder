@@ -3,11 +3,11 @@ import { useLocation, useNavigate, type NavigateOptions, type DataRouter, type T
 
 /**
  * Query parameters that describe the REVIEWER'S VIEW rather than a page (screen state, role simulation, and the
- * language / theme / density hints). A reviewer who opens `?role=viewer` must stay a viewer while clicking around,
+ * language / theme / density hints, and `shell=live`, which marks a demo page reached from the live app). A reviewer who opens `?role=viewer` must stay a viewer while clicking around,
  * so every internal link and every programmatic navigation carries them along. Page parameters (`product`,
  * `finding`, `mode`, ...) are deliberately NOT kept: they belong to one screen.
  */
-export const KEEP_PARAMS = ['state', 'role', 'lang', 'theme', 'density'] as const;
+export const KEEP_PARAMS = ['state', 'role', 'lang', 'theme', 'density', 'shell'] as const;
 
 type SearchInput = string | URLSearchParams;
 const asParams = (search: SearchInput): URLSearchParams => (typeof search === 'string' ? new URLSearchParams(search) : search);
@@ -26,10 +26,26 @@ export function keptSearch(search: SearchInput): URLSearchParams {
 /** Internal app path (`/x`, not `//host`, not `scheme:`). External links, mailto and hash-only links are left alone. */
 const isInternal = (to: string): boolean => to.startsWith('/') && !to.startsWith('//');
 
-/** Adds the kept parameters of `search` to the internal path `to` (parameters already on `to` win). */
-export function keepParams(to: string, search: SearchInput): string {
+let liveAppPath: (pathname: string) => boolean = () => false;
+
+/**
+ * The app tells the kit which pathnames are pages of the LIVE app (real routes: `/`, `/products/...`) as opposed to the
+ * design-review pages (`/mock/...`, galleries). Decides whether a hard-coded `/mock/...` link written inside a live page needs
+ * the `shell=live` marker. Default: nothing is live (the kit alone never adds the marker).
+ */
+export function setLiveAppDetector(detector: (pathname: string) => boolean): void {
+  liveAppPath = detector;
+}
+
+/**
+ * Adds the kept parameters of `search` to the internal path `to` (parameters already on `to` win).
+ * `from` (the pathname of the page the link is on) adds `shell=live` to a `/mock/...` target when the link sits on a live page:
+ * a demo page opened from the live app must keep navigating inside the live app (see api/dataMode.tsx `useShellMode`).
+ */
+export function keepParams(to: string, search: SearchInput, from?: string): string {
   if (!isInternal(to)) return to;
   const kept = keptSearch(search);
+  if (from !== undefined && to.startsWith('/mock/') && liveAppPath(from)) kept.set('shell', 'live');
   if (kept.size === 0) return to;
   const m = /^([^?#]*)(?:\?([^#]*))?(#.*)?$/.exec(to);
   if (!m) return to;
@@ -46,10 +62,10 @@ function keepTo(to: To, here: { pathname: string; search: string }): To {
     if (!isInternal(to)) return to;
     const target = to.split(/[?#]/, 1)[0];
     // Same-page search updates (filters, selectors) are the screen's own business: never re-add what it removed on purpose.
-    return target === here.pathname ? to : keepParams(to, here.search);
+    return target === here.pathname ? to : keepParams(to, here.search, here.pathname);
   }
   if (!to.pathname || to.pathname === here.pathname) return to;
-  const merged = keepParams(`${to.pathname}${to.search ?? ''}`, here.search);
+  const merged = keepParams(`${to.pathname}${to.search ?? ''}`, here.search, here.pathname);
   const i = merged.indexOf('?');
   return { ...to, pathname: i < 0 ? merged : merged.slice(0, i), search: i < 0 ? '' : merged.slice(i) };
 }
@@ -79,14 +95,14 @@ export interface KeepParamsApi {
 
 /** Router-bound helper for links and buttons that point to another page of the app. */
 export function useKeepParams(): KeepParamsApi {
-  const { search } = useLocation();
+  const { search, pathname } = useLocation();
   const navigate = useNavigate();
   return useMemo(
     () => ({
       kept: keptSearch(search),
-      href: (to) => keepParams(to, search),
-      navigate: (to, options) => void navigate(keepParams(to, search), options),
+      href: (to) => keepParams(to, search, pathname),
+      navigate: (to, options) => void navigate(keepParams(to, search, pathname), options),
     }),
-    [search, navigate],
+    [search, pathname, navigate],
   );
 }

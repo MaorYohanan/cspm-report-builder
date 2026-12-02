@@ -1,0 +1,36 @@
+{
+  "recordedAt": "2026-12-02T07:35:20Z",
+  "source": "temp copy of instance/app.db, GET only",
+  "rowsInCopy": {
+    "products": 14,
+    "snapshots": 26,
+    "memory": 297,
+    "audit": 10,
+    "users": 4,
+    "exclude_rules": 53
+  },
+  "seededInCopy": [
+    "audit:product.delete",
+    "audit:finding.delete",
+    "audit:exception.add",
+    "audit:exception.acknowledge",
+    "audit:exception.remove",
+    "audit:user.role_change",
+    "audit:system.backup",
+    "scan:product-i",
+    "scan:product-j",
+    "scan:product-k",
+    "product:product-e",
+    "template:Example template"
+  ],
+  "products": [
+    "product-a",
+    "product-c",
+    "product-d",
+    "product-b",
+    "product-e"
+  ],
+  "richProduct": "product-b",
+  "hasPublishedVersion": true,
+  "memoryProduct": "product-c"
+}

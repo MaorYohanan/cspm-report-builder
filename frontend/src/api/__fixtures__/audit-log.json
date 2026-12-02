@@ -1,0 +1,93 @@
+{
+  "url": "/api/admin/audit-log?page_size=5",
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "action": "system.backup",
+        "actor": "anonymous",
+        "details": {
+          "row_counts": {
+            "products": 1
+          }
+        },
+        "entity_id": null,
+        "entity_type": "system",
+        "id": 17,
+        "product_id": null,
+        "source_ip": null,
+        "timestamp": "2026-12-02T07:35:20.243582Z",
+        "user_agent": "Mozilla/5.0 (fixture)"
+      },
+      {
+        "action": "user.role_change",
+        "actor": "anonymous",
+        "details": {
+          "email": "owner@example.com",
+          "from": "viewer",
+          "to": "editor"
+        },
+        "entity_id": "2",
+        "entity_type": "user",
+        "id": 16,
+        "product_id": null,
+        "source_ip": null,
+        "timestamp": "2026-12-02T07:35:20.239749Z",
+        "user_agent": "Mozilla/5.0 (fixture)"
+      },
+      {
+        "action": "exception.remove",
+        "actor": "anonymous",
+        "details": {
+          "source": "excepted",
+          "subscription": "sub-010",
+          "title": "Example finding 008"
+        },
+        "entity_id": "Example finding 008",
+        "entity_type": "finding",
+        "id": 15,
+        "product_id": null,
+        "source_ip": null,
+        "timestamp": "2026-12-02T07:35:20.236372Z",
+        "user_agent": "Mozilla/5.0 (fixture)"
+      },
+      {
+        "action": "exception.acknowledge",
+        "actor": "anonymous",
+        "details": {
+          "reason": "",
+          "source": "acknowledged",
+          "subscription": "sub-010",
+          "title": "Example finding 008"
+        },
+        "entity_id": "Example finding 008",
+        "entity_type": "finding",
+        "id": 14,
+        "product_id": null,
+        "source_ip": null,
+        "timestamp": "2026-12-02T07:35:20.233047Z",
+        "user_agent": "Mozilla/5.0 (fixture)"
+      },
+      {
+        "action": "exception.add",
+        "actor": "anonymous",
+        "details": {
+          "reason": "Example reason",
+          "source": "excepted",
+          "subscription": "sub-010",
+          "title": "Example finding 008"
+        },
+        "entity_id": "Example finding 008",
+        "entity_type": "finding",
+        "id": 13,
+        "product_id": null,
+        "source_ip": null,
+        "timestamp": "2026-12-02T07:35:20.230118Z",
+        "user_agent": "Mozilla/5.0 (fixture)"
+      }
+    ],
+    "page": 1,
+    "page_size": 5,
+    "total": 17
+  }
+}

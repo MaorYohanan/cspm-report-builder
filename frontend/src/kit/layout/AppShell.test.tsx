@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initPrefs, usePrefs } from '../../lib/prefs';
-import { routes } from '../../router';
+import { RootLayout } from '../../app/RootLayout';
+import { AppShell as RouteShell } from '../../components/AppShell';
+import { Placeholder } from '../../pages/Placeholder';
 import { AppShellLayout } from './AppShell';
 import type { SidebarItem } from './Sidebar';
 
@@ -20,8 +22,27 @@ beforeAll(() => {
   };
 });
 
+/**
+ * The kit shell wiring is tested on its own placeholder routes: the app's real routes ('/', '/products', ...) render screens
+ * with their own page layout (live data) and are covered by the screen and navigation tests.
+ */
+const shellRoutes = [
+  {
+    element: <RootLayout />,
+    children: [
+      {
+        element: <RouteShell />,
+        children: [
+          { path: '/', element: <Placeholder k="overview.placeholder" /> },
+          ...['products', 'governance', 'library', 'admin'].map((path) => ({ path, element: <Placeholder k="overview.placeholder" /> })),
+        ],
+      },
+    ],
+  },
+];
+
 function setup(path = '/') {
-  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  const router = createMemoryRouter(shellRoutes, { initialEntries: [path] });
   render(<RouterProvider router={router} />);
 }
 

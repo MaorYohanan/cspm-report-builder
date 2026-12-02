@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { useDataMode } from '../api/dataMode';
+import { useProducts } from '../data';
 import { useI18n, type MessageKey } from '../i18n';
 import { useKeepParams } from '../kit/layout';
 import { CommandPalette, type PaletteGroup, type PaletteItem } from '../kit/overlays';
@@ -6,9 +8,10 @@ import type { KitIconName } from '../kit/forms/icons';
 import { PALETTE_ENTRIES, loc, type PaletteEntry } from '../mocks';
 import { SCREEN_AREAS, screensOfArea, type ScreenDef } from '../screens/registry';
 import { isProductPage } from '../screens/_layouts/nav';
-import { ORDER, REPORT_STEP_PATHS } from '../screens/_layouts/reportSteps';
+import { ORDER } from '../screens/_layouts/reportSteps';
 import { useProductParam } from '../screens/_lib/useProductParam';
 import { useScreenState } from '../screens/_lib/useScreenState';
+import { useHrefFor } from './hrefFor';
 import { useShellStore } from './shellStore';
 
 const GROUPS: Array<{ id: Exclude<PaletteEntry['group'], 'pages'>; key: MessageKey }> = [
@@ -31,7 +34,10 @@ export function AppPalette() {
   const { t, lang, n } = useI18n();
   const { navigate } = useKeepParams();
   const { isAdmin } = useScreenState();
-  const { product } = useProductParam();
+  const { product, productId } = useProductParam();
+  const hrefFor = useHrefFor();
+  const live = useDataMode() === 'live';
+  const { data: liveProducts } = useProducts();
   const open = useShellStore((s) => s.paletteOpen);
   const setOpen = useShellStore((s) => s.setPaletteOpen);
   const setShortcutsOpen = useShellStore((s) => s.setShortcutsOpen);
@@ -39,7 +45,7 @@ export function AppPalette() {
   const groups = useMemo<PaletteGroup[]>(() => {
     const page = (s: ScreenDef): PaletteItem => {
       const known = PALETTE_ENTRIES.find((e) => e.group === 'pages' && e.to?.split('?')[0] === s.path);
-      const target = isProductPage(s.id) ? `${s.path}?product=${product.id}` : s.path;
+      const target = hrefFor(s.id, isProductPage(s.id) ? { productId: product.id } : {});
       return {
         id: `page-${s.id}`,
         label: loc(s.title, lang),
@@ -52,12 +58,17 @@ export function AppPalette() {
     const pageGroups: PaletteGroup[] = SCREEN_AREAS.filter((a) => a !== 'auth' && (a !== 'admin' || isAdmin)).map((area) => ({
       id: `pages-${area}`,
       heading: t('scr.nav.palette.pagesIn', { area: t(`scr.area.${area}`) }),
-      items: screensOfArea(area).map(page),
+      // Live: a product page needs a product in the address; without one it would only repeat the registry.
+      items: screensOfArea(area)
+        .filter((s) => !(live && isProductPage(s.id) && !productId))
+        .map(page),
     }));
+    // Live mode: the products are the real ones, and the fixture findings are not offered (the report workspace is not wired yet).
+    const liveProductItems = (liveProducts ?? []).map<PaletteItem>((p) => ({ id: `prod-${p.id}`, label: p.name, keywords: [p.name, p.id, p.owner], code: p.id, onSelect: () => navigate(hrefFor('product-versions', { productId: p.id })) }));
     const entryGroups = GROUPS.map(({ id, key }) => ({
       id,
       heading: t(key),
-      items: PALETTE_ENTRIES.filter((e) => e.group === id).map<PaletteItem>((e) => {
+      items: (live && id === 'products' ? [] : live && id === 'findings' ? [] : PALETTE_ENTRIES.filter((e) => e.group === id)).map<PaletteItem>((e) => {
         const icon = ICON[id];
         const to = TARGET_OVERRIDE[e.id] ?? e.to;
         return {
@@ -72,19 +83,19 @@ export function AppPalette() {
             else setShortcutsOpen(true);
           },
         };
-      }),
+      }).concat(live && id === 'products' ? liveProductItems : []),
     }));
     const stepGroup: PaletteGroup = {
       id: 'report-steps',
       heading: t('steps.label'),
       items: ORDER.map<PaletteItem>((id, i) => {
         const label = t('scr.nav.goStep', { n: n(i + 1), step: t(`steps.${id}`) });
-        return { id: `step-${id}`, label, keywords: [t(`steps.${id}`), `step ${i + 1}`, 'שלב', 'step'], shortcut: ['Alt', String(i + 1)], icon: 'chevronEnd' as KitIconName, onSelect: () => navigate(REPORT_STEP_PATHS[id]) };
+        return { id: `step-${id}`, label, keywords: [t(`steps.${id}`), `step ${i + 1}`, 'שלב', 'step'], shortcut: ['Alt', String(i + 1)], icon: 'chevronEnd' as KitIconName, onSelect: () => navigate(hrefFor(`report-${id}`)) };
       }),
     };
     const [actions, ...rest] = entryGroups;
     return [...(actions ? [actions] : []), stepGroup, ...pageGroups, ...rest];
-  }, [t, lang, n, navigate, setShortcutsOpen, isAdmin, product.id, product.name]);
+  }, [t, lang, n, navigate, setShortcutsOpen, isAdmin, product.id, product.name, hrefFor, live, liveProducts, productId]);
 
   return <CommandPalette open={open} onOpenChange={setOpen} groups={groups} />;
 }

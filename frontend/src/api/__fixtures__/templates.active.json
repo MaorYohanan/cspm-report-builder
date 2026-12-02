@@ -1,0 +1,18 @@
+{
+  "url": "/api/templates/active",
+  "status": 200,
+  "body": [
+    {
+      "active": true,
+      "category": "CSPM",
+      "created_at": "2026-12-02T07:35:20.287319",
+      "description": "תיאור לדוגמה",
+      "id": 1,
+      "impact": "השפעה לדוגמה",
+      "name": "Example template",
+      "recommendations": "המלצה ראשונה\nהמלצה שנייה",
+      "severity": "high",
+      "title": "Example finding title"
+    }
+  ]
+}

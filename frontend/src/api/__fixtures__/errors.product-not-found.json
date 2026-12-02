@@ -1,0 +1,7 @@
+{
+  "url": "/api/products/product-h",
+  "status": 404,
+  "body": {
+    "error": "Product not found"
+  }
+}

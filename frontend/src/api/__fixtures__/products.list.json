@@ -1,0 +1,51 @@
+{
+  "url": "/api/products",
+  "status": 200,
+  "body": [
+    {
+      "env": "AWS",
+      "id": "product-c",
+      "lastChecked": "2026-10-26T10:41:39Z",
+      "latestRiskScore": 198,
+      "latestVersion": "1.0",
+      "name": "Product C",
+      "owner": "Owner C"
+    },
+    {
+      "env": "AWS",
+      "id": "product-a",
+      "lastChecked": "2026-07-20T07:51:13Z",
+      "latestRiskScore": 28,
+      "latestVersion": "1.0",
+      "name": "Product A",
+      "owner": "Owner A"
+    },
+    {
+      "env": "AWS",
+      "id": "product-b",
+      "lastChecked": "2026-07-09T05:57:30Z",
+      "latestRiskScore": 5,
+      "latestVersion": "1.1",
+      "name": "Product B",
+      "owner": "Owner B"
+    },
+    {
+      "env": "",
+      "id": "product-d",
+      "lastChecked": "2026-06-29T15:22:51Z",
+      "latestRiskScore": 45,
+      "latestVersion": "1.0",
+      "name": "Product D",
+      "owner": "Owner D"
+    },
+    {
+      "env": "dev",
+      "id": "product-e",
+      "lastChecked": null,
+      "latestRiskScore": 0,
+      "latestVersion": null,
+      "name": "Product E",
+      "owner": ""
+    }
+  ]
+}

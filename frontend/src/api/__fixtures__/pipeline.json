@@ -1,0 +1,84 @@
+{
+  "url": "/api/pipeline",
+  "status": 200,
+  "body": [
+    {
+      "env": "AWS",
+      "id": "product-a",
+      "lastPublishedAt": "2026-07-20T08:03:54Z",
+      "lastPublishedVersion": "1.0",
+      "latestRiskScore": 28,
+      "name": "Product A",
+      "nextDueAt": "2026-10-20T08:03:54Z",
+      "owner": "Owner A",
+      "scanFrequency": "quarterly",
+      "status": "overdue",
+      "subscriptionIds": [
+        "sub-001",
+        "sub-002"
+      ]
+    },
+    {
+      "env": "AWS",
+      "id": "product-b",
+      "lastPublishedAt": "2026-07-09T05:57:37Z",
+      "lastPublishedVersion": "1.1",
+      "latestRiskScore": 5,
+      "name": "Product B",
+      "nextDueAt": "2026-10-09T05:57:37Z",
+      "owner": "Owner B",
+      "scanFrequency": "quarterly",
+      "status": "overdue",
+      "subscriptionIds": [
+        "sub-003"
+      ]
+    },
+    {
+      "env": "AWS",
+      "id": "product-c",
+      "lastPublishedAt": "2026-10-26T10:41:49Z",
+      "lastPublishedVersion": "1.0",
+      "latestRiskScore": 198,
+      "name": "Product C",
+      "nextDueAt": "2027-01-26T10:41:49Z",
+      "owner": "Owner C",
+      "scanFrequency": "quarterly",
+      "status": "upcoming",
+      "subscriptionIds": [
+        "sub-004",
+        "sub-005",
+        "sub-006"
+      ]
+    },
+    {
+      "env": "",
+      "id": "product-d",
+      "lastPublishedAt": null,
+      "lastPublishedVersion": null,
+      "latestRiskScore": null,
+      "name": "Product D",
+      "nextDueAt": null,
+      "owner": "Owner D",
+      "scanFrequency": "quarterly",
+      "status": "no_scans",
+      "subscriptionIds": [
+        "sub-007"
+      ]
+    },
+    {
+      "env": "dev",
+      "id": "product-e",
+      "lastPublishedAt": null,
+      "lastPublishedVersion": null,
+      "latestRiskScore": null,
+      "name": "Product E",
+      "nextDueAt": null,
+      "owner": "",
+      "scanFrequency": "monthly",
+      "status": "no_scans",
+      "subscriptionIds": [
+        "sub-008"
+      ]
+    }
+  ]
+}

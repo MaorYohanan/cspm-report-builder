@@ -1,0 +1,21 @@
+{
+  "url": "/api/pipeline/product-j/scan-status/32",
+  "status": 200,
+  "body": {
+    "done": 12,
+    "error": null,
+    "excluded_by_rules": 3,
+    "findings_count": 7,
+    "rules_load_failed": false,
+    "skipped_rules": [],
+    "status": "done",
+    "total": 12,
+    "unmatched_memory": [
+      {
+        "source": "excepted",
+        "subscription": "sub-010",
+        "title": "Example finding 009"
+      }
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "url": "/api/me",
+  "status": 200,
+  "body": {
+    "authenticated": true,
+    "oauth_enabled": false
+  }
+}

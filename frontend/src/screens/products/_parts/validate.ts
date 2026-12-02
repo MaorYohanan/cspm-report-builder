@@ -1,3 +1,4 @@
+import type { ApiError } from '../../../api/errors';
 import type { MessageKey } from '../../../i18n';
 import { PRODUCT_LIMITS, validateProductFields, type ProductFieldError } from '../../../lib/productRules';
 import type { ProductInput } from './store';
@@ -45,3 +46,27 @@ export function validateSubscriptionId(raw: string, existing: readonly string[])
 }
 
 export const hasErrors = (e: ProductErrors): boolean => Object.keys(e).length > 0;
+
+/**
+ * Backend 400 / 409 of POST|PUT /api/products -> field-level form errors (null = not a field problem: show the toast).
+ * The server names the field in its message (`name: must be ...`, `Missing required field: owner`); the TEXT is never shown,
+ * only the form's own message for that field. A 409 on create is the duplicate name (IntegrityError) or an exhausted slug.
+ */
+export function productErrorsFromApi(e: ApiError, creating: boolean): ProductErrors | null {
+  if (e.kind === 'conflict' && creating) return { name: 'scr.products-registry.form.err.nameTaken' };
+  if (e.kind !== 'validation' || !e.field) return null;
+  switch (e.field) {
+    case 'name':
+      return { name: 'scr.products-registry.form.err.nameLong' };
+    case 'owner':
+      return { owner: 'scr.products-registry.form.err.ownerLong' };
+    case 'ownerEmail':
+      return { ownerEmail: 'scr.products-registry.form.err.emailInvalid' };
+    case 'env':
+      return { env: 'scr.products-registry.form.err.envLong' };
+    case 'subscriptionIds':
+      return { subscriptionIds: /each item/i.test(e.message) ? 'scr.products-registry.form.err.subLong' : 'scr.products-registry.form.err.subsRequired' };
+    default:
+      return null;
+  }
+}

@@ -1,17 +1,18 @@
+import type { ProductSummary } from '../../../api/domain';
 import { useI18n } from '../../../i18n';
 import { Badge, Card, DistributionBar, EnvChip, RiskTierBadge, Sparkline } from '../../../kit/data';
 import { IconButton } from '../../../kit/forms';
 import { KitIcon } from '../../../kit/forms/icons';
 import { AppLink, Icon } from '../../../kit/layout';
 import { DropdownMenu, type MenuEntry } from '../../../kit/overlays';
-import { scanDue, type Product, type ProductVersion } from '../../../mocks';
+import type { ProductVersion } from '../../../mocks';
 import { LocalIcon, MoreIcon, ScanStatusChip, VersionStatusBadge } from './common';
-import { severityData, timelineHref, useRelativeDay } from './helpers';
+import { severityData, useRelativeDay, useTimelineHref } from './helpers';
 
 export interface ProductRowModel {
-  product: Product;
-  /** Latest version of the product (draft or published) from the store. */
-  latest: ProductVersion | undefined;
+  product: ProductSummary;
+  /** Latest version of the product (draft or published). */
+  latest: Pick<ProductVersion, 'version' | 'status'> | undefined;
   /** Risk of every version, oldest first. */
   trend: number[];
 }
@@ -19,12 +20,12 @@ export interface ProductRowModel {
 export interface ProductActions {
   canWrite: boolean;
   isAdmin: boolean;
-  onEdit: (p: Product) => void;
-  onDelete: (p: Product) => void;
+  onEdit: (p: ProductSummary) => void;
+  onDelete: (p: ProductSummary) => void;
 }
 
 /** Row/card overflow menu: open timeline, edit (writers), delete (admins, danger). */
-export function ProductMenu({ product, actions }: { product: Product; actions: ProductActions }) {
+export function ProductMenu({ product, actions }: { product: ProductSummary; actions: ProductActions }) {
   const { t } = useI18n();
   const items: MenuEntry[] = [
     { id: 'edit', label: t('scr.products-registry.action.edit'), icon: <Icon name="edit" width={16} height={16} />, onSelect: () => actions.onEdit(product), disabled: !actions.canWrite },
@@ -53,8 +54,9 @@ export function ProductMenu({ product, actions }: { product: Product; actions: P
 export function ProductCard({ model, actions }: { model: ProductRowModel; actions: ProductActions }) {
   const { t, n, date } = useI18n();
   const relDay = useRelativeDay();
+  const timelineHref = useTimelineHref();
   const { product: p, latest, trend } = model;
-  const nextDue = scanDue(p.lastPublishedAt, p.scanFrequency).nextDue;
+  const nextDue = p.nextDue;
   return (
     <Card
       as="article"
@@ -78,7 +80,7 @@ export function ProductCard({ model, actions }: { model: ProductRowModel; action
       <div className="flex flex-col gap-[calc(var(--gap-ui)+4px)]">
         <div className="flex items-center gap-2">
           <EnvChip env={p.env} />
-          <span className="text-xs text-muted">{p.cloud}</span>
+          {p.cloud && <span className="text-xs text-muted">{p.cloud}</span>}
           <span className="ms-auto flex items-center gap-1.5 text-xs text-muted">
             {latest ? (
               <>
@@ -110,11 +112,14 @@ export function ProductCard({ model, actions }: { model: ProductRowModel; action
           {trend.length > 1 ? <Sparkline values={trend} label={t('scr.products-registry.card.trend', { name: p.name })} tone={`tier-${p.tier}`} width={96} height={32} /> : <span className="text-xs text-subtle">{t('scr.products-registry.card.noTrend')}</span>}
         </div>
 
-        {latest && p.openFindings > 0 ? (
+        {/* The severity mix is not in the API (live mode): `severity` is then absent and nothing is claimed about the findings. */}
+        {latest && p.severity && (p.openFindings ?? 0) > 0 ? (
           <DistributionBar data={severityData(p.severity, (s) => t(`severity.${s}`))} label={t('scr.products-registry.card.severityMix', { name: p.name })} legend="none" barHeight={8} />
-        ) : (
-          <p className="text-xs text-muted">{latest ? t('scr.products-registry.card.noFindings') : t('scr.products-registry.card.noVersionsHint')}</p>
-        )}
+        ) : !latest ? (
+          <p className="text-xs text-muted">{t('scr.products-registry.card.noVersionsHint')}</p>
+        ) : p.severity ? (
+          <p className="text-xs text-muted">{t('scr.products-registry.card.noFindings')}</p>
+        ) : null}
 
         <div className="flex items-center justify-between gap-2 border-t border-hairline pt-3 text-sm">
           <span className="flex min-w-0 items-center gap-1.5 text-muted">

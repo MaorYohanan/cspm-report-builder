@@ -1,0 +1,65 @@
+{
+  "url": "/api/exceptions",
+  "status": 200,
+  "body": [
+    {
+      "category": "VULN",
+      "exceptionReason": "סיבה לדוגמה",
+      "findingId": "VULN-001",
+      "findingTitle": "Example finding 001",
+      "kind": "exclude",
+      "productId": "product-f",
+      "productName": "Product F",
+      "publishedAt": "2026-11-29T16:07:40Z",
+      "severity": "critical",
+      "temporary": true
+    },
+    {
+      "category": "CSPM",
+      "exceptionReason": "טקסט לדוגמה\nטקסט לדוגמה",
+      "findingId": "CSPM-001",
+      "findingTitle": "Example finding 002",
+      "kind": "exclude",
+      "productId": "product-b",
+      "productName": "Product B",
+      "publishedAt": "2026-07-09T05:57:37Z",
+      "severity": "high",
+      "temporary": false
+    },
+    {
+      "category": null,
+      "exceptionReason": null,
+      "findingId": null,
+      "findingTitle": null,
+      "kind": null,
+      "productId": "product-d",
+      "productName": "Product D",
+      "publishedAt": null,
+      "severity": null
+    },
+    {
+      "category": "CSPM",
+      "exceptionReason": "טקסט לדוגמה\nטקסט לדוגמה",
+      "findingId": "CSPM-002",
+      "findingTitle": "Example finding 003",
+      "kind": "exclude",
+      "productId": "product-b",
+      "productName": "Product B",
+      "publishedAt": "2026-07-09T05:57:37Z",
+      "severity": "high",
+      "temporary": false
+    },
+    {
+      "category": "CSPM",
+      "exceptionReason": "טקסט לדוגמה\nטקסט לדוגמה",
+      "findingId": "CSPM-003",
+      "findingTitle": "Example finding 004",
+      "kind": "exclude",
+      "productId": "product-b",
+      "productName": "Product B",
+      "publishedAt": "2026-07-09T05:57:37Z",
+      "severity": "medium",
+      "temporary": false
+    }
+  ]
+}

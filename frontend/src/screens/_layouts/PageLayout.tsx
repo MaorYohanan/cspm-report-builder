@@ -1,6 +1,11 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
+import { useDataMode } from '../../api/dataMode';
+import { useSession } from '../../api/session';
 import { DEMO_TOOLS } from '../../app/demo';
+import { DemoDataChip } from '../../app/DemoDataChip';
+import { useShowDemoChip } from '../../app/useShowDemoChip';
+import { useHrefFor, type HrefFn } from '../../app/hrefFor';
 import { useOverdueCount } from '../../app/overdueScans';
 import { useShellChrome } from '../../app/useShellChrome';
 import { useI18n } from '../../i18n';
@@ -11,7 +16,7 @@ import { FINDINGS, REPORT, ROLE_INFO, loc } from '../../mocks';
 import { findScreenByPath, type ScreenArea } from '../registry';
 import { useProductParam } from '../_lib/useProductParam';
 import { useScreenState } from '../_lib/useScreenState';
-import { MOCK_NAV, RELATED, SECTIONS, buildTrail, pathOf, rememberReportStep, sidebarTarget } from './nav';
+import { MOCK_NAV, RELATED, SECTIONS, buildTrail, rememberReportStep, sidebarTarget } from './nav';
 
 export type PageWidth = 'narrow' | 'default' | 'wide' | 'full';
 
@@ -64,7 +69,7 @@ export interface PageLayoutProps {
 }
 
 /** Sidebar items of the mock app with live badges (findings in the report, overdue scans). */
-function useNavItems(): SidebarItem[] {
+function useNavItems(hrefFor: HrefFn): SidebarItem[] {
   const { t, n } = useI18n();
   const { href } = useKeepParams();
   // Same source as the bell and the Overview: the products store (status from the last PUBLISHED version), never the static fixtures.
@@ -73,7 +78,7 @@ function useNavItems(): SidebarItem[] {
     return MOCK_NAV.map<SidebarItem>((item) => ({
       id: item.id,
       // Each item lands on its first page; the report item resumes the step the user was on. The reviewer's ?role/?state ride along.
-      to: href(sidebarTarget(item.id)),
+      to: href(sidebarTarget(item.id, hrefFor)),
       label: t(item.key),
       icon: item.icon,
       ...(item.adminOnly ? { adminOnly: true } : {}),
@@ -81,7 +86,7 @@ function useNavItems(): SidebarItem[] {
       ...(item.id === 'report' ? { badge: { value: FINDINGS.length, tone: 'neutral' as const, label: t('scr.nav.badge.findings', { count: n(FINDINGS.length) }) } } : {}),
       ...(item.id === 'products' && overdue > 0 ? { badge: { value: overdue, tone: 'danger' as const, label: t('scr.nav.badge.overdue', { count: n(overdue) }) } } : {}),
     }));
-  }, [t, n, href, overdue]);
+  }, [t, n, href, overdue, hrefFor]);
 }
 
 /**
@@ -95,11 +100,15 @@ export function PageLayout({ title, description, meta, actions, width = 'default
   const { pathname, search } = useLocation();
   const { role, isAdmin, canWrite } = useScreenState();
   const { product } = useProductParam();
+  const dataMode = useDataMode();
+  const session = useSession();
+  const hrefFor = useHrefFor();
   const chrome = useShellChrome();
   const [sidebar, setSidebar] = useStoredString('cspm2_sidebar', 'open');
-  const navItems = useNavItems();
+  const navItems = useNavItems(hrefFor);
 
   const screen = findScreenByPath(pathname);
+  const showDemoChip = useShowDemoChip(screen?.id);
   const area: ScreenArea | undefined = screen?.area;
   const screenTitle = screen ? loc(screen.title, lang) : pathname;
   const roleInfo = ROLE_INFO.find((r) => r.id === role);
@@ -108,7 +117,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
     if (screen) rememberReportStep(screen.id);
   }, [screen]);
 
-  const trail = screen ? buildTrail(screen, { areaLabel: t(`scr.area.${screen.area}`), title: (s) => loc(s.title, lang), product: { id: product.id, name: product.name } }) : undefined;
+  const trail = screen ? buildTrail(screen, { areaLabel: t(`scr.area.${screen.area}`), title: (s) => loc(s.title, lang), product: { id: product.id, name: product.name }, href: hrefFor }) : undefined;
   // A non-admin on an admin address sees the denied page: no trail that spells out the area they cannot enter.
   const crumb = topbar?.currentCrumb;
   const withCrumb = trail && crumb ? trail.map((item, i) => (i === trail.length - 1 ? { ...item, node: crumb } : item)) : trail;
@@ -118,7 +127,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
 
   // Secondary navigation of multi-page areas (Governance, Admin). The admin strip never shows to non-admins (they get the denied page).
   const section = area ? SECTIONS[area] : undefined;
-  const sectionTabs: SectionTab[] | undefined = header && section && (area !== 'admin' || isAdmin) ? section.tabs.map((d) => ({ id: d.screenId, label: t(d.key), to: pathOf(d.screenId) })) : undefined;
+  const sectionTabs: SectionTab[] | undefined = header && section && (area !== 'admin' || isAdmin) ? section.tabs.map((d) => ({ id: d.screenId, label: t(d.key), to: hrefFor(d.screenId) })) : undefined;
 
   // Contextual cross-links to pages that belong together but are not siblings (see RELATED in nav.ts).
   const related = (screen ? RELATED[screen.id] : undefined)?.filter((l) => !l.needsWrite || canWrite);
@@ -129,7 +138,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
         {related && related.length > 0 && (
           <nav aria-label={t('scr.nav.related.label')} className="flex items-center gap-1">
             {related.map((l) => (
-              <LinkButton key={l.key} to={l.to({ productId: product.id })} variant="ghost" size="sm" iconEnd={<Icon name="chevron" directional width={14} height={14} />}>
+              <LinkButton key={l.key} to={l.to({ productId: product.id }, hrefFor)} variant="ghost" size="sm" iconEnd={<Icon name="chevron" directional width={14} height={14} />}>
                 {t(l.key)}
               </LinkButton>
             ))}
@@ -167,10 +176,15 @@ export function PageLayout({ title, description, meta, actions, width = 'default
       onOpenPalette={chrome.onOpenPalette}
       {...(mainClassName ? { mainClassName } : {})}
       profile={{
-        name: 'דנה כהן',
+        // Live data mode: the real signed-in user (e-mail + role), Sign out = the server route (hidden when OAuth is off).
+        name: dataMode === 'live' ? (session.email ?? t('kit.layout.profile.guest')) : 'דנה כהן',
         ...(roleInfo ? { role: loc(roleInfo.label, lang) } : {}),
         onShowShortcuts: chrome.onShowShortcuts,
-        onLogout: () => navigate('/mock/auth/login'),
+        ...(dataMode === 'live'
+          ? session.oauthEnabled && session.status === 'signedIn'
+            ? { onLogout: () => window.location.assign('/auth/logout') }
+            : {}
+          : { onLogout: () => navigate('/mock/auth/login') }),
         ...(demoSections ? { sections: demoSections } : {}),
       }}
       topbar={{
@@ -193,6 +207,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
         <div className={cx('flex flex-1', fill && 'min-h-0')}>
           <div className={cx('flex min-w-0 flex-1 flex-col', fill && 'min-h-0')}>
             <div className={cx('mx-auto flex w-full flex-col gap-6 px-8 py-6', MAX_W[width], fill && 'min-h-0 flex-1', className)}>
+              {showDemoChip && <DemoDataChip />}
               {header && <PageHeader title={title ?? screenTitle} {...(description ? { subtitle: description } : {})} {...(meta ? { meta } : {})} {...(headerActions ? { actions: headerActions } : {})} />}
               {sectionTabs && section && <SectionTabs tabs={sectionTabs} activeId={screen?.id} label={t(section.label)} className="-mt-2" />}
               {children}

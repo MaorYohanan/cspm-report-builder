@@ -1,0 +1,14 @@
+{
+  "url": "/api/health",
+  "status": 200,
+  "body": {
+    "ai_default_model": "gemini-2.5-flash",
+    "ai_enabled": true,
+    "ai_models": [
+      "gemini-2.5-flash",
+      "gemini-2.5-pro"
+    ],
+    "status": "ok",
+    "wizi_enabled": true
+  }
+}

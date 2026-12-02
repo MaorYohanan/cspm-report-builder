@@ -2,37 +2,48 @@ import { useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { Button } from '../../../kit/forms';
 import { confirm, Drawer } from '../../../kit/overlays';
-import type { Product } from '../../../mocks';
-import { EMPTY_INPUT, inputOf, isolate } from './helpers';
+import { EMPTY_INPUT, isolate } from './helpers';
 import { ProductFields } from './ProductFields';
 import type { ProductInput } from './store';
 import { hasErrors, validateProduct, type ProductErrors } from './validate';
 
 interface Props {
   /** null = new product. */
-  product: Product | null;
+  product: { id: string; name: string } | null;
+  /** The values the form starts with when editing (live mode loads them from the product detail first). */
+  initial?: ProductInput;
   open: boolean;
   otherNames: readonly string[];
   onClose: () => void;
-  onSave: (values: ProductInput) => void;
+  /** May return field-level errors of the server (the drawer then stays open and shows them under the fields). */
+  onSave: (values: ProductInput) => void | ProductErrors | Promise<void | ProductErrors>;
 }
 
 /** Drawer form for New / Edit product (never navigates away; closing a dirty form asks first). */
-export function ProductFormDrawer({ product, open, otherNames, onClose, onSave }: Props) {
-  return open ? <FormDrawer key={product?.id ?? 'new'} product={product} otherNames={otherNames} onClose={onClose} onSave={onSave} /> : null;
+export function ProductFormDrawer({ product, initial, open, otherNames, onClose, onSave }: Props) {
+  return open ? <FormDrawer key={product?.id ?? 'new'} product={product} {...(initial ? { initial } : {})} otherNames={otherNames} onClose={onClose} onSave={onSave} /> : null;
 }
 
-function FormDrawer({ product, otherNames, onClose, onSave }: Omit<Props, 'open'>) {
+function FormDrawer({ product, initial: start, otherNames, onClose, onSave }: Omit<Props, 'open'>) {
   const { t } = useI18n();
-  const [initial] = useState<ProductInput>(() => (product ? inputOf(product) : EMPTY_INPUT));
+  const [initial] = useState<ProductInput>(() => start ?? EMPTY_INPUT);
   const [values, setValues] = useState<ProductInput>(initial);
   const [errors, setErrors] = useState<ProductErrors>({});
+  const [busy, setBusy] = useState(false);
   const dirty = JSON.stringify(values) !== JSON.stringify(initial);
 
-  const submit = () => {
+  const submit = async () => {
+    if (busy) return;
     const next = validateProduct(values, otherNames);
     setErrors(next);
-    if (!hasErrors(next)) onSave(values);
+    if (hasErrors(next)) return;
+    setBusy(true);
+    try {
+      const server = await onSave(values);
+      if (server && hasErrors(server)) setErrors(server);
+    } finally {
+      setBusy(false);
+    }
   };
   const requestClose = async () => {
     if (dirty) {
@@ -58,7 +69,7 @@ function FormDrawer({ product, otherNames, onClose, onSave }: Omit<Props, 'open'
       description={product ? t('scr.products-registry.form.editDesc') : t('scr.products-registry.form.newDesc')}
       footer={
         <>
-          <Button variant="primary" onClick={submit}>
+          <Button variant="primary" loading={busy} onClick={() => void submit()}>
             {product ? t('scr.products-registry.form.saveEdit') : t('scr.products-registry.form.saveNew')}
           </Button>
           <Button variant="ghost" onClick={() => void requestClose()}>
@@ -71,7 +82,7 @@ function FormDrawer({ product, otherNames, onClose, onSave }: Omit<Props, 'open'
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          void submit();
         }}
       >
         <ProductFields values={values} errors={errors} onChange={(patch) => setValues((v) => ({ ...v, ...patch }))} autoFocusName />

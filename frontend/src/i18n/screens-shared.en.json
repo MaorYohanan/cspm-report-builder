@@ -66,5 +66,19 @@
   "app.ai.models": "Available models",
   "app.ai.hint": "The choice is saved in this browser and sent with every AI request.",
   "app.notifications.scope": "The bell shows only scans that are overdue.",
-  "app.shortcuts.altNote": "Alt+1 to Alt+4 can collide with the browser's tab switching on Linux: the browser may take the key first."
+  "app.shortcuts.altNote": "Alt+1 to Alt+4 can collide with the browser's tab switching on Linux: the browser may take the key first.",
+  "scr.api.err.unauthorized": "Your session expired. Redirecting you to sign in again…",
+  "scr.api.err.forbidden": "You do not have permission to do this.",
+  "scr.api.err.notFound": "The item was not found. It may have been deleted.",
+  "scr.api.err.conflict": "The action conflicts with the current state of the system. Refresh the page and try again.",
+  "scr.api.err.validation": "The submitted data is not valid.",
+  "scr.api.err.rateLimit": "Too many actions in a short time. Wait a minute and try again.",
+  "scr.api.err.tooLarge": "The request is too large (the limit is 50MB).",
+  "scr.api.err.notConfigured": "The service is not configured on the server (Wiz or AI).",
+  "scr.api.err.network": "Cannot reach the server. Check your connection and try again.",
+  "scr.api.err.server": "A server error occurred. Try again in a moment.",
+  "scr.api.err.unknown": "An unexpected error occurred.",
+  "scr.api.err.code.draft_exists": "A draft is already open. Publish or delete it before creating a new version or starting a scan.",
+  "scr.demo.chip": "Demo data",
+  "scr.demo.chipHint": "This page still shows demo data, not real data from the server."
 }

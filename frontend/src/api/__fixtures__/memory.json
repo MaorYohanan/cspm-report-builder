@@ -1,0 +1,33 @@
+{
+  "url": "/api/products/product-c/memory",
+  "status": 200,
+  "body": {
+    "version": 1,
+    "entries": {
+      "sub-006::example finding 005": {
+        "exception": true,
+        "reason": "",
+        "rule_key": null,
+        "source": "deleted",
+        "subscription": "sub-006",
+        "title": "example finding 005"
+      },
+      "sub-006::example finding 006": {
+        "exception": true,
+        "reason": "",
+        "rule_key": null,
+        "source": "deleted",
+        "subscription": "sub-006",
+        "title": "example finding 006"
+      },
+      "sub-009::example finding 003": {
+        "exception": true,
+        "reason": "סיבה לדוגמה",
+        "rule_key": null,
+        "source": "excepted",
+        "subscription": "sub-009",
+        "title": "example finding 003"
+      }
+    }
+  }
+}

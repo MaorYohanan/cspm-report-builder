@@ -1,6 +1,5 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from 'react-router';
 import './styles/index.css';
 import { initPrefs } from './lib/prefs';
@@ -10,12 +9,9 @@ import { createAppRouter } from './router';
 // no inline script needed (strict CSP friendly).
 initPrefs();
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1 } } });
-
+// The react-query client lives in the RootLayout (src/app/RootLayout.tsx), where the data mode of the route is known too.
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={createAppRouter()} />
-    </QueryClientProvider>
+    <RouterProvider router={createAppRouter()} />
   </StrictMode>,
 );

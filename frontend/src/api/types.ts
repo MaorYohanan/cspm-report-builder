@@ -1,0 +1,311 @@
+/**
+ * RAW response / request types of the Flask API, one per endpoint, verified against the route code (file:line in each
+ * comment) and against the recorded responses in `__fixtures__/` (scripts/record-api-fixtures.py).
+ *
+ * Rules: names are the API's own (camelCase in products/pipeline, snake_case in /api/me, scan status and the audit log);
+ * `null` is spelled out; nothing here is shared with the mock domain types (src/mocks/types.ts): the adapters in
+ * `./adapters` are the only place the two meet.
+ */
+
+export type ApiRole = 'admin' | 'editor' | 'viewer';
+export type ApiScanFrequency = 'monthly' | 'quarterly' | 'annual';
+
+/* ------------------------------------------------------------------ session + health */
+/**
+ * GET /api/me (auth.py:100). Open path (no 401 gate in `enforce_auth`).
+ *  OAuth off: 200 `{oauth_enabled:false, authenticated:true}` (no email, no role: every gate is a no-op).
+ *  OAuth on, signed in: 200 `{oauth_enabled:true, authenticated:true, email, role}`.
+ *  OAuth on, no session: 401 `{oauth_enabled:true, authenticated:false}`.
+ */
+export interface MeResponse {
+  oauth_enabled: boolean;
+  authenticated: boolean;
+  email?: string;
+  role?: ApiRole;
+}
+
+/** GET /api/health (app.py:435). `ai_models` / `ai_default_model` only when `ai_enabled`. */
+export interface HealthResponse {
+  status: 'ok';
+  ai_enabled: boolean;
+  wizi_enabled: boolean;
+  ai_models?: string[];
+  ai_default_model?: string;
+}
+
+/* ------------------------------------------------------------------ products */
+/** One row of GET /api/products (products.py:307). Partial: no email, subscriptions or frequency (see the detail / pipeline). */
+export interface ProductListItemRaw {
+  id: string;
+  name: string;
+  owner: string;
+  env: string;
+  /** Latest version string of ANY status (draft included); null when no snapshot exists. */
+  latestVersion: string | null;
+  /** 0 when there is no version. Risk of the latest version (a draft's risk counts). */
+  latestRiskScore: number;
+  /** `saved_at` of the latest snapshot (UTC, `YYYY-MM-DDTHH:MM:SSZ`). */
+  lastChecked: string | null;
+}
+
+/** GET /api/products/<id> and the body of POST (201) / PUT (200) (products.py `_product_to_dict`:362). */
+export interface ProductRaw {
+  id: string;
+  name: string;
+  owner: string;
+  ownerEmail: string;
+  env: string;
+  subscriptionIds: string[];
+  scanFrequency: ApiScanFrequency;
+  createdAt: string | null;
+  latestVersion: string | null;
+  latestRiskScore: number | null;
+}
+
+/**
+ * Body of POST /api/products (editor) and PUT /api/products/<id> (editor, any subset). `_validate_product_fields`
+ * (products.py:133): name <= 100 (the id slug is derived from it), owner <= 100 (may be empty), ownerEmail must contain "@"
+ * (<= 254), env <= 100, subscriptionIds 1..50 items of <= 100 chars, scanFrequency monthly | quarterly | annual
+ * (default quarterly on create). POST requires name, owner, ownerEmail, env, subscriptionIds to be PRESENT.
+ */
+export interface ProductInputRaw {
+  name: string;
+  owner: string;
+  ownerEmail: string;
+  env: string;
+  subscriptionIds: string[];
+  scanFrequency?: ApiScanFrequency;
+}
+
+/** DELETE /api/products/<id> (admin) -> 200 `{deleted:true, id}`. Writes a `product.delete` audit event. */
+export interface DeleteProductResponse {
+  deleted: true;
+  id: string;
+}
+
+/* ------------------------------------------------------------------ versions */
+export type ApiVersionStatus = 'draft' | 'published';
+export type ApiVersionType = 'major' | 'minor' | 'draft';
+
+/**
+ * A version summary: rows of GET .../versions (newest `saved_at` first), and the body of POST (201), publish (200) and
+ * DELETE (200) (products.py `_version_summary`:252). `riskScore` is an int; `versionType` is what was REQUESTED at save
+ * time ("draft" for the update-in-place saves, so a published 1.1 can say `draft`: see the recorded fixture).
+ */
+export interface VersionSummaryRaw {
+  version: string;
+  reportVersion: string;
+  versionNotes: string | null;
+  versionType: ApiVersionType;
+  status: ApiVersionStatus;
+  savedAt: string | null;
+  publishedAt: string | null;
+  riskScore: number;
+}
+
+/**
+ * GET .../versions/<ver> (products.py `_snapshot_to_dict`:232): the stored report snapshot (`meta`, `formDraft`, ... as the
+ * legacy app saved it) with `findings` re-attached, plus the summary fields. Scan bookkeeping (`_scan_*`,
+ * `_unmatched_memory`) is stripped. The snapshot content itself is the legacy WorkFinding model (technical: string[],
+ * recs: string[], exception {active, reason, kind?, source?}, priority = Hebrew tier text): typed as unknown on purpose; the
+ * report-workspace phase owns that model.
+ */
+export interface VersionDetailRaw extends VersionSummaryRaw {
+  findings: Array<Record<string, unknown>>;
+  meta?: Record<string, unknown>;
+  [snapshotKey: string]: unknown;
+}
+
+/**
+ * POST /api/products/<id>/versions (editor). ALWAYS creates (or, for `type: 'draft'`, overwrites) a DRAFT; publishing is
+ * the second call. 409 `draft_exists`-style error (Hebrew sentence, no code) when a draft exists and type is major/minor;
+ * 400 when type is draft and no draft exists. `notes` is required (may be ""), truncated at 1000 server-side (UI cap 500).
+ */
+export interface SaveVersionRequest {
+  type: ApiVersionType;
+  notes: string;
+  snapshot: Record<string, unknown>;
+}
+
+/* ------------------------------------------------------------------ exceptions */
+/**
+ * One row of GET /api/exceptions (products.py:741): the ACTIVE exceptions of each product's latest PUBLISHED version.
+ * A product with no published version yields a single placeholder row with every field null and NO `temporary` key.
+ * `kind` is `exclude | acknowledge` (denormalised `exception_kind`, NULL -> "exclude"); `temporary` is a separate flag.
+ * There is no author, no exception date and no report version: only the publish time of the version.
+ */
+export interface ExceptionRowRaw {
+  productId: string;
+  productName: string;
+  findingTitle: string | null;
+  findingId: string | null;
+  severity: string | null;
+  category: string | null;
+  exceptionReason: string | null;
+  kind: 'exclude' | 'acknowledge' | null;
+  publishedAt: string | null;
+  temporary?: boolean;
+}
+
+/* ------------------------------------------------------------------ pipeline + scans */
+export type ApiPipelineStatus = 'overdue' | 'due_this_month' | 'upcoming' | 'no_scans';
+
+/**
+ * One row of GET /api/pipeline (pipeline.py:1349), sorted overdue first then by name. Everything derives from the last
+ * PUBLISHED snapshot: a draft scan never changes it. `latestRiskScore` is the PUBLISHED version's risk (null when none).
+ */
+export interface PipelineRowRaw {
+  id: string;
+  name: string;
+  owner: string;
+  env: string;
+  scanFrequency: ApiScanFrequency;
+  subscriptionIds: string[];
+  lastPublishedAt: string | null;
+  lastPublishedVersion: string | null;
+  latestRiskScore: number | null;
+  nextDueAt: string | null;
+  status: ApiPipelineStatus;
+}
+
+/** POST /api/pipeline/<id>/start-scan (editor) body: a non-empty subset of the product's own subscriptions (<= 200 chars each). */
+export interface StartScanRequest {
+  subscription_ids: string[];
+}
+
+/** 202 body. Errors: 501 Wiz not configured, 404, 400 (subscriptions), 409 `{error:"draft_exists", message}`. */
+export interface StartScanResponse {
+  snapshot_id: number;
+  version: string;
+  status: 'fetching';
+}
+
+/** An entry of a scan's `unmatched_memory` (memory_matching.py `compute_unmatched`): collapsed per finding. */
+export interface UnmatchedMemoryRaw {
+  subscription: string;
+  title: string;
+  source: ApiMemorySource;
+  reason?: string;
+  ruleKey?: string | null;
+  /** Present when one finding was stored once per subscription. */
+  subscriptions?: string[];
+  entries?: Array<{ subscription: string; title: string }>;
+}
+
+/**
+ * GET /api/pipeline/<id>/scan-status/<snapshot_id> (pipeline.py:1501). Same shape from the in-memory job and from the DB
+ * fallback, except: `unmatched_memory` only when done; the DB fallback has `done: 0` while fetching. 404 `{error:"Job not found"}`.
+ */
+export interface ScanStatusRaw {
+  status: 'fetching' | 'done' | 'error';
+  done: number;
+  total: number;
+  findings_count: number;
+  error: string | null;
+  excluded_by_rules?: number;
+  rules_load_failed?: boolean;
+  skipped_rules?: Array<string | number>;
+  unmatched_memory?: UnmatchedMemoryRaw[];
+}
+
+/* ------------------------------------------------------------------ product memory */
+export type ApiMemorySource = 'excepted' | 'deleted' | 'temp_excepted' | 'acknowledged';
+
+/** One value of GET .../memory `entries` (products.py `_memory_to_dict`:822). The map KEY is `subscription::title` (lower-cased). */
+export interface MemoryEntryRaw {
+  /** Always true (legacy client shape). */
+  exception: boolean;
+  reason: string;
+  source: ApiMemorySource;
+  subscription: string;
+  title: string;
+  /** BL-24 `<queryType>|<rule id>`; null for legacy rows. */
+  rule_key: string | null;
+}
+
+export interface MemoryResponse {
+  version: 1;
+  entries: Record<string, MemoryEntryRaw>;
+}
+
+/** POST .../memory/entry (editor). 429 when the product already has 2000 entries. Idempotent re-sends are not audited. */
+export interface UpsertMemoryRequest {
+  subscription: string;
+  title: string;
+  reason?: string;
+  source?: ApiMemorySource;
+  rule_key?: string | null;
+}
+export interface UpsertMemoryResponse {
+  ok: true;
+  key: string;
+}
+
+/** DELETE .../memory/entry (editor), JSON body; `?reason=consumed|stale_dropped` is a system marker. */
+export interface DeleteMemoryRequest {
+  subscription: string;
+  title: string;
+  rule_key?: string | null;
+  /** Also clears the pipeline fan-out siblings (same product + source + rule key, else same title). */
+  clear_siblings?: boolean;
+}
+
+/* ------------------------------------------------------------------ audit log */
+/**
+ * One item of GET /api/admin/audit-log (admin; audit_service.py `event_to_dict`:213). NOTE: the route lives under
+ * /api/admin/, not /admin/. `actor_role` is stored but NOT returned. `action` is a free string on the wire (new actions
+ * can appear without a client release): the adapter passes unknown actions through raw.
+ */
+export interface AuditEventRaw {
+  id: number;
+  /** UTC instant, ISO with microseconds and a trailing Z. */
+  timestamp: string | null;
+  actor: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  product_id: string | null;
+  /** Parsed JSON (object), or the raw text when it was not JSON, or null. */
+  details: unknown;
+  source_ip: string | null;
+  user_agent: string | null;
+}
+
+export interface AuditLogResponse {
+  items: AuditEventRaw[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+/**
+ * Query of GET /api/admin/audit-log. Every text filter is an EXACT match (no substring, no facets endpoint); dates are
+ * `YYYY-MM-DD` (date_to inclusive of the whole day); page_size is clamped to 1..100 (default 25), page >= 1. A bad date -> 400.
+ */
+export interface AuditLogQuery {
+  actor?: string;
+  action?: string;
+  entity_type?: string;
+  entity_id?: string;
+  product_id?: string;
+  source_ip?: string;
+  date_from?: string;
+  date_to?: string;
+  page?: number;
+  page_size?: number;
+}
+
+/* ------------------------------------------------------------------ templates */
+/** GET /api/templates/active (viewer; auth.py:240). Plain text fields: `recommendations` is one per line. */
+export interface TemplateRaw {
+  id: number;
+  name: string;
+  category: string;
+  severity: string;
+  title: string;
+  description: string;
+  impact: string;
+  recommendations: string;
+  active: boolean;
+  created_at: string | null;
+}

@@ -1,0 +1,155 @@
+{
+  "url": "/api/products/product-b/versions/1.1",
+  "status": 200,
+  "body": {
+    "findings": [
+      {
+        "category": "CSPM",
+        "description": "Example text",
+        "evidence": [],
+        "exception": {
+          "active": true,
+          "reason": "טקסט לדוגמה\nטקסט לדוגמה"
+        },
+        "id": "CSPM-001",
+        "impact": "טקסט לדוגמה",
+        "owner": "sub-003",
+        "policies": [
+          "ISO 27001",
+          "NIST CSF",
+          "CIS Controls",
+          "SOC 2"
+        ],
+        "priority": "",
+        "recs": [
+          "טקסט לדוגמה",
+          "Example text",
+          "1. Example text",
+          "Example text",
+          "Example text"
+        ],
+        "severity": "high",
+        "technical": [
+          "Cloud: AWS",
+          "Subscription: sub-003",
+          "Region: il-central-1",
+          "Resource: example-resource-1",
+          "Type: networkAcl"
+        ],
+        "title": "Example finding 002"
+      },
+      {
+        "category": "CSPM",
+        "description": "Example text",
+        "evidence": [],
+        "exception": {
+          "active": true,
+          "reason": "טקסט לדוגמה\nטקסט לדוגמה"
+        },
+        "id": "CSPM-002",
+        "impact": "טקסט לדוגמה",
+        "owner": "sub-003",
+        "policies": [
+          "ISO 27001",
+          "NIST CSF",
+          "CIS Controls",
+          "SOC 2"
+        ],
+        "priority": "",
+        "recs": [
+          "טקסט לדוגמה",
+          "Example text",
+          "1. Example text",
+          "Example text",
+          "Example text"
+        ],
+        "severity": "high",
+        "technical": [
+          "Cloud: AWS",
+          "Subscription: sub-003",
+          "Region: il-central-1",
+          "Resource: example-resource-1",
+          "Type: networkAcl"
+        ],
+        "title": "Example finding 003"
+      },
+      {
+        "category": "CSPM",
+        "description": "Example text",
+        "evidence": [],
+        "exception": {
+          "active": true,
+          "reason": "טקסט לדוגמה\nטקסט לדוגמה"
+        },
+        "id": "CSPM-003",
+        "impact": "טקסט לדוגמה",
+        "owner": "sub-003",
+        "policies": [
+          "ISO 27001",
+          "NIST CSF",
+          "CIS Controls",
+          "SOC 2"
+        ],
+        "priority": "בינונית (30–60 ימים)",
+        "recs": [
+          "טקסט לדוגמה",
+          "- טקסט לדוגמה",
+          "Example text",
+          "Example text",
+          "Example text"
+        ],
+        "severity": "medium",
+        "technical": [
+          "Cloud: AWS",
+          "Subscription: sub-003",
+          "Resource: example-resource-1",
+          "Type: inlinePolicy",
+          "Result: FAIL"
+        ],
+        "title": "Example finding 004"
+      }
+    ],
+    "formDraft": {
+      "category": "EOLM",
+      "description": "טקסט לדוגמה",
+      "editingIndex": 5,
+      "evidence": [],
+      "id": "EOLM-001",
+      "impact": "טקסט לדוגמה",
+      "owner": "sub-003",
+      "policies": "",
+      "priorityCustom": "",
+      "prioritySelect": "בינונית (30–60 ימים)",
+      "recs": "טקסט לדוגמה\nטקסט לדוגמה\nטקסט לדוגמה",
+      "severity": "medium",
+      "technical": "- Example text\n- Example text\n- Example text\n- Example text\n- Example text\n- Example text\n- Example text\n- Example text\nSubscription: sub-003",
+      "title": "ממצא לדוגמה 007"
+    },
+    "meta": {
+      "client": "Example Client - 000000000000",
+      "consultant": "Example Consultant",
+      "coverImage": null,
+      "coverNote": "",
+      "env": "AWS",
+      "execSummary": "טקסט לדוגמה\nטקסט לדוגמה\n\nטקסט לדוגמה",
+      "footerText": "",
+      "keyTopics": "טקסט לדוגמה\nטקסט לדוגמה\nExample text\nטקסט לדוגמה\nExample text\nטקסט לדוגמה",
+      "orgName": "Example Org",
+      "range": "11/06/2026 - 08/07/2026",
+      "reportDate": "08/07/2026",
+      "reportLang": "he",
+      "reportRisk": "בינונית",
+      "reportVersion": "1.0",
+      "subscriptionIds": "",
+      "teamName": "Example Team"
+    },
+    "publishedAt": "2026-07-09T05:57:37Z",
+    "reportVersion": "1.0",
+    "riskScore": 5,
+    "savedAt": "2026-07-09T05:57:30Z",
+    "status": "published",
+    "version": "1.1",
+    "versionNotes": "",
+    "versionType": "draft"
+  }
+}

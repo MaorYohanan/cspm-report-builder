@@ -1,4 +1,5 @@
 import { useLocation } from 'react-router';
+import { useHrefFor } from '../../app/hrefFor';
 import { useI18n } from '../../i18n';
 import { Card, EmptyState } from '../../kit/data';
 import { Icon, LinkButton } from '../../kit/layout';
@@ -14,6 +15,7 @@ export function NotFound() {
   const { t } = useI18n();
   const { pathname } = useLocation();
   const { isAdmin } = useScreenState();
+  const hrefFor = useHrefFor();
   const areas = MOCK_NAV.filter((a) => a.id !== 'overview' && (!a.adminOnly || isAdmin));
   return (
     <PageLayout header={false} width="narrow" topbar={{ title: t('scr.nav.notFound.title') }}>
@@ -23,7 +25,7 @@ export function NotFound() {
           title={t('scr.nav.notFound.title')}
           hint={t('scr.nav.notFound.body')}
           actions={
-            <LinkButton variant="primary" to="/mock/overview/dashboard" iconStart={<Icon name="overview" width={16} height={16} />}>
+            <LinkButton variant="primary" to={hrefFor('overview')} iconStart={<Icon name="overview" width={16} height={16} />}>
               {t('scr.nav.notFound.home')}
             </LinkButton>
           }
@@ -40,7 +42,7 @@ export function NotFound() {
             <ul className="m-0 flex list-none flex-wrap items-center justify-center gap-2 p-0">
               {areas.map((a) => (
                 <li key={a.id}>
-                  <LinkButton to={areaTarget(a.id)} size="sm" iconStart={<Icon name={a.icon} width={16} height={16} />}>
+                  <LinkButton to={areaTarget(a.id, hrefFor)} size="sm" iconStart={<Icon name={a.icon} width={16} height={16} />}>
                     {t(a.key)}
                   </LinkButton>
                 </li>

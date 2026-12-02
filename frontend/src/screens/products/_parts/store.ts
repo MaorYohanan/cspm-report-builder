@@ -1,21 +1,13 @@
 import { create } from 'zustand';
+import type { ProductInput } from '../../../api/domain';
 import { planNextVersion, planScanDraft, type VersionSaveKind } from '../../../lib/versioning';
-import type { ScanFrequency } from '../../../lib/productRules';
 import { MEMORY_ENTRIES, NOW, PRODUCTS, PRODUCT_VERSIONS, SCAN_RESULTS, TODAY, riskTier, scanDue, type MemoryEntry, type Product, type ProductVersion, type ScanResult } from '../../../mocks';
 import { simulatedDraftRisk, simulatedUnmatched } from '../../../mocks/ext-products';
 import { UNMATCHED_BY_SCAN } from '../../../mocks/scans';
 import { sweepIds } from './memoryModel';
 import { buildScanResult, type ScanPlan, type ScanStartError } from './scanModel';
 
-/** Editable part of a product (the product form). `env` is free text (max 100). */
-export interface ProductInput {
-  name: string;
-  owner: string;
-  ownerEmail: string;
-  env: string;
-  scanFrequency: ScanFrequency;
-  subscriptionIds: string[];
-}
+export type { ProductInput };
 
 export const CURRENT_USER = 'דנה כהן';
 

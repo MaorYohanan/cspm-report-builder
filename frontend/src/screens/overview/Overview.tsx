@@ -9,7 +9,7 @@ import { countByScanStatus } from '../../mocks';
 import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
 import { NewScanDialog } from '../products/_parts/NewScanDialog';
-import { timelineHref } from '../products/_parts/helpers';
+import { useTimelineHref } from '../products/_parts/helpers';
 import { useProductsStore } from '../products/_parts/store';
 import { useRetry } from '../report/_parts-import/shared/useRetry';
 import { ActivityFeed } from './_parts/ActivityFeed';
@@ -47,6 +47,7 @@ function OverviewSkeleton() {
 export function Overview() {
   const { t, tp } = useI18n();
   const navigate = useNavigate();
+  const timelineHref = useTimelineHref();
   const { canWrite, isEmpty } = useScreenState();
   const retry = useRetry();
   const products = useProductsStore((s) => s.products);

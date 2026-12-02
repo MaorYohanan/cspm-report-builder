@@ -1,5 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useDataMode } from '../../api/dataMode';
+import type { ProductInput, ProductSummary } from '../../api/domain';
+import { messageKeyOf } from '../../api/errorMessages';
+import { isApiError } from '../../api/errors';
+import { useCan } from '../../api/session';
+import { useProducts } from '../../data';
 import { useI18n } from '../../i18n';
 import { Badge, Card, EmptyState, EnvChip, RiskTierBadge, Skeleton, SkeletonText, Table, type TableColumn } from '../../kit/data';
 import { Button, ChipFilter, SearchField, SegmentedControl, Select } from '../../kit/forms';
@@ -7,14 +13,13 @@ import { KitIcon } from '../../kit/forms/icons';
 import { AppLink, Icon, useStoredString } from '../../kit/layout';
 import { confirm, toast } from '../../kit/overlays';
 import { SUGGESTED_ENVS } from '../../lib/productRules';
-import { scanDue, type Product } from '../../mocks';
 import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
 import { LocalIcon, ScanStatusChip, VersionStatusBadge } from './_parts/common';
-import { isolate, latestVersion, timelineHref, useRelativeDay } from './_parts/helpers';
+import { isolate, useRelativeDay, useTimelineHref } from './_parts/helpers';
 import { ProductCard, ProductMenu, type ProductActions, type ProductRowModel } from './_parts/ProductCard';
 import { ProductFormDrawer } from './_parts/ProductFormDrawer';
-import { useProductsStore } from './_parts/store';
+import { productErrorsFromApi, type ProductErrors } from './_parts/validate';
 
 type View = 'grid' | 'list';
 type Sort = 'risk' | 'name' | 'lastScan' | 'owner';
@@ -90,12 +95,14 @@ export function Registry() {
   const { t, tp, n, date } = useI18n();
   const navigate = useNavigate();
   const relDay = useRelativeDay();
-  const { canWrite, isAdmin, isEmpty: forcedEmpty } = useScreenState();
-  const products = useProductsStore((s) => s.products);
-  const versions = useProductsStore((s) => s.versions);
-  const addProduct = useProductsStore((s) => s.addProduct);
-  const updateProduct = useProductsStore((s) => s.updateProduct);
-  const deleteProduct = useProductsStore((s) => s.deleteProduct);
+  const timelineHref = useTimelineHref();
+  const mode = useDataMode();
+  const { readonly, isEmpty: forcedEmpty } = useScreenState();
+  // Role gates: editor creates / edits, admin deletes (the backend's require_role). Closed while the live session loads.
+  const canWrite = useCan('editor') && !readonly;
+  const isAdmin = useCan('admin');
+  const { data, status, error, refetch, actions: productActions } = useProducts();
+  const products = useMemo(() => data ?? [], [data]);
 
   const [viewRaw, setView] = useStoredString(VIEW_KEY, 'grid');
   const view: View = viewRaw === 'list' ? 'list' : 'grid';
@@ -104,15 +111,11 @@ export function Registry() {
   const [tier, setTier] = useState<'all' | '1' | '2' | '3' | '4'>('all');
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [sort, setSort] = useState<Sort>('risk');
-  const [editor, setEditor] = useState<{ product: Product | null } | null>(null);
+  const [editor, setEditor] = useState<{ product: ProductSummary | null; initial?: ProductInput } | null>(null);
 
   const models = useMemo<ProductRowModel[]>(
-    () =>
-      products.map((product) => {
-        const vs = versions.filter((v) => v.productId === product.id);
-        return { product, latest: latestVersion(vs), trend: vs.map((v) => v.risk) };
-      }),
-    [products, versions],
+    () => products.map((product) => ({ product, latest: product.latestVersion && product.latestStatus ? { version: product.latestVersion, status: product.latestStatus } : undefined, trend: product.trend ?? [] })),
+    [products],
   );
 
   const overdueCount = models.filter((m) => m.product.scanStatus === 'overdue').length;
@@ -124,7 +127,7 @@ export function Registry() {
       if (env !== 'all' && p.env !== env) return false;
       if (tier !== 'all' && String(p.tier) !== tier) return false;
       if (overdueOnly && p.scanStatus !== 'overdue') return false;
-      if (q && !`${p.name} ${p.owner} ${p.description}`.toLowerCase().includes(q)) return false;
+      if (q && !`${p.name} ${p.owner}`.toLowerCase().includes(q)) return false;
       return true;
     });
     const byName = (a: ProductRowModel, b: ProductRowModel) => a.product.name.localeCompare(b.product.name);
@@ -144,7 +147,9 @@ export function Registry() {
     setOverdueOnly(false);
   };
 
-  const onDelete = async (p: Product) => {
+  const fail = (e: unknown) => toast.error(t(messageKeyOf(e)));
+
+  const onDelete = async (p: ProductSummary) => {
     const ok = await confirm({
       title: t('scr.products-registry.delete.title', { name: isolate(p.name) }),
       message: [t('scr.products-registry.delete.body'), { list: [t('scr.products-registry.delete.l1'), t('scr.products-registry.delete.l2')] }],
@@ -153,11 +158,24 @@ export function Registry() {
       cancelLabel: t('common.cancel'),
     });
     if (!ok) return;
-    deleteProduct(p.id);
-    toast.success(t('scr.products-registry.toast.deleted', { name: isolate(p.name) }));
+    try {
+      await productActions.remove(p.id);
+      toast.success(t('scr.products-registry.toast.deleted', { name: isolate(p.name) }));
+    } catch (e) {
+      fail(e);
+    }
   };
 
-  const actions: ProductActions = { canWrite, isAdmin, onEdit: (p) => setEditor({ product: p }), onDelete: (p) => void onDelete(p) };
+  // Editing needs the e-mail, which only the product detail has (live): load it first, then open the form.
+  const onEdit = async (p: ProductSummary) => {
+    try {
+      setEditor({ product: p, initial: await productActions.loadInput(p.id) });
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const actions: ProductActions = { canWrite, isAdmin, onEdit: (p) => void onEdit(p), onDelete: (p) => void onDelete(p) };
 
   const columns: TableColumn<ProductRowModel>[] = [
     {
@@ -205,7 +223,7 @@ export function Registry() {
       id: 'nextDue',
       header: t('scr.products-registry.col.nextDue'),
       cell: ({ product: p }) => {
-        const next = scanDue(p.lastPublishedAt, p.scanFrequency).nextDue;
+        const next = p.nextDue;
         return next ? <span className="tabular-nums text-muted">{date(next)}</span> : <span className="text-subtle">—</span>;
       },
     },
@@ -219,15 +237,23 @@ export function Registry() {
     },
   ];
 
-  const save = (values: Parameters<typeof addProduct>[0]) => {
-    if (editor?.product) {
-      updateProduct(editor.product.id, values);
-      toast.success(t('scr.products-registry.toast.updated', { name: isolate(values.name) }));
-    } else {
-      const created = addProduct(values);
-      toast.success(t('scr.products-registry.toast.created', { name: isolate(created.name) }), { action: { label: t('scr.products-registry.toast.open'), onClick: () => void navigate(timelineHref(created.id)) } });
+  /** Resolves with field errors of the server (the form stays open), or closes the form on success. Other failures toast. */
+  const save = async (values: ProductInput): Promise<ProductErrors | void> => {
+    const editing = editor?.product ?? null;
+    try {
+      if (editing) {
+        await productActions.update(editing.id, values);
+        toast.success(t('scr.products-registry.toast.updated', { name: isolate(values.name) }));
+      } else {
+        const created = await productActions.create(values);
+        toast.success(t('scr.products-registry.toast.created', { name: isolate(created.name) }), { action: { label: t('scr.products-registry.toast.open'), onClick: () => void navigate(timelineHref(created.id)) } });
+      }
+      setEditor(null);
+    } catch (e) {
+      const fields = isApiError(e) ? productErrorsFromApi(e, !editing) : null;
+      if (fields) return fields;
+      fail(e);
     }
-    setEditor(null);
   };
 
   // In the onboarding empty state the empty-state CTA is the one primary action, so the header button is hidden.
@@ -239,7 +265,14 @@ export function Registry() {
 
   return (
     <PageLayout width="wide" description={t('scr.products-registry.description')} actions={newButton}>
-      <StateGate isEmpty={products.length === 0} skeleton={<RegistrySkeleton />} emptySlot={<Onboarding canWrite={canWrite} onNew={() => setEditor({ product: null })} />} onRetry={() => void navigate(0)}>
+      <StateGate
+        status={status}
+        error={error}
+        isEmpty={products.length === 0}
+        skeleton={<RegistrySkeleton />}
+        emptySlot={<Onboarding canWrite={canWrite} onNew={() => setEditor({ product: null })} />}
+        onRetry={() => (mode === 'live' ? refetch() : void navigate(0))}
+      >
         <div className="flex flex-col gap-4">
           <div role="search" aria-label={t('scr.products-registry.toolbar')} className="flex flex-wrap items-center gap-3">
             <div className="w-80"><SearchField aria-label={t('scr.products-registry.search')} placeholder={t('scr.products-registry.search')} value={query} onValueChange={setQuery} focusHotkey="/" /></div>
@@ -321,7 +354,7 @@ export function Registry() {
           )}
         </div>
       </StateGate>
-      <ProductFormDrawer product={editor?.product ?? null} open={editor !== null} otherNames={products.filter((p) => p.id !== editor?.product?.id).map((p) => p.name)} onClose={() => setEditor(null)} onSave={save} />
+      <ProductFormDrawer product={editor?.product ?? null} {...(editor?.initial ? { initial: editor.initial } : {})} open={editor !== null} otherNames={products.filter((p) => p.id !== editor?.product?.id).map((p) => p.name)} onClose={() => setEditor(null)} onSave={save} />
     </PageLayout>
   );
 }

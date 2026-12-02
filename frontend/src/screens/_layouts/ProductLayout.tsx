@@ -4,9 +4,11 @@ import { useI18n } from '../../i18n';
 import { EnvChip, RiskTierBadge } from '../../kit/data';
 import { Select } from '../../kit/forms';
 import { SectionTabs, type SectionTab } from '../../kit/layout';
-import { PRODUCTS } from '../../mocks';
+import { useHrefFor } from '../../app/hrefFor';
+import { useProducts } from '../../data';
 import { useProductParam } from '../_lib/useProductParam';
-import { PRODUCT_TABS, pathOf } from './nav';
+import { findScreenByPath } from '../registry';
+import { PRODUCT_TABS } from './nav';
 import { PageLayout, type PageLayoutProps } from './PageLayout';
 
 export type ProductTabId = 'versions' | 'compare' | 'memory' | 'scans' | 'settings';
@@ -24,9 +26,11 @@ export function ProductLayout({ meta, actions, children, ...page }: ProductLayou
   const { t } = useI18n();
   const { pathname } = useLocation();
   const { product, setProductId } = useProductParam();
+  const hrefFor = useHrefFor();
+  const { data: products } = useProducts();
   // Each tab is its own route and keeps the selected product in the URL; the kept ?role/?state are added by the link.
-  const tabs: SectionTab[] = PRODUCT_TABS.map((d) => ({ id: d.screenId, label: t(d.key), to: `${pathOf(d.screenId)}?product=${product.id}` }));
-  const activeId = PRODUCT_TABS.find((d) => pathOf(d.screenId) === pathname)?.screenId;
+  const tabs: SectionTab[] = PRODUCT_TABS.map((d) => ({ id: d.screenId, label: t(d.key), to: hrefFor(d.screenId, { productId: product.id }) }));
+  const activeId = findScreenByPath(pathname)?.id;
   return (
     <PageLayout
       {...page}
@@ -43,7 +47,7 @@ export function ProductLayout({ meta, actions, children, ...page }: ProductLayou
         <>
           {actions}
           <div className="w-56">
-            <Select aria-label={t('scr.product.select')} value={product.id} onValueChange={setProductId} size="sm" options={PRODUCTS.map((p) => ({ value: p.id, label: p.name }))} />
+            <Select aria-label={t('scr.product.select')} value={product.id} onValueChange={setProductId} size="sm" options={(products ?? []).map((p) => ({ value: p.id, label: p.name }))} />
           </div>
         </>
       }

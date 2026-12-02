@@ -1,0 +1,9 @@
+{
+  "url": "/api/health",
+  "status": 200,
+  "body": {
+    "ai_enabled": false,
+    "status": "ok",
+    "wizi_enabled": false
+  }
+}

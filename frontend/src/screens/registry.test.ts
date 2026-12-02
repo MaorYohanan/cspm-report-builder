@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ACTIVITY, NOTIFICATIONS, PALETTE_ENTRIES } from '../mocks';
+import { LIVE_ROUTES } from '../app/liveRoutes';
 import { mockRoutes, routes } from '../router';
 import { areaEntry, findScreenByPath, OWNER_AREAS, SCREENS, SCREEN_AREAS, SCREEN_BY_ID, screensOfArea } from './registry';
 import { screenStatus } from './screenStatus';
@@ -111,9 +112,16 @@ describe('screen registry integrity', () => {
     expect(mockRoutes).toHaveLength(SCREENS.length);
     expect(mockRoutes.every((r) => typeof r.lazy === 'function' && typeof r.path === 'string')).toBe(true);
     const root = routes[0]!.children!;
-    const shell = root.find((r) => r.path === '/')!;
+    // Dev / design pages keep their own group inside the kit shell (their paths are absolute now that '/' is the live Overview).
+    const shell = root.find((r) => (r.children ?? []).some((c) => c.path === '/_kit'))!;
     const childPaths = (shell.children ?? []).map((c) => c.path ?? '(index)');
-    for (const p of ['(index)', '_spike', '_screens', '_kit', '_kit/forms', '_kit/overlays', '_kit/data', '_kit/layout']) expect(childPaths).toContain(p);
+    for (const p of ['/_spike', '/_screens', '/_kit', '/_kit/forms', '/_kit/overlays', '/_kit/data', '/_kit/layout']) expect(childPaths).toContain(p);
+  });
+
+  it('the router also mounts every screen with a live route at its live path', () => {
+    const live = routes[0]!.children!.find((r) => (r.children ?? []).some((c) => c.path === '/products'))!;
+    const livePaths = (live.children ?? []).map((c) => c.path);
+    for (const pattern of Object.values(LIVE_ROUTES)) expect(livePaths).toContain(pattern);
   });
 
   it('screen status: every stub is detected as a stub (and a built one will flip automatically)', () => {

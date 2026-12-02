@@ -11,12 +11,20 @@ import type { ActivityItem, NotificationItem, PaletteEntry, PipelineRow, Shortcu
  * were dropped (decision 3b). The list is derived from PIPELINE so it can never disagree with the pipeline.
  */
 /** One bell item per overdue scan, most overdue first. Pure: the app feeds it rows derived from the LIVE products store (see `app/overdueScans.ts`). */
-export function overdueNotificationsFrom(rows: readonly Pick<PipelineRow, 'productId' | 'name' | 'status' | 'lastPublishedAt' | 'daysOverdue'>[]): NotificationItem[] {
+export interface OverdueOptions {
+  /** Day the "days since" text is computed against (default: the frozen mock today; live mode passes the real one). */
+  today?: string;
+  /** Link of the bell item (default: the mock scans page). */
+  hrefOf?: (productId: string) => string;
+}
+
+export function overdueNotificationsFrom(rows: readonly Pick<PipelineRow, 'productId' | 'name' | 'status' | 'lastPublishedAt' | 'daysOverdue'>[], opts: OverdueOptions = {}): NotificationItem[] {
+  const today = opts.today ?? TODAY;
   return rows
     .filter((r) => r.status === 'overdue')
     .sort((a, b) => (b.daysOverdue ?? 0) - (a.daysOverdue ?? 0))
     .map((r) => {
-      const since = r.lastPublishedAt ? daysBetween(r.lastPublishedAt, TODAY) : 0;
+      const since = r.lastPublishedAt ? daysBetween(r.lastPublishedAt, today) : 0;
       const late = r.daysOverdue ?? 0;
       return {
         id: `n-overdue-${r.productId}`,
@@ -26,7 +34,7 @@ export function overdueNotificationsFrom(rows: readonly Pick<PipelineRow, 'produ
         body: l(`הגרסה האחרונה שפורסמה הייתה לפני ${since} יום, באיחור של ${late} יום.`, `The last published version was ${since} days ago, ${late} days overdue.`),
         at: '2026-11-30T08:00:00+02:00',
         read: false,
-        href: `/mock/products/scans?product=${r.productId}`,
+        href: opts.hrefOf ? opts.hrefOf(r.productId) : `/mock/products/scans?product=${r.productId}`,
       };
     });
 }

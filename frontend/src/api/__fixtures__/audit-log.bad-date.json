@@ -1,0 +1,7 @@
+{
+  "url": "/api/admin/audit-log?date_from=nope",
+  "status": 400,
+  "body": {
+    "error": "date_from/date_to must be YYYY-MM-DD"
+  }
+}

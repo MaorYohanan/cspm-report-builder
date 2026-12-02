@@ -1,0 +1,7 @@
+{
+  "url": "/api/products/product-b/versions/999.9",
+  "status": 404,
+  "body": {
+    "error": "Version not found"
+  }
+}

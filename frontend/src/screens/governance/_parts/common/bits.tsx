@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useHrefFor } from '../../../../app/hrefFor';
 import { useI18n } from '../../../../i18n';
 import { Banner, EmptyState } from '../../../../kit/data';
 import { Button, IconButton } from '../../../../kit/forms';
@@ -30,10 +31,11 @@ export function LtrTitle({ children, className, lines = 1 }: { children: ReactNo
 
 /** Product name linking to its page (`/mock/products/versions?product=`). */
 export function ProductLink({ id, className, dimmed }: { id: string; className?: string; dimmed?: boolean }) {
+  const hrefFor = useHrefFor();
   const product = PRODUCT_BY_ID.get(id);
   // On a dimmed (sunken) row the accent colour can miss 4.5:1 in some themes: use the contrast-checked dimmed text, underlined so it still reads as a link.
   return (
-    <AppLink to={`/mock/products/versions?product=${id}`} className={cx('kit-focus rounded-sm font-medium underline-offset-2 [--kit-radius:var(--radius-sm)]', dimmed ? 'text-dimmed underline hover:text-heading' : 'text-accent hover:text-accent-hover hover:underline', className)}>
+    <AppLink to={hrefFor('product-versions', { productId: id })} className={cx('kit-focus rounded-sm font-medium underline-offset-2 [--kit-radius:var(--radius-sm)]', dimmed ? 'text-dimmed underline hover:text-heading' : 'text-accent hover:text-accent-hover hover:underline', className)}>
       <bdi dir="auto">{product?.name ?? id}</bdi>
     </AppLink>
   );

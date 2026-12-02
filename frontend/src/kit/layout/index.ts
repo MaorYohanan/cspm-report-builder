@@ -29,6 +29,6 @@ export { AppLink, LinkButton } from './AppLink';
 export type { LinkButtonProps } from './AppLink';
 export { SectionTabs } from './SectionTabs';
 export type { SectionTab, SectionTabsProps } from './SectionTabs';
-export { KEEP_PARAMS, keepParams, keptSearch, keepParamsRouter, useKeepParams } from './keepParams';
+export { KEEP_PARAMS, keepParams, keptSearch, keepParamsRouter, setLiveAppDetector, useKeepParams } from './keepParams';
 export type { KeepParamsApi } from './keepParams';
 export { useStoredString, useMediaQuery } from './hooks';

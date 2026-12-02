@@ -1,20 +1,22 @@
 import { useMemo } from 'react';
+import { useDataMode } from '../api/dataMode';
+import { todayInAppZone } from '../api/adapters';
+import { usePipeline } from '../data';
 import { countByScanStatus, type NotificationItem } from '../mocks';
 import { overdueNotificationsFrom } from '../mocks/shell';
-import { pipelineRowsFrom, type PipelineViewRow } from '../screens/overview/_parts/pipelineRows';
-import { useProductsStore } from '../screens/products/_parts/store';
+import type { PipelineViewRow } from '../screens/overview/_parts/pipelineRows';
+import { useHrefFor } from './hrefFor';
 
 /**
- * The ONE source of "overdue scans" for the shell (bell, sidebar badge): the products store, through the same `pipelineRowsFrom`
- * the Overview uses. A product is overdue when its due date has passed, computed from its last PUBLISHED version (a scan only
- * makes a draft and never changes it; a publish does). Static fixtures are never read, so a publish on the Versions tab moves the
- * badge, the bell and the Overview together.
+ * The ONE source of "overdue scans" for the shell (bell, sidebar badge): the pipeline domain hook (`src/data/pipeline.ts`).
+ * Mock mode derives it from the products store, live mode from GET /api/pipeline (polled every 10 minutes). A product is overdue
+ * when its due date has passed, computed from its last PUBLISHED version (a scan only makes a draft and never changes it;
+ * a publish does).
  */
 export function useOverdueRows(): PipelineViewRow[] {
-  const products = useProductsStore((s) => s.products);
-  const versions = useProductsStore((s) => s.versions);
-  return useMemo(() => pipelineRowsFrom(products, versions), [products, versions]);
+  return usePipeline().data ?? EMPTY;
 }
+const EMPTY: PipelineViewRow[] = [];
 
 /** The number on the sidebar badge (hidden at 0) and the bell. */
 export function useOverdueCount(): number {
@@ -25,5 +27,10 @@ export function useOverdueCount(): number {
 /** One bell item per overdue scan, most overdue first. */
 export function useOverdueNotifications(): NotificationItem[] {
   const rows = useOverdueRows();
-  return useMemo(() => overdueNotificationsFrom(rows), [rows]);
+  const live = useDataMode() === 'live';
+  const hrefFor = useHrefFor();
+  return useMemo(
+    () => overdueNotificationsFrom(rows, live ? { today: todayInAppZone(), hrefOf: (productId) => hrefFor('product-scans', { productId }) } : {}),
+    [rows, live, hrefFor],
+  );
 }
