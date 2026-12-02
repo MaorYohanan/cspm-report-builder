@@ -83,8 +83,7 @@ state is always `default` and the role comes from the session (`?role=` is ignor
 * `useProductParam()` reads `?product=` in mock mode and the route param `:productId` in live mode. In live mode it still returns a
   `Product` shaped object built from the live summary (`summaryToProduct`, a TRANSITION SHIM: the Products work replaces the
   sub-pages' use of the mock `Product`, then deletes it).
-* Links still hard-coded to `/mock/products/...` inside the product sub-pages (`ProductVersions`, `ProductScans`, `ProductSettings`,
-  `DiffList`) belong to the Products work: migrate them to `useHrefFor()` / `useTimelineHref()` when wiring each page.
+* Product sub-pages (versions, compare, scans, memory, settings) now resolve every link through `useHrefFor()` / `useTimelineHref()`; there is no hard-coded `/mock/...` target left in them (Phase 3, 2026-12-02).
 
 ## Recording fixtures
 

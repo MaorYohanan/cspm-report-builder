@@ -481,5 +481,17 @@
   "scr.product-scans.err.noSubs.title": "No subscriptions selected",
   "scr.product-scans.err.noSubs.body": "Select at least one subscription of the product.",
   "scr.product-scans.err.invalidSubs.title": "Invalid subscriptions",
-  "scr.product-scans.err.invalidSubs.body": "Only the product's own subscriptions can be scanned."
+  "scr.product-scans.err.invalidSubs.body": "Only the product's own subscriptions can be scanned.",
+  "scr.product-pages.live.notFound.title": "Product not found",
+  "scr.product-pages.live.notFound.hint": "It may have been deleted, or the address is wrong.",
+  "scr.product-pages.live.notFound.back": "Back to the product registry",
+  "scr.product-pages.live.pending.load": "Loading a stored version into the report workspace arrives when the workspace is connected to the server. Nothing was changed.",
+  "scr.product-pages.live.pending.pdf": "A stored version's PDF is built by the report workspace, which is not connected to the server yet. Nothing was changed.",
+  "scr.product-pages.live.publish.already": "Version {version} is already published.",
+  "scr.product-pages.live.save.noReport": "There is no working report to save yet: saving a version becomes possible when the report workspace is connected to the server. Nothing was saved.",
+  "scr.product-pages.live.save.conflict": "Someone else saved a version at the same moment. The list was refreshed: try again.",
+  "scr.product-pages.live.memory.partial": "{count} entries were removed before the action stopped.",
+  "scr.product-pages.live.memory.capReached": "This product's memory already holds {max} entries and the server refuses every write. Remove entries and try again.",
+  "scr.product-pages.live.danger.bodyUnknown": "The product is deleted together with all of its versions and its product memory. This cannot be undone.",
+  "scr.product-pages.live.delete.cascade": "The findings and exceptions stored in those versions"
 }

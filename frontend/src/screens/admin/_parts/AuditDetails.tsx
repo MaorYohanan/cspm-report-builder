@@ -3,7 +3,7 @@ import { useI18n } from '../../../i18n';
 import { Banner } from '../../../kit/data';
 import { Button } from '../../../kit/forms';
 import { toast } from '../../../kit/overlays';
-import type { AuditEvent } from '../../../mocks';
+import type { AuditEventLive } from '../../../api/domain';
 import { GIcon } from '../../governance/_parts/common/GIcon';
 import { Mono } from '../../governance/_parts/common/bits';
 import { detailsView, hasFindingDeleteCaveat } from './audit';
@@ -13,7 +13,7 @@ import { useActionLabel, useEntityLabel } from './auditLabels';
  * Expanded row, like the legacy panel: the raw action key, the source IP (null for system events), the User-Agent
  * (inert text) and the details exactly as the API returns them (JSON, plain text or null), plus the `finding.delete` caveat.
  */
-export function AuditDetails({ event, id }: { event: AuditEvent; id: string }) {
+export function AuditDetails({ event, id }: { event: AuditEventLive; id: string }) {
   const { t } = useI18n();
   const actionLabel = useActionLabel();
   const entityLabel = useEntityLabel();

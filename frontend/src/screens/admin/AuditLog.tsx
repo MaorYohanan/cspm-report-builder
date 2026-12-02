@@ -1,11 +1,15 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
+import { useDataMode } from '../../api/dataMode';
+import type { AuditEventLive, AuditPage } from '../../api/domain';
+import { errorMessageKey, messageKeyOf } from '../../api/errorMessages';
+import { AUDIT_EXPORT_CONFIRM_ROWS, AUDIT_EXPORT_MAX_ROWS, useAuditLog } from '../../data';
 import { useI18n } from '../../i18n';
 import { Badge, Banner, EmptyState, Pagination } from '../../kit/data';
 import { Button, ChipGroup, DatePicker, Field, IconButton, Input, Select } from '../../kit/forms';
-import { Tooltip, toast } from '../../kit/overlays';
+import { Tooltip, confirm, toast } from '../../kit/overlays';
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, AUDIT_PAGE } from '../../lib/auditVocabulary';
-import { AUDIT_EVENTS, type AuditEvent } from '../../mocks';
+import { TODAY } from '../../mocks';
 import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
 import { GIcon } from '../governance/_parts/common/GIcon';
@@ -20,7 +24,6 @@ import {
   NO_FILTERS,
   actionTone,
   activePreset,
-  collectAllPages,
   csvFileName,
   dateOfDay,
   dayOfDate,
@@ -28,16 +31,27 @@ import {
   hasRangeError,
   isFiltered,
   presetRange,
-  queryAudit,
   toCsv,
+  utcToday,
   type AuditFilters,
   type DatePreset,
 } from './_parts/audit';
 
 const PAGE_SIZES = [25, 50, AUDIT_PAGE.max] as const;
 const INPUT_PROPS = { spellCheck: false, autoComplete: 'off', autoCapitalize: 'off' } as const;
+const NO_PAGE: AuditPage = { items: [], page: 1, pageSize: AUDIT_PAGE.default, total: 0, pageCount: 1 };
 
 export function AuditLog() {
+  // Live: until /api/me answers the role is closed, which would flash "access denied" at an admin. Wait for the session first.
+  const { sessionStatus } = useScreenState();
+  const { t } = useI18n();
+  if (sessionStatus === 'loading') {
+    return (
+      <PageLayout width="wide" description={t('scr.admin-audit.description')}>
+        <TableSkeleton rows={9} cols={6} label={t('scr.state.loading')} />
+      </PageLayout>
+    );
+  }
   return (
     <AdminGate>
       <AuditKeyed />
@@ -71,14 +85,15 @@ function useInitialFilters(): AuditFilters {
 
 function AuditScreen() {
   const { t, n } = useI18n();
-  const { state } = useScreenState();
   const fmt = useFmt();
   const retry = useRetry();
   const actionLabel = useActionLabel();
   const entityLabel = useEntityLabel();
   const initial = useInitialFilters();
+  const mode = useDataMode();
+  // Presets are UTC days (the server filters by UTC day). Mock mode keeps the frozen demo day.
+  const [today] = useState(() => (mode === 'live' ? utcToday() : TODAY));
 
-  const data = useMemo<readonly AuditEvent[]>(() => (state === 'empty' ? [] : AUDIT_EVENTS), [state]);
   // Like the legacy form: edits are a draft; "Filter" applies them (one request), "Reset" clears them. No request per keystroke.
   const [draft, setDraft] = useState<AuditFilters>(initial);
   const [applied, setApplied] = useState<AuditFilters>(initial);
@@ -86,16 +101,25 @@ function AuditScreen() {
   const [pageSize, setPageSize] = useState<number>(AUDIT_PAGE.default);
   const [rangeError, setRangeError] = useState(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
+  const exportAbort = useRef<AbortController | null>(null);
   const patch = (p: Partial<AuditFilters>) => {
     setDraft((f) => ({ ...f, ...p }));
     setRangeError(false);
   };
 
-  const result = useMemo(() => queryAudit(data, applied, page, pageSize), [data, applied, page, pageSize]);
-  const pageCount = Math.max(1, Math.ceil(result.total / result.pageSize));
+  const log = useAuditLog(applied, page, pageSize);
+  const result = log.data ?? NO_PAGE;
+  const pageCount = Math.max(1, Math.ceil(result.total / pageSize));
   const filtered = isFiltered(applied);
-  const preset = activePreset(draft);
+  const preset = activePreset(draft, today);
+  // The full-width error state is for the FIRST load only: a later failure (a new page or filter) keeps the form usable and puts
+  // the error where the table was. A 400 is the server rejecting a date it could not parse.
+  const [hadData, setHadData] = useState(false);
+  if (log.data && !hadData) setHadData(true);
+  const badDate = log.error?.kind === 'validation';
+  const inlineError = log.status === 'error' && (hadData || badDate);
+  const emptyLog = log.data !== undefined && !filtered && result.total === 0;
 
   const apply = (next: AuditFilters) => {
     if (hasRangeError(next)) {
@@ -124,14 +148,40 @@ function AuditScreen() {
     apply(next);
   };
 
-  const exportCsv = () => {
-    if (result.total === 0 || exporting) return;
-    setExporting(true);
-    // The API has no export endpoint: the "filtered set" is gathered page by page (100 rows per request).
-    const { rows, requests } = collectAllPages(data, applied);
-    const ok = downloadText(csvFileName(), toCsv(rows));
-    setExporting(false);
-    toast.success(t('scr.admin-audit.export.done', { count: n(rows.length), requests: n(requests) }), { description: ok ? csvFileName() : t('scr.admin-audit.export.mock') });
+  const exportCsv = async () => {
+    if (result.total === 0 || exporting || !log.data) return;
+    const count = result.total;
+    if (count > AUDIT_EXPORT_CONFIRM_ROWS) {
+      const capped = count > AUDIT_EXPORT_MAX_ROWS;
+      const ok = await confirm({
+        title: t('scr.admin-audit.live.exportConfirm.title', { count: n(count) }),
+        message: t(capped ? 'scr.admin-audit.live.exportConfirm.capped' : 'scr.admin-audit.live.exportConfirm.body', {
+          count: n(count),
+          pages: n(Math.ceil(Math.min(count, AUDIT_EXPORT_MAX_ROWS) / AUDIT_PAGE.max)),
+          max: n(AUDIT_EXPORT_MAX_ROWS),
+        }),
+        confirmLabel: t('scr.admin-audit.live.exportConfirm.confirm'),
+        cancelLabel: t('common.cancel'),
+      });
+      if (!ok) return;
+    }
+    // The API has no export endpoint: the "filtered set" is gathered page by page (100 rows per request, one after the other).
+    const abort = new AbortController();
+    exportAbort.current = abort;
+    setExporting({ done: 0, total: Math.min(count, AUDIT_EXPORT_MAX_ROWS) });
+    try {
+      const { rows, requests, truncated } = await log.actions.exportAll(applied, { signal: abort.signal, onProgress: (done, total) => setExporting({ done, total }) });
+      const name = csvFileName(today);
+      const ok = downloadText(name, toCsv(rows));
+      toast.success(t('scr.admin-audit.export.done', { count: n(rows.length), requests: n(requests) }), { description: ok ? name : t('scr.admin-audit.export.mock') });
+      if (truncated) toast.warning(t('scr.admin-audit.live.exportTruncated', { max: n(AUDIT_EXPORT_MAX_ROWS) }));
+    } catch (e) {
+      if (abort.signal.aborted) toast.info(t('scr.admin-audit.live.exportCancelled'));
+      else toast.error(t(messageKeyOf(e)));
+    } finally {
+      exportAbort.current = null;
+      setExporting(null);
+    }
   };
 
   const toggleRow = (id: string) =>
@@ -142,7 +192,7 @@ function AuditScreen() {
       return next;
     });
 
-  const columns: MColumn<AuditEvent>[] = [
+  const columns: MColumn<AuditEventLive>[] = [
     {
       id: 'time',
       header: t('scr.admin-audit.col.time'),
@@ -211,32 +261,52 @@ function AuditScreen() {
     },
   ];
 
-  const setPreset = (p: DatePreset | null) => patch(p ? presetRange(p) : { from: null, to: null });
+  const setPreset = (p: DatePreset | null) => patch(p ? presetRange(p, today) : { from: null, to: null });
   const total = result.total;
 
   return (
     <PageLayout
       width="wide"
       description={t('scr.admin-audit.description')}
-      meta={state === 'default' ? <span className="tabular-nums">{t(filtered ? 'scr.admin-audit.meta.filtered' : 'scr.admin-audit.meta', { count: n(total) })}</span> : undefined}
+      meta={log.data ? <span className="tabular-nums">{t(filtered ? 'scr.admin-audit.meta.filtered' : 'scr.admin-audit.meta', { count: n(total) })}</span> : undefined}
       actions={
-        <Tooltip content={total === 0 ? t('scr.admin-audit.export.none') : t('scr.admin-audit.export.hint', { count: n(total), pages: n(Math.ceil(total / AUDIT_PAGE.max)) })}>
-          <span className="inline-flex">
-            <Button variant="primary" iconStart={<GIcon name="download" size={16} />} loading={exporting} disabled={total === 0 || state === 'loading' || state === 'error'} onClick={exportCsv}>
-              {t('scr.admin-audit.export', { count: n(total) })}
+        exporting ? (
+          <>
+            <span role="status" className="text-sm text-muted tabular-nums">
+              {t('scr.admin-audit.live.exporting', { done: n(exporting.done), total: n(exporting.total) })}
+            </span>
+            <Button variant="secondary" onClick={() => exportAbort.current?.abort()}>
+              {t('common.cancel')}
             </Button>
-          </span>
-        </Tooltip>
+          </>
+        ) : (
+          <Tooltip content={total === 0 ? t('scr.admin-audit.export.none') : t('scr.admin-audit.export.hint', { count: n(total), pages: n(Math.ceil(total / AUDIT_PAGE.max)) })}>
+            <span className="inline-flex">
+              <Button variant="primary" iconStart={<GIcon name="download" size={16} />} disabled={total === 0 || !log.data || inlineError} onClick={() => void exportCsv()}>
+                {t('scr.admin-audit.export', { count: n(total) })}
+              </Button>
+            </span>
+          </Tooltip>
+        )
       }
     >
-      <StateGate onRetry={retry} empty={false} skeleton={<TableSkeleton rows={9} cols={6} label={t('scr.state.loading')} />}>
+      <StateGate
+        status={inlineError ? 'ready' : log.status}
+        error={log.error}
+        onRetry={() => {
+          retry();
+          log.refetch();
+        }}
+        empty={false}
+        skeleton={<TableSkeleton rows={9} cols={6} label={t('scr.state.loading')} />}
+      >
         <div className="flex flex-col gap-4">
           <Banner tone="info">
             <p>{t('scr.admin-audit.note')}</p>
             <p className="mt-1.5">{t('scr.admin-audit.note.findings')}</p>
           </Banner>
 
-          {data.length === 0 ? (
+          {emptyLog ? (
             <div data-testid="state-empty" className="rounded-lg border border-hairline bg-surface">
               <EmptyState icon="file" title={t('scr.admin-audit.empty.title')} hint={t('scr.admin-audit.empty.hint')} />
             </div>
@@ -317,23 +387,41 @@ function AuditScreen() {
                     
                   </div>
                 </div>
-                {rangeError && (
+                {(rangeError || badDate) && (
                   <p role="alert" className="text-sm font-medium text-danger">
-                    {t('scr.admin-audit.filter.rangeError')}
+                    {t(rangeError ? 'scr.admin-audit.filter.rangeError' : 'scr.admin-audit.live.badDate')}
                   </p>
                 )}
               </form>
 
-              <ManageTable
-                rows={result.items}
-                columns={columns}
-                getRowId={(e) => e.id}
-                caption={t('scr.admin-audit.caption')}
-                expanded={expanded}
-                renderExpanded={(e) => <AuditDetails event={e} id={`audit-details-${e.id}`} />}
-                empty={<NoResults onClear={reset} />}
-                footer={<Pagination page={result.page} pageCount={pageCount} onPageChange={setPage} total={result.total} pageSize={result.pageSize} />}
-              />
+              {inlineError ? (
+                !badDate && (
+                  <Banner
+                    tone="danger"
+                    title={t('scr.state.errorTitle')}
+                    action={
+                      <Button size="sm" variant="secondary" onClick={log.refetch}>
+                        {t('scr.state.retry')}
+                      </Button>
+                    }
+                  >
+                    {log.error ? t(errorMessageKey(log.error)) : t('scr.state.errorBody')}
+                  </Banner>
+                )
+              ) : (
+                <div aria-busy={log.isPlaceholder || undefined} className={log.isPlaceholder ? 'opacity-60 transition-opacity' : undefined}>
+                  <ManageTable
+                    rows={result.items}
+                    columns={columns}
+                    getRowId={(e) => e.id}
+                    caption={t('scr.admin-audit.caption')}
+                    expanded={expanded}
+                    renderExpanded={(e) => <AuditDetails event={e} id={`audit-details-${e.id}`} />}
+                    empty={<NoResults onClear={reset} />}
+                    footer={<Pagination page={Math.min(page, pageCount)} pageCount={pageCount} onPageChange={setPage} total={result.total} pageSize={pageSize} />}
+                  />
+                </div>
+              )}
             </>
           )}
         </div>

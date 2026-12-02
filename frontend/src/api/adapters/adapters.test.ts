@@ -126,7 +126,7 @@ describe('pipeline rows (Overview, bell, sidebar badge)', () => {
     const rows = adaptPipelineRows(pipeline(), TODAY);
     expect(rows).toHaveLength(pipeline().length);
     expect(rows.map((r) => r.status)).toEqual(['overdue', 'overdue', 'ok', 'noScans', 'noScans']);
-    expect(rows[0]).toMatchObject({ productId: 'product-a', daysOverdue: 43, lastPublishedVersion: '1.0', risk: 28, frequency: 'quarterly', trend: [] });
+    expect(rows[0]).toMatchObject({ productId: 'product-a', daysOverdue: 43, lastPublishedVersion: '1.0', risk: 28, frequency: 'quarterly', trend: [], subscriptionIds: ['sub-001', 'sub-002'] });
     expect(rows[3]).toMatchObject({ lastPublishedAt: null, daysOverdue: null, nextDue: null, risk: 0, lastPublishedVersion: null });
   });
 });

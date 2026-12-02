@@ -9,6 +9,8 @@ import type {
   AuditLogResponse,
   DeleteMemoryRequest,
   DeleteProductResponse,
+  DiffSummaryRequest,
+  DiffSummaryResponse,
   ExceptionRowRaw,
   HealthResponse,
   MeResponse,
@@ -50,6 +52,10 @@ export const saveVersion = (productId: string, body: SaveVersionRequest): Promis
 export const publishVersion = (productId: string, version: string): Promise<VersionSummaryRaw> => apiFetch<VersionSummaryRaw>(`/api/products/${seg(productId)}/versions/${seg(version)}/publish`, { method: 'POST' });
 /** Admin; drafts only (409 for a published version, 409 while a scan of the product runs). */
 export const deleteVersion = (productId: string, version: string): Promise<VersionSummaryRaw> => apiFetch<VersionSummaryRaw>(`/api/products/${seg(productId)}/versions/${seg(version)}`, { method: 'DELETE' });
+
+/** AI narrative of a version comparison (viewer; 501 without a Gemini key). `signal` lets a changed pair cancel the request. */
+export const generateDiffSummary = (body: DiffSummaryRequest, signal?: AbortSignal): Promise<DiffSummaryResponse> =>
+  apiFetch<DiffSummaryResponse>('/api/generate-diff-summary', { method: 'POST', body, ...(signal ? { signal } : {}) });
 
 /* ------------------------------------------------------------------ exceptions, pipeline, scans */
 export const listExceptions = (signal?: AbortSignal): Promise<ExceptionRowRaw[]> => apiGet<ExceptionRowRaw[]>('/api/exceptions', undefined, signal);

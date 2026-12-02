@@ -166,3 +166,27 @@ export function useProductSummary(id: string | null | undefined): ProductSummary
   const { data } = useProducts();
   return useMemo(() => (id ? data?.find((p) => p.id === id) : undefined), [data, id]);
 }
+
+/**
+ * The editable values of ONE product (the settings page and the edit form). The list rows carry no e-mail, so live mode reads
+ * GET /api/products/<id> (cached under `qk.products.detail`, refreshed by every product write); mock reads the products store.
+ * `id: null` = no product: loading forever is avoided, the result is ready with no data.
+ */
+export function useProductInput(id: string | null): DataResult<ProductInput | undefined> {
+  const mode = useDataMode();
+  const live = mode === 'live';
+  const stored = useProductsStore((s) => (id ? s.products.find((p) => p.id === id) : undefined));
+  const mock = useMemo<ProductInput | undefined>(
+    () => (stored ? { name: stored.name, owner: stored.owner, ownerEmail: stored.ownerEmail, env: stored.env, scanFrequency: stored.scanFrequency, subscriptionIds: [...stored.subscriptionIds] } : undefined),
+    [stored],
+  );
+  const query = useApiQuery({ queryKey: qk.products.detail(id ?? ''), queryFn: ({ signal }) => getProduct(id ?? '', signal), enabled: live && !!id });
+  const raw = query.data;
+  const liveInput = useMemo<ProductInput | undefined>(() => {
+    if (!raw) return undefined;
+    const d = adaptProductDetail(raw);
+    return { name: d.name, owner: d.owner, ownerEmail: d.ownerEmail, env: d.env, scanFrequency: d.scanFrequency, subscriptionIds: d.subscriptionIds };
+  }, [raw]);
+  const liveResult = fromQuery({ ...query, data: liveInput });
+  return pickByMode(mode, readyResult(mock), id ? liveResult : readyResult<ProductInput | undefined>(undefined));
+}

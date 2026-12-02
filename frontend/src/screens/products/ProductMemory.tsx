@@ -1,5 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useDataMode } from '../../api/dataMode';
+import type { MemoryEntryLive } from '../../api/domain';
+import { messageKeyOf } from '../../api/errorMessages';
+import { useProductMemory } from '../../data';
 import { useI18n } from '../../i18n';
 import { Banner, Card, EmptyState, Skeleton } from '../../kit/data';
 import { Button, SearchField, Select } from '../../kit/forms';
@@ -15,7 +19,7 @@ import { MemoryDrawer, type MemoryActions } from './_parts/MemoryDrawer';
 import { MemoryTable } from './_parts/MemoryTable';
 import { SOURCE_KEY } from './_parts/helpers';
 import { confirmRemoveFromProduct } from './_parts/memoryConfirm';
-import { capLevel, removalReach, sweepIds } from './_parts/memoryModel';
+import { capLevel, removalReach } from './_parts/memoryModel';
 import { useProductsStore } from './_parts/store';
 import { UnmatchedMemoryPanel } from './_parts/UnmatchedMemoryPanel';
 
@@ -43,27 +47,33 @@ export function ProductMemory() {
   const i18n = useI18n();
   const { t, tp, n, date } = i18n;
   const navigate = useNavigate();
+  const live = useDataMode() === 'live';
   const { canWrite } = useScreenState();
   const scans = useProductsStore((s) => s.scans);
   const unmatched = useProductsStore((s) => s.unmatched);
-  const { product } = useProductParam();
-  const memory = useProductsStore((s) => s.memory);
-  const updateMemory = useProductsStore((s) => s.updateMemory);
-  const removeMemory = useProductsStore((s) => s.removeMemory);
+  const { summary, productId } = useProductParam();
+  const pid = productId ?? '';
+  const mem = useProductMemory(productId);
 
-  const entries = useMemo(() => memory.filter((m) => m.productId === product.id), [memory, product.id]);
+  const entries = useMemo(() => mem.data ?? [], [mem.data]);
   const [query, setQuery] = useState('');
   const [source, setSource] = useState<'all' | MemoryEntry['source']>('all');
   // The kind filter (chips with counts): backed by the stored source, one control for it (no second kind select).
-  const [filter, setFilter] = useState<MemoryFilterId>('all');
+  const [chosenFilter, setFilter] = useState<MemoryFilterId>('all');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   // The unmatched-at-scan list is not stored with the versions: the latest scan that reported one is its persisted replacement.
-  const latestUnmatchedScan = useMemo(() => scans.filter((x) => x.productId === product.id && x.status !== 'running' && (unmatched[x.id]?.length ?? 0) > 0).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0], [scans, unmatched, product.id]);
+  // (Mock only here: the live panel reads the scan job and belongs to the Scans work.)
+  const latestUnmatchedScan = useMemo(
+    () => (live ? undefined : scans.filter((x) => x.productId === pid && x.status !== 'running' && (unmatched[x.id]?.length ?? 0) > 0).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]),
+    [live, scans, unmatched, pid],
+  );
   const cap = capLevel(entries.length);
 
   const counts = countMemory(entries);
+  // The chip a removal just emptied falls back to All (also after the server's sibling sweep).
+  const filter: MemoryFilterId = chosenFilter !== 'all' && counts[chosenFilter] === 0 ? 'all' : chosenFilter;
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -87,28 +97,31 @@ export function ProductMemory() {
   const pickedIds = new Set(picked.map((e) => e.id));
   const allPagePicked = rows.length > 0 && rows.every((e) => pickedIds.has(e.id));
 
-  /** Removes the entries; the server also sweeps same-rule / same-source entries, so the number gone can exceed `ids`. Returns it. */
-  const forget = (ids: readonly string[]): number => {
-    const gone = sweepIds(entries, ids);
-    const count = removeMemory(ids);
-    if (!entries.some((e) => !gone.includes(e.id) && matchesFilter(e, filter))) setFilter('all'); // the chip just emptied: go back to All
-    setSelected((s) => new Set([...s].filter((id) => !gone.includes(id))));
-    setOpenId((id) => (id && gone.includes(id) ? null : id));
-    return count;
+  /** Removes the entries, one request each; the server also sweeps same-rule / same-source entries, so the count gone can exceed `list`. */
+  const forget = async (list: readonly MemoryEntryLive[]): Promise<void> => {
+    const out = await mem.actions.remove(list);
+    if (out.removed > 0) toast.success(tp('scr.product-memory.toast.removedCount', out.removed));
+    if (out.error) toast.error(out.removed > 0 ? `${t('scr.product-pages.live.memory.partial', { count: n(out.removed) })} ${t(messageKeyOf(out.error))}` : t(messageKeyOf(out.error)));
   };
+  /** The server refuses even an edit of an existing entry once the product holds 2000 (the cap check runs first): say that, not "wait a minute". */
+  const writeFailed = (e: unknown) => toast.error(entries.length >= MEMORY_LIMITS.maxEntriesPerProduct && messageKeyOf(e) === 'scr.api.err.rateLimit' ? t('scr.product-pages.live.memory.capReached', { max: n(MEMORY_LIMITS.maxEntriesPerProduct) }) : t(messageKeyOf(e)));
 
   const actions: MemoryActions = {
     canWrite,
     onEdit: async (e) => {
       const next = await promptText({ title: t('scr.product-memory.edit.title'), message: memoryTitle(e), label: t('scr.product-memory.edit.label'), defaultValue: e.reason, multiline: true, required: true, confirmLabel: t('common.save'), cancelLabel: t('common.cancel') });
       if (next === null) return;
-      updateMemory(e.id, { reason: next.trim() });
-      toast.success(t('scr.product-memory.toast.edited'));
+      try {
+        await mem.actions.updateReason(e, next.trim());
+        toast.success(t('scr.product-memory.toast.edited'));
+      } catch (err) {
+        writeFailed(err);
+      }
     },
     onRemove: async (e) => {
       const ok = await confirmRemoveFromProduct(i18n, [e], removalReach(entries, [e.id]), memoryTitle);
       if (!ok) return;
-      toast.success(tp('scr.product-memory.toast.removedCount', forget([e.id])));
+      await forget([e]);
     },
   };
 
@@ -118,7 +131,7 @@ export function ProductMemory() {
     const ids = target.map((e) => e.id);
     const ok = await confirmRemoveFromProduct(i18n, target, removalReach(entries, ids), memoryTitle);
     if (!ok) return;
-    toast.success(tp('scr.product-memory.toast.removedCount', forget(ids)));
+    await forget(target);
   };
 
   const open = entries.find((e) => e.id === openId) ?? null;
@@ -126,9 +139,11 @@ export function ProductMemory() {
   return (
     <ProductLayout width="wide">
       <StateGate
+        status={mem.status}
+        error={mem.error}
         isEmpty={entries.length === 0}
         skeleton={<MemorySkeleton />}
-        onRetry={() => void navigate(0)}
+        onRetry={live ? mem.refetch : () => void navigate(0)}
         emptySlot={
           <div className="flex flex-col gap-5" data-testid="state-empty">
             <CarryForwardBanner />
@@ -189,7 +204,7 @@ export function ProductMemory() {
             {rows.length === 0 ? (
               <EmptyState icon="search-empty" title={t('scr.product-memory.noResults.title')} hint={t('scr.product-memory.noResults.hint')} actions={<Button variant="secondary" onClick={clearFilters}>{t('scr.product-memory.filter.clear')}</Button>} />
             ) : (
-              <MemoryTable rows={rows} selected={pickedIds} onSelectedChange={setSelected} onOpen={(e) => setOpenId(e.id)} actions={actions} caption={t('scr.product-memory.tableLabel', { name: product.name })} />
+              <MemoryTable rows={rows} selected={pickedIds} onSelectedChange={setSelected} onOpen={(e) => setOpenId(e.id)} actions={actions} caption={t('scr.product-memory.tableLabel', { name: summary?.name ?? pid })} />
             )}
           </Card>
         </div>

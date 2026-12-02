@@ -1,4 +1,7 @@
 import { useLocation, useSearchParams } from 'react-router';
+import { useHrefFor } from '../../../app/hrefFor';
+import { useDataMode } from '../../../api/dataMode';
+import { useSession } from '../../../api/session';
 import { useI18n } from '../../../i18n';
 import { Badge, Card } from '../../../kit/data';
 import { LinkButton } from '../../../kit/layout';
@@ -26,12 +29,17 @@ export function AccessDeniedCard({ variant, role: roleProp, resource }: AccessDe
   const { pathname } = useLocation();
   const [search] = useSearchParams();
   const { role: stateRole } = useScreenState();
+  const hrefFor = useHrefFor();
+  // Live: the real signed-in user (the fixture persona is a mock-mode stand-in only).
+  const liveEmail = useSession().email;
+  const mode = useDataMode();
   const rawRole = roleProp ?? stateRole;
   const role: Role = rawRole === 'admin' && variant === 'page' ? 'viewer' : rawRole;
   const user = USERS.find((u) => u.id === PERSONA[role]) ?? USERS[0];
   const requested = resource ?? search.get('resource') ?? (variant === 'inline' ? pathname : '/mock/admin/users');
   const roleLabel = loc(ROLE_INFO.find((r) => r.id === role)?.label ?? { he: role, en: role }, lang);
-  const mailto = `mailto:${REQUEST_MAILBOX}?subject=${encodeURIComponent(t('scr.access-denied.mailSubject'))}&body=${encodeURIComponent(t('scr.access-denied.mailBody', { email: user?.email ?? '', resource: requested }))}`;
+  const email = mode === 'live' ? (liveEmail ?? '') : (user?.email ?? '');
+  const mailto = `mailto:${REQUEST_MAILBOX}?subject=${encodeURIComponent(t('scr.access-denied.mailSubject'))}&body=${encodeURIComponent(t('scr.access-denied.mailBody', { email, resource: requested }))}`;
 
   const body = (
     <div className="flex flex-col gap-5">
@@ -49,7 +57,7 @@ export function AccessDeniedCard({ variant, role: roleProp, resource }: AccessDe
         <dt className="text-muted">{t('scr.access-denied.user')}</dt>
         <dd className="min-w-0">
           <bdi dir="ltr" className="font-medium text-heading">
-            {user?.email}
+            {email}
           </bdi>
         </dd>
         <dt className="text-muted">{t('scr.ga.denied.yourRole')}</dt>
@@ -67,10 +75,10 @@ export function AccessDeniedCard({ variant, role: roleProp, resource }: AccessDe
       </dl>
 
       <div className="flex flex-wrap items-center gap-2">
-        <LinkButton variant="primary" to="/mock/report/findings" iconStart={<GIcon name="arrow-left" size={16} className="flip-rtl" />}>
+        <LinkButton variant="primary" to={hrefFor('report-findings')} iconStart={<GIcon name="arrow-left" size={16} className="flip-rtl" />}>
           {t('scr.ga.denied.back')}
         </LinkButton>
-        <LinkButton variant="secondary" to="/mock/overview/dashboard">
+        <LinkButton variant="secondary" to={hrefFor('overview')}>
           {t('scr.ga.denied.home')}
         </LinkButton>
         <a

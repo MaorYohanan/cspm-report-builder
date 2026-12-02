@@ -1,8 +1,9 @@
-import { todayInAppZone } from '../../../api/adapters';
+import { appDay, todayInAppZone } from '../../../api/adapters';
 import { useDataMode } from '../../../api/dataMode';
 import { useHrefFor } from '../../../app/hrefFor';
 import { useI18n } from '../../../i18n';
 import type { ChartDatum } from '../../../kit/data';
+import { APP_TIME_ZONE } from '../../../lib/tz';
 import { SEVERITIES, TODAY, daysBetween, type MemoryEntry, type Product, type Severity } from '../../../mocks';
 import type { ProductInput } from './store';
 
@@ -47,3 +48,29 @@ export const SOURCE_KEY = {
 
 /** Wraps a Latin name (product id) in Unicode first-strong isolates so punctuation next to it does not flip in RTL strings. */
 export const isolate = (text: string): string => `⁨${text}⁩`;
+
+/**
+ * "Nov 30, 2026, 2:16 PM" of a version instant. Live: the real instant in the app time zone (Asia/Jerusalem), with the time of day
+ * (legacy shows date AND time). Mock: the fixture only has a day, so no time of day is invented.
+ */
+export function useVersionStamp(withTime = true): (instant: string | null) => string {
+  const { date } = useI18n();
+  const live = useDataMode() === 'live';
+  return (instant) => {
+    if (!instant) return '';
+    if (live) return date(instant, { dateStyle: 'medium', ...(withTime ? { timeStyle: 'short' as const } : {}), timeZone: APP_TIME_ZONE });
+    return date(appDay(instant) ?? instant);
+  };
+}
+
+/** Saves `data` as a pretty-printed JSON file (the stored version, `v<version>.json` like the legacy download). */
+export function downloadJson(fileName: string, data: unknown): void {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

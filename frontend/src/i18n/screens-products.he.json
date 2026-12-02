@@ -481,5 +481,17 @@
   "scr.product-scans.err.noSubs.title": "לא נבחרו מינויים",
   "scr.product-scans.err.noSubs.body": "בחרו לפחות מינוי אחד של המוצר.",
   "scr.product-scans.err.invalidSubs.title": "מינויים לא תקינים",
-  "scr.product-scans.err.invalidSubs.body": "אפשר לסרוק רק את המינויים של המוצר עצמו."
+  "scr.product-scans.err.invalidSubs.body": "אפשר לסרוק רק את המינויים של המוצר עצמו.",
+  "scr.product-pages.live.notFound.title": "המוצר לא נמצא",
+  "scr.product-pages.live.notFound.hint": "ייתכן שהמוצר נמחק או שהכתובת שגויה.",
+  "scr.product-pages.live.notFound.back": "חזרה לרישום המוצרים",
+  "scr.product-pages.live.pending.load": "טעינת גרסה שמורה לסביבת העבודה של הדוח תתאפשר כשהסביבה תחובר לשרת. דבר לא שונה.",
+  "scr.product-pages.live.pending.pdf": "ה-PDF של גרסה שמורה נבנה בסביבת העבודה של הדוח, שעדיין לא מחוברת לשרת. דבר לא שונה.",
+  "scr.product-pages.live.publish.already": "גרסה {version} כבר פורסמה.",
+  "scr.product-pages.live.save.noReport": "אין עדיין דוח עבודה לשמור: שמירת גרסה תתאפשר כשסביבת העבודה של הדוח תחובר לשרת. דבר לא נשמר.",
+  "scr.product-pages.live.save.conflict": "מישהו אחר שמר גרסה באותו רגע. הרשימה רועננה, נסו שוב.",
+  "scr.product-pages.live.memory.partial": "{count} רשומות הוסרו לפני שהפעולה נעצרה.",
+  "scr.product-pages.live.memory.capReached": "בזיכרון המוצר כבר {max} רשומות והשרת חוסם כל כתיבה. הסירו רשומות ונסו שוב.",
+  "scr.product-pages.live.danger.bodyUnknown": "המוצר נמחק יחד עם כל הגרסאות וזיכרון המוצר שלו. לא ניתן לשחזר.",
+  "scr.product-pages.live.delete.cascade": "הממצאים והחריגים השמורים בגרסאות אלה"
 }

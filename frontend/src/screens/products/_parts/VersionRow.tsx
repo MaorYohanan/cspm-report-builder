@@ -5,26 +5,28 @@ import { KitIcon } from '../../../kit/forms/icons';
 import { Icon } from '../../../kit/layout';
 import { DropdownMenu, type MenuEntry } from '../../../kit/overlays';
 import { cx } from '../../../kit/shared/cx';
-import type { ProductVersion } from '../../../mocks';
+import type { VersionRow as VersionItem } from '../../../data';
 import { LocalIcon, MoreIcon, VersionStatusBadge } from './common';
+import { useVersionStamp } from './helpers';
 import { RiskScoreInfo } from './RiskScoreInfo';
 
 export interface VersionActions {
   canWrite: boolean;
   isAdmin: boolean;
-  onLoad: (v: ProductVersion) => void;
-  onCompare: (v: ProductVersion) => void;
-  onJson: (v: ProductVersion) => void;
-  onPdf: (v: ProductVersion) => void;
-  onPublish: (v: ProductVersion) => void;
-  onDelete: (v: ProductVersion) => void;
+  onLoad: (v: VersionItem) => void;
+  onCompare: (v: VersionItem) => void;
+  onJson: (v: VersionItem) => void;
+  onPdf: (v: VersionItem) => void;
+  onPublish: (v: VersionItem) => void;
+  onDelete: (v: VersionItem) => void;
 }
 
 const DOT: Record<number, string> = { 1: 'bg-tier-1', 2: 'bg-tier-2', 3: 'bg-tier-3', 4: 'bg-tier-4' };
 
 /** One entry of the timeline: dot on the rail (tier colour), version + status + meta, risk, findings, notes, actions. */
-export function VersionRow({ version: v, current, highlight, actions }: { version: ProductVersion; current: boolean; highlight?: boolean; actions: VersionActions }) {
-  const { t, n, date } = useI18n();
+export function VersionRow({ version: v, current, highlight, actions }: { version: VersionItem; current: boolean; highlight?: boolean; actions: VersionActions }) {
+  const { t, n } = useI18n();
+  const stamp = useVersionStamp();
   const items: MenuEntry[] = [
     { id: 'json', label: t('scr.product-versions.row.json'), icon: <Icon name="download" width={16} height={16} />, onSelect: () => actions.onJson(v) },
     {
@@ -57,14 +59,12 @@ export function VersionRow({ version: v, current, highlight, actions }: { versio
             <VersionStatusBadge status={v.status} />
             {current && <Badge tone="accent">{t('scr.product-versions.row.current')}</Badge>}
           </div>
-          <p className="text-sm text-muted">
-            {date(v.date)} · {v.author}
-          </p>
+          <p className="text-sm text-muted">{[stamp(v.savedAt), v.author].filter(Boolean).join(' · ')}</p>
         </div>
         <div className="flex items-center gap-3">
           <RiskTierBadge tier={v.tier} score={v.risk} />
           <RiskScoreInfo name={name} />
-          <span className="text-sm whitespace-nowrap text-muted">{t('scr.product-versions.row.findings', { count: n(v.findingsCount) })}</span>
+          {v.findingsCount !== undefined && <span className="text-sm whitespace-nowrap text-muted">{t('scr.product-versions.row.findings', { count: n(v.findingsCount) })}</span>}
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="secondary" iconStart={<LocalIcon name="compare" />} onClick={() => actions.onCompare(v)} aria-label={t('scr.product-versions.row.compareNamed', { name })}>

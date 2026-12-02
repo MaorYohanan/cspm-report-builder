@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { useDataMode } from '../../../api/dataMode';
+import { useHrefFor } from '../../../app/hrefFor';
 import { useI18n } from '../../../i18n';
 import { EmptyState, IdPill, SeverityBadge } from '../../../kit/data';
 import { AppLink, Icon } from '../../../kit/layout';
@@ -52,6 +54,9 @@ export function FieldChangeView({ change }: { change: FieldChange }) {
 
 export function DiffRow({ finding, kind }: { finding: DiffFinding | ChangedFinding; kind: 'added' | 'removed' | 'changed' }) {
   const { t } = useI18n();
+  const hrefFor = useHrefFor();
+  // A stored version's finding is not in the working report of the (not yet wired) report workspace: no "open" link in live mode.
+  const canOpen = useDataMode() !== 'live';
   const changed = kind === 'changed' ? (finding as ChangedFinding) : null;
   return (
     <li className="relative flex flex-col gap-2 px-4 py-[var(--pad-block)]" data-testid={`diff-${kind}-${finding.id}`}>
@@ -61,16 +66,20 @@ export function DiffRow({ finding, kind }: { finding: DiffFinding | ChangedFindi
         <p dir="auto" className={cx('min-w-0 flex-1 truncate text-md text-start', kind === 'removed' ? 'text-muted line-through decoration-hairline-strong' : 'text-ink')} title={finding.title}>
           {finding.title}
         </p>
-        <AppLink to={`/mock/report/findings?finding=${finding.id}`} aria-label={t('scr.product-compare.open', { id: finding.id })} className="kit-focus inline-flex shrink-0 items-center gap-1 rounded-sm text-sm font-medium text-accent hover:text-accent-hover hover:underline">
-          {t('scr.product-compare.openShort')}
-          <Icon name="external-link" width={13} height={13} />
-        </AppLink>
+        {canOpen && (
+          <AppLink to={hrefFor('report-findings', { finding: finding.id })} aria-label={t('scr.product-compare.open', { id: finding.id })} className="kit-focus inline-flex shrink-0 items-center gap-1 rounded-sm text-sm font-medium text-accent hover:text-accent-hover hover:underline">
+            {t('scr.product-compare.openShort')}
+            <Icon name="external-link" width={13} height={13} />
+          </AppLink>
+        )}
       </div>
       {changed && (
         <div className="rounded-md bg-sunken px-3 py-2 ps-4">
-          <p dir="auto" className="mb-1 text-xs text-muted">
-            {changed.change}
-          </p>
+          {changed.change && (
+            <p dir="auto" className="mb-1 text-xs text-muted">
+              {changed.change}
+            </p>
+          )}
           <ul aria-label={t('scr.product-compare.fieldsLabel', { id: finding.id })} className="flex flex-col gap-1">
             {changed.fields.map((f) => (
               <FieldChangeView key={`${f.field}-${f.from}-${f.to}`} change={f} />

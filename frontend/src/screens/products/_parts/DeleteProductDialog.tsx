@@ -5,9 +5,10 @@ import { Icon } from '../../../kit/layout';
 import { Dialog } from '../../../kit/overlays';
 import { isolate } from './helpers';
 
+/** What the delete takes along; a count that is still loading (or failed to load) is left out and not claimed. */
 export interface DeleteImpact {
-  versions: number;
-  memory: number;
+  versions?: number;
+  memory?: number;
 }
 
 /** Danger confirm that requires typing the exact product name; the destructive button stays disabled until it matches. */
@@ -54,8 +55,9 @@ function Inner({ name, impact, onClose, onConfirm }: { name: string; impact: Del
         <div className="flex flex-col gap-2 text-ink">
           <p>{t('scr.product-settings.delete.body')}</p>
           <ul className="list-disc ps-5">
-            <li>{t('scr.product-settings.delete.versions', { count: n(impact.versions) })}</li>
-            <li>{t('scr.product-settings.delete.memory', { count: n(impact.memory) })}</li>
+            {impact.versions !== undefined && <li>{t('scr.product-settings.delete.versions', { count: n(impact.versions) })}</li>}
+            {impact.memory !== undefined && <li>{t('scr.product-settings.delete.memory', { count: n(impact.memory) })}</li>}
+            <li>{t('scr.product-pages.live.delete.cascade')}</li>
           </ul>
           <p className="font-semibold text-danger">{t('scr.product-settings.delete.irreversible')}</p>
         </div>

@@ -125,6 +125,8 @@ export interface PipelineViewRowLive {
   daysOverdue: number | null;
   nextDue: string | null;
   frequency: ScanFrequency;
+  /** The product's own subscriptions: the only ones a scan may be started on (the scan dialog offers exactly these). */
+  subscriptionIds: string[];
   /** Risk of the last PUBLISHED version (0 when none). */
   risk: number;
   tier: Tier;
@@ -180,6 +182,23 @@ export interface ExceptionsResult {
   records: ExceptionLive[];
   /** Products with no published version: they have no exceptions to show (the legacy placeholder rows). */
   withoutPublished: Array<{ productId: string; productName: string }>;
+}
+
+/* ------------------------------------------------------------------ version detail (compare) */
+/** A finding of a stored version reduced to what the legacy comparison reads: `id`, `title`, `severity` (lower-cased raw text). */
+export interface FindingRef {
+  id: string;
+  title: string;
+  severity: string;
+}
+
+/** GET .../versions/<ver> reduced for the comparison: the full snapshot stays with the report workspace. */
+export interface VersionDetailLive {
+  productId: string;
+  version: string;
+  status: VersionStatus;
+  risk: number;
+  findings: FindingRef[];
 }
 
 /* ------------------------------------------------------------------ memory */

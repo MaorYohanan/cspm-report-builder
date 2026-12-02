@@ -3,6 +3,8 @@ import { scanDue, type PipelineRow, type Product, type ProductVersion } from '..
 /** A pipeline row plus what the legacy table shows next to the name: the last PUBLISHED version. */
 export interface PipelineViewRow extends PipelineRow {
   lastPublishedVersion: string | null;
+  /** The product's own subscriptions (the scan dialog offers exactly these). */
+  subscriptionIds: string[];
 }
 
 /**
@@ -24,6 +26,7 @@ export function pipelineRowsFrom(products: readonly Product[], versions: readonl
       daysOverdue: due.daysOverdue,
       nextDue: due.nextDue,
       frequency: p.scanFrequency,
+      subscriptionIds: p.subscriptionIds,
       risk: own.length > 0 ? p.risk : 0,
       tier: p.tier,
       trend: own.map((v) => v.risk),

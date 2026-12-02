@@ -1,10 +1,13 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useDataMode } from '../api/dataMode';
 import { useI18n } from '../i18n';
 import { Icon, NotificationsBell } from '../kit/layout';
 import { Button } from '../kit/forms';
 import { Popover } from '../kit/overlays';
 import { NOW, loc, type NotificationItem } from '../mocks';
-import { useOverdueNotifications } from './overdueScans';
+import { useLiveOverdueToast, useOverdueNotifications } from './overdueScans';
+import { ScanJobsHost } from './ScanJobsHost';
 import { useShellStore } from './shellStore';
 
 const TONE_ICON = { danger: 'alert-triangle', warning: 'alert-triangle', info: 'info', success: 'check-circle' } as const;
@@ -12,7 +15,10 @@ const TONE_CLASS = { danger: 'text-danger', warning: 'text-warning', info: 'text
 
 function Row({ item, unread, onOpen }: { item: NotificationItem; unread: boolean; onOpen: () => void }) {
   const { t, lang, rel } = useI18n();
-  const hours = Math.round((Date.parse(NOW) - Date.parse(item.at)) / 3_600_000);
+  // Mock: the fixed sample clock. Live: the real one (the item is dated at the day the scan fell due).
+  const [mountedAt] = useState(() => Date.now());
+  const now = useDataMode() === 'live' ? mountedAt : Date.parse(NOW);
+  const hours = Math.round((now - Date.parse(item.at)) / 3_600_000);
   const when = hours < 24 ? rel(-Math.max(hours, 1), 'hour') : rel(-Math.round(hours / 24), 'day');
   return (
     <li>
@@ -43,32 +49,37 @@ export function NotificationsMenu() {
   const markAll = useShellStore((s) => s.markAllNotificationsRead);
   // The same source as the sidebar badge and the Overview: the products store (overdue = due date passed since the last PUBLISHED version).
   const items = useOverdueNotifications();
+  // Shell-wide monitors, mounted here because the bell is on every page: the BL-27 overdue toast and the background scan jobs.
+  useLiveOverdueToast();
   const unread = items.filter((n) => !read.has(n.id)).length;
   return (
-    <Popover
-      trigger={<NotificationsBell count={unread} />}
-      label={t('app.notifications.title')}
-      title={t('app.notifications.title')}
-      align="end"
-      className="w-[380px]"
-    >
-      <div className="flex flex-col gap-2">
-        <p className="px-1 text-xs text-muted">{t('app.notifications.scope')}</p>
-        {items.length === 0 ? (
-          <p className="py-6 text-center text-md text-muted">{t('app.notifications.empty')}</p>
-        ) : (
-          <ul className="m-0 flex max-h-[360px] list-none flex-col overflow-y-auto p-0">
-            {items.map((n) => (
-              <Row key={n.id} item={n} unread={!read.has(n.id)} onOpen={() => void navigate(n.href)} />
-            ))}
-          </ul>
-        )}
-        {unread > 0 && (
-          <Button variant="ghost" size="sm" onClick={() => markAll(items.map((n) => n.id))}>
-            {t('app.notifications.markAllRead')}
-          </Button>
-        )}
-      </div>
-    </Popover>
+    <>
+      <ScanJobsHost />
+      <Popover
+        trigger={<NotificationsBell count={unread} />}
+        label={t('app.notifications.title')}
+        title={t('app.notifications.title')}
+        align="end"
+        className="w-[380px]"
+      >
+        <div className="flex flex-col gap-2">
+          <p className="px-1 text-xs text-muted">{t('app.notifications.scope')}</p>
+          {items.length === 0 ? (
+            <p className="py-6 text-center text-md text-muted">{t('app.notifications.empty')}</p>
+          ) : (
+            <ul className="m-0 flex max-h-[360px] list-none flex-col overflow-y-auto p-0">
+              {items.map((n) => (
+                <Row key={n.id} item={n} unread={!read.has(n.id)} onOpen={() => void navigate(n.href)} />
+              ))}
+            </ul>
+          )}
+          {unread > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => markAll(items.map((n) => n.id))}>
+              {t('app.notifications.markAllRead')}
+            </Button>
+          )}
+        </div>
+      </Popover>
+    </>
   );
 }

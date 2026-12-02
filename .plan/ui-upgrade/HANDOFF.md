@@ -26,7 +26,7 @@ React + TS + Vite (spike GO); flat 6-item sidebar IA (Overview, Current report, 
 8. Stale local dev servers: ended by the user 2026-12-01 (resolved).
 
 ## Status 2026-12-02
-Phase 0 done, parity audit done (`parity-master.md`), decisions taken (`decisions-2026-12-01.md`), mock-correction pass done and verified, wiring spec written (`phase3-wiring-spec.md`). NEXT: Phase 3 (wire read-mostly screens to the real API: Overview, Exceptions, Products, Audit log; `app.py` serving `/app/` needs the user's OK; Docker Node stage). The checklist below is historical.
+Phase 0 done, parity audit done, decisions taken, correction pass done, wiring spec written, Phase 3 (read-mostly screens live) done and verified locally on feature/ui-upgrade (never pushed). NEXT: Phase 4 (Governance + Admin + Library live: filter rules, memory manager, users, templates, backup/restore) and the user's OK for `app.py` serving `/app/` + Docker Node stage. The checklist below is historical.
 
 ## Proposed next steps (in order)
 A. Finish Phase 0 (item 2: DB backup, tag, the two backend fixes) with the user's approvals; git is already settled (item 1).

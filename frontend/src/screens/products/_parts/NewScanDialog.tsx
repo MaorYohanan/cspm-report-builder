@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { useDataMode } from '../../../api/dataMode';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { Badge, Banner, ProgressBar } from '../../../kit/data';
 import { Button, Checkbox } from '../../../kit/forms';
@@ -8,6 +9,7 @@ import { draftExists, planScanDraft } from '../../../lib/versioning';
 import { WIZ_QUERY_TYPE_BY_ID, WIZ_SUBSCRIPTIONS, loc, type Product, type ScanResult } from '../../../mocks';
 import { ALL_PIPELINE_TYPES, scanPlan } from '../../../mocks/ext-products';
 import { isolate } from './helpers';
+import { LiveScanFlow } from './LiveScanDialog';
 import { forcedScanError, planDuration, type ScanPlan, type ScanStartError } from './scanModel';
 import { ScanResultView } from './ScanResultView';
 import { useProductsStore, versionsFor } from './store';
@@ -27,11 +29,14 @@ const ERROR_KEY: Record<ScanStartError, { title: MessageKey; body: MessageKey }>
   notFound: { title: 'scr.product-scans.err.generic.title', body: 'scr.product-scans.err.generic.body' },
 };
 
+/** What the dialog needs of a product (a full `Product` fits; so does a pipeline row's id / name / subscriptions). */
+type ScanProduct = Pick<Product, 'id' | 'name' | 'subscriptionIds'>;
+
 interface Props {
-  product: Product;
+  product: ScanProduct;
   open: boolean;
   onClose: () => void;
-  /** Opens the draft on the product timeline (the scan's own, or the one that blocks a new scan). */
+  /** Opens the draft on the product timeline (the scan's own, or the one that blocks a new scan). Live: '' when the draft's label is unknown. */
   onOpenDraft: (version: string) => void;
 }
 
@@ -43,7 +48,10 @@ interface Props {
  * only way out is "Close in background" (the scan keeps running on the server).
  */
 export function NewScanDialog({ product, open, onClose, onOpenDraft }: Props) {
-  return open ? <ScanFlow key={product.id} product={product} onClose={onClose} onOpenDraft={onOpenDraft} /> : null;
+  const live = useDataMode() === 'live';
+  if (!open) return null;
+  // Live: the real start-scan + polling flow (LiveScanDialog). Mock: the simulated flow below, driven by the products store.
+  return live ? <LiveScanFlow key={product.id} product={product} onClose={onClose} onOpenDraft={onOpenDraft} /> : <ScanFlow key={product.id} product={product} onClose={onClose} onOpenDraft={onOpenDraft} />;
 }
 
 function ScanFlow({ product, onClose, onOpenDraft }: Omit<Props, 'open'>) {

@@ -1,3 +1,5 @@
+import { todayInAppZone } from '../../../api/adapters';
+import { useDataMode } from '../../../api/dataMode';
 import { useHrefFor } from '../../../app/hrefFor';
 import { useI18n } from '../../../i18n';
 import { Card, EmptyState, EnvChip, RiskTierBadge, Table, type TableColumn } from '../../../kit/data';
@@ -23,6 +25,8 @@ interface ScansTableProps {
 export function ScansTable({ rows, counts, filter, onFilterChange, canWrite, onScan, busyId }: ScansTableProps) {
   const hrefFor = useHrefFor();
   const { t, tp, date } = useI18n();
+  // "N days ago" counts from the real today (app time zone) live, from the frozen sample day in the mock.
+  const today = useDataMode() === 'live' ? todayInAppZone() : TODAY;
   const shown = sortByUrgency(filter === 'all' ? rows : rows.filter((r) => r.status === filter));
 
   const statusDetail = (r: PipelineViewRow): string | null => {
@@ -64,7 +68,7 @@ export function ScansTable({ rows, counts, filter, onFilterChange, canWrite, onS
         r.lastPublishedAt ? (
           <div className="flex flex-col">
             <span className="tabular-nums">{date(r.lastPublishedAt, { dateStyle: 'medium' })}</span>
-            <span className="text-xs text-muted">{tp('scr.overview.scans.ago', daysBetween(r.lastPublishedAt, TODAY))}</span>
+            <span className="text-xs text-muted">{tp('scr.overview.scans.ago', daysBetween(r.lastPublishedAt, today))}</span>
           </div>
         ) : (
           <span className="text-muted" aria-label={t('scr.overview.scans.never')}>
@@ -77,7 +81,12 @@ export function ScansTable({ rows, counts, filter, onFilterChange, canWrite, onS
       header: t('scr.pipeline.col.nextDue'),
       cell: (r) => (r.nextDue ? <span className="tabular-nums">{date(r.nextDue, { dateStyle: 'medium' })}</span> : <span className="text-muted" aria-label={t('scr.overview.scans.never')}>—</span>),
     },
-    { id: 'risk', header: t('scr.overview.scans.col.risk'), cell: (r) => <RiskTierBadge tier={r.tier} score={r.risk} /> },
+    {
+      id: 'risk',
+      header: t('scr.overview.scans.col.risk'),
+      // The risk is the PUBLISHED version's: a product without one has none (not a green "0").
+      cell: (r) => (r.lastPublishedVersion ? <RiskTierBadge tier={r.tier} score={r.risk} /> : <span className="text-muted" aria-label={t('scr.overview.scans.never')}>—</span>),
+    },
     { id: 'owner', header: t('scr.overview.scans.col.owner'), cell: (r) => <span dir="auto">{r.owner}</span> },
     { id: 'env', header: t('scr.overview.scans.col.env'), cell: (r) => <EnvChip env={r.env} /> },
     { id: 'freq', header: t('scr.overview.scans.col.freq'), cell: (r) => <span className="text-muted">{t(`scr.products-registry.freq.${r.frequency}`)}</span> },

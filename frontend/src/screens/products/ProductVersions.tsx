@@ -1,17 +1,21 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
+import { useDataMode } from '../../api/dataMode';
+import { messageKeyOf } from '../../api/errorMessages';
+import { useHrefFor } from '../../app/hrefFor';
+import { classifyVersionError, isNoWorkingReport, useHasWorkingReport, useVersions, type VersionRow as VersionItem } from '../../data';
 import { useI18n } from '../../i18n';
 import { Banner, Card, DeltaText, EmptyState, Skeleton, TIER_BAR, TIER_KEY, type Tier } from '../../kit/data';
 import { Button, ChipGroup } from '../../kit/forms';
 import { Icon } from '../../kit/layout';
 import { alert, confirm, toast } from '../../kit/overlays';
 import { cx } from '../../kit/shared/cx';
-import type { ProductVersion } from '../../mocks';
 import { ProductLayout } from '../_layouts';
 import { StateGate, useProductParam, useReportReadiness, useScreenState } from '../_lib';
 import { LocalIcon } from './_parts/common';
+import { downloadJson } from './_parts/helpers';
 import { SaveVersionCard } from './_parts/SaveVersionCard';
-import { isScanRunning, useProductsStore, versionsFor } from './_parts/store';
+import { isScanRunning, useProductsStore } from './_parts/store';
 import { TierTrendChart } from './_parts/TierTrendChart';
 import { VersionRow, type VersionActions } from './_parts/VersionRow';
 
@@ -36,7 +40,7 @@ function VersionsSkeleton() {
   );
 }
 
-function TrendCard({ published }: { published: ProductVersion[] }) {
+function TrendCard({ published }: { published: VersionItem[] }) {
   const { t, n } = useI18n();
   const recent = published.slice(-TREND_MAX);
   const last = recent[recent.length - 1];
@@ -72,25 +76,36 @@ function TrendCard({ published }: { published: ProductVersion[] }) {
 export function ProductVersions() {
   const { t, n } = useI18n();
   const navigate = useNavigate();
+  const live = useDataMode() === 'live';
+  const hrefFor = useHrefFor();
   const { canWrite, isAdmin } = useScreenState();
-  const { product: fixtureProduct } = useProductParam();
-  const product = useProductsStore((s) => s.products.find((p) => p.id === fixtureProduct.id)) ?? fixtureProduct;
-  const allVersions = useProductsStore((s) => s.versions);
-  const saveVersion = useProductsStore((s) => s.saveVersion);
-  const publishVersion = useProductsStore((s) => s.publishVersion);
-  const deleteVersion = useProductsStore((s) => s.deleteVersion);
-  // The publish pre-check reuses the report's ONE readiness model (legacy: "report details incomplete, continue?").
+  const { summary, productId } = useProductParam();
+  const vs = useVersions(productId);
+  const hasReport = useHasWorkingReport();
+  // The publish pre-check reuses the report's ONE readiness model (legacy: "report details incomplete, continue?"). It reads the
+  // working report of the report workspace, which is not wired to the API yet: live mode skips it instead of judging demo data.
   const readiness = useReportReadiness('export');
   const [filter, setFilter] = useState<string[]>([]);
   const focus = useSearchParams()[0].get('focus');
 
-  const versions = useMemo(() => versionsFor(allVersions, product.id), [allVersions, product.id]);
+  const versions = useMemo(() => vs.data ?? [], [vs.data]);
   const published = versions.filter((v) => v.status === 'published');
   const drafts = versions.filter((v) => v.status === 'draft');
   const newestFirst = [...versions].reverse();
   const shown = filter.length === 0 ? newestFirst : newestFirst.filter((v) => v.status === filter[0]);
   const latest = versions[versions.length - 1];
-  const scanRunning = useProductsStore((s) => isScanRunning(s.scans, product.id));
+  // Mock only: the live API does not expose a running scan, the server answers 409 to a delete instead.
+  const scanRunning = useProductsStore((s) => !live && !!productId && isScanRunning(s.scans, productId));
+  const pid = productId ?? '';
+  const fail = (e: unknown) => toast.error(t(messageKeyOf(e)));
+
+  const showBlocked = (v: VersionItem, why: 'published' | 'scanRunning') =>
+    alert({
+      title: t('scr.product-versions.delete.blockedTitle', { version: v.version }),
+      message: why === 'published' ? [t('scr.product-versions.delete.blocked409'), t('scr.product-versions.delete.blockedHint')] : [t('scr.product-versions.delete.scanRunning409'), t('scr.product-versions.delete.scanRunningHint')],
+      tone: 'error',
+      okLabel: t('scr.product-versions.delete.ok'),
+    });
 
   const actions: VersionActions = {
     canWrite,
@@ -104,16 +119,32 @@ export function ProductVersions() {
         cancelLabel: t('common.cancel'),
       });
       if (!ok) return;
+      if (live) {
+        // The report workspace cannot receive a stored version yet: say so instead of claiming it was loaded.
+        toast.info(t('scr.product-pages.live.pending.load'));
+        return;
+      }
       toast.success(t('scr.product-versions.toast.loaded', { version: v.version }));
-      void navigate(`/mock/report/findings?product=${product.id}`);
+      void navigate(hrefFor('report-findings', { productId: pid }));
     },
     onCompare: (v) => {
-      const idx = versions.findIndex((x) => x.id === v.id);
+      const idx = versions.findIndex((x) => x.version === v.version);
       const base = idx > 0 ? versions[idx - 1] : versions[idx + 1];
       const [from, to] = idx > 0 ? [base?.version, v.version] : [v.version, base?.version];
-      void navigate(`/mock/products/compare?product=${product.id}&from=${from ?? v.version}&to=${to ?? v.version}`);
+      void navigate(hrefFor('product-compare', { productId: pid, from: from ?? v.version, to: to ?? v.version }));
     },
-    onJson: (v) => toast.info(t('scr.product-versions.toast.json', { name: `v${v.version}.json` })),
+    onJson: async (v) => {
+      if (!live) {
+        toast.info(t('scr.product-versions.toast.json', { name: `v${v.version}.json` }));
+        return;
+      }
+      try {
+        downloadJson(`v${v.version}.json`, await vs.actions.loadRaw(v.version));
+        toast.success(t('scr.product-versions.toast.json', { name: `v${v.version}.json` }));
+      } catch (e) {
+        fail(e);
+      }
+    },
     // Legacy client path: the stored snapshot REPLACES the working report, the client builds the HTML and /api/render-pdf renders it.
     // No server endpoint for a stored version exists and the PDF generator is untouched.
     onPdf: async (v) => {
@@ -125,11 +156,15 @@ export function ProductVersions() {
         cancelLabel: t('common.cancel'),
       });
       if (!ok) return;
+      if (live) {
+        toast.info(t('scr.product-pages.live.pending.pdf'));
+        return;
+      }
       toast.info(v.status === 'draft' ? t('scr.product-versions.toast.pdfDraft', { version: v.version }) : t('scr.product-versions.toast.pdf', { version: v.version }));
     },
     onPublish: async (v) => {
       // Legacy pre-check (products.js ~:702): warn first when the report details are incomplete, then ask to publish.
-      if (readiness.blockers + readiness.warnings > 0) {
+      if (!live && readiness.blockers + readiness.warnings > 0) {
         const proceed = await confirm({
           title: t('scr.product-versions.publish.detailsTitle'),
           message: t('scr.product-versions.publish.detailsBody', { count: n(readiness.blockers + readiness.warnings) }),
@@ -145,13 +180,18 @@ export function ProductVersions() {
         cancelLabel: t('common.cancel'),
       });
       if (!ok) return;
-      publishVersion(v.id);
-      toast.success(t('scr.product-versions.toast.published', { version: v.version }));
+      try {
+        await vs.actions.publish(v.version);
+        toast.success(t('scr.product-versions.toast.published', { version: v.version }));
+      } catch (e) {
+        if (classifyVersionError('publish', e) === 'alreadyPublished') toast.error(t('scr.product-pages.live.publish.already', { version: v.version }));
+        else fail(e);
+      }
     },
     onDelete: async (v) => {
       if (v.status === 'published') {
         // The API answers 409: published versions are immutable and cannot be deleted.
-        await alert({ title: t('scr.product-versions.delete.blockedTitle', { version: v.version }), message: [t('scr.product-versions.delete.blocked409'), t('scr.product-versions.delete.blockedHint')], tone: 'error', okLabel: t('scr.product-versions.delete.ok') });
+        await showBlocked(v, 'published');
         return;
       }
       const ok = await confirm({
@@ -162,28 +202,41 @@ export function ProductVersions() {
         cancelLabel: t('common.cancel'),
       });
       if (!ok) return;
-      const res = deleteVersion(v.id);
-      if (res.ok) {
+      try {
+        await vs.actions.remove(v.version);
         toast.success(t('scr.product-versions.toast.deleted', { version: v.version }));
-      } else if (res.reason === 'scanRunning') {
-        // 409: a scan of this product is still running (it holds the write lock); wait for it to finish.
-        await alert({ title: t('scr.product-versions.delete.blockedTitle', { version: v.version }), message: [t('scr.product-versions.delete.scanRunning409'), t('scr.product-versions.delete.scanRunningHint')], tone: 'error', okLabel: t('scr.product-versions.delete.ok') });
+      } catch (e) {
+        const why = classifyVersionError('delete', e);
+        // 409: published in the meantime, or a scan of this product is still running (it holds the write lock).
+        if (why === 'published' || why === 'scanRunning') await showBlocked(v, why);
+        else fail(e);
       }
     },
   };
 
-  const save = (kind: 'major' | 'minor' | 'draft', note: string) => {
-    const res = saveVersion(product.id, kind, note);
-    if (res.ok) toast.success(kind === 'draft' ? t('scr.product-versions.toast.draftUpdated', { version: res.version }) : t('scr.product-versions.toast.saved', { version: res.version }));
-    // A 409 / 400 can only happen when the list changed under the form (the card hides the illegal choices): show the server copy.
-    else toast.error(res.reason === 'draft_exists' ? t('scr.product-versions.save.draftExists409') : t('scr.product-versions.save.noDraft400'));
+  /** Resolves `false` when the save failed (the card keeps the typed notes). */
+  const save = async (kind: 'major' | 'minor' | 'draft', note: string): Promise<boolean> => {
+    try {
+      const { version } = await vs.actions.save(kind, note);
+      toast.success(kind === 'draft' ? t('scr.product-versions.toast.draftUpdated', { version }) : t('scr.product-versions.toast.saved', { version }));
+      return true;
+    } catch (e) {
+      // A 409 / 400 can only happen when the list changed under the form (the card hides the illegal choices): the list has been re-read.
+      const why = classifyVersionError('save', e);
+      if (isNoWorkingReport(e)) toast.error(t('scr.product-pages.live.save.noReport'));
+      else if (why === 'draftExists') toast.error(t('scr.product-versions.save.draftExists409'));
+      else if (why === 'noDraft') toast.error(t('scr.product-versions.save.noDraft400'));
+      else if (why === 'conflict') toast.error(t('scr.product-pages.live.save.conflict'));
+      else fail(e);
+      return false;
+    }
   };
 
   // Legacy "new check": prefill the Wiz import with the product's first subscription; warn when there is none.
   const startCheck = () => {
-    const firstSub = product.subscriptionIds[0];
+    const firstSub = summary?.subscriptionIds[0];
     if (!firstSub) toast.warning(t('scr.product-versions.newCheckNoSubs'));
-    void navigate(`/mock/report/wiz-import?product=${product.id}&prefill=1${firstSub ? `&sub=${encodeURIComponent(firstSub)}` : ''}`);
+    void navigate(hrefFor('report-wiz-import', { productId: pid, prefill: '1', ...(firstSub ? { sub: firstSub } : {}) }));
   };
   const checkButton = canWrite ? (
     <Button variant="secondary" iconStart={<LocalIcon name="play" />} onClick={startCheck}>
@@ -194,9 +247,11 @@ export function ProductVersions() {
   return (
     <ProductLayout width="wide" actions={checkButton}>
       <StateGate
+        status={vs.status}
+        error={vs.error}
         isEmpty={versions.length === 0}
         skeleton={<VersionsSkeleton />}
-        onRetry={() => void navigate(0)}
+        onRetry={live ? vs.refetch : () => void navigate(0)}
         empty={{
           icon: 'products',
           title: t('scr.product-versions.empty.title'),
@@ -210,7 +265,15 @@ export function ProductVersions() {
       >
         <div className="flex flex-col gap-6">
           <div className={cx('grid gap-4', canWrite ? 'grid-cols-[minmax(0,5fr)_minmax(0,6fr)]' : 'grid-cols-1')}>
-            {canWrite && <SaveVersionCard key={`${latest?.id ?? 'none'}-${latest?.status ?? ''}`} latest={latest} summary={{ findings: product.openFindings, risk: product.risk, tier: product.tier }} onSave={save} />}
+            {canWrite && (
+              <SaveVersionCard
+                key={`${latest?.version ?? 'none'}-${latest?.status ?? ''}`}
+                latest={latest}
+                {...(summary && summary.openFindings !== undefined ? { summary: { findings: summary.openFindings, risk: summary.risk, tier: summary.tier } } : {})}
+                {...(live && !hasReport ? { blockedReason: t('scr.product-pages.live.save.noReport') } : {})}
+                onSave={save}
+              />
+            )}
             <TrendCard published={published} />
           </div>
 
@@ -230,9 +293,7 @@ export function ProductVersions() {
                 ]}
               />
             </div>
-            {scanRunning && (
-              <Banner tone="info">{t('scr.product-versions.scanRunning')}</Banner>
-            )}
+            {scanRunning && <Banner tone="info">{t('scr.product-versions.scanRunning')}</Banner>}
             <p aria-live="polite" className="sr-only">
               {t('scr.product-versions.timeline.count', { count: n(shown.length) })}
             </p>
@@ -243,7 +304,7 @@ export function ProductVersions() {
             ) : (
               <ol aria-label={t('scr.product-versions.timeline.title')} className="ms-3 flex flex-col gap-3 border-s border-hairline-strong ps-6">
                 {shown.map((v) => (
-                  <VersionRow key={v.id} version={v} current={v.id === latest?.id} highlight={v.version === focus} actions={actions} />
+                  <VersionRow key={v.version} version={v} current={v.version === latest?.version} highlight={v.version === focus} actions={actions} />
                 ))}
               </ol>
             )}

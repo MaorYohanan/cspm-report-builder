@@ -1,22 +1,25 @@
+import { useDataMode } from '../../../api/dataMode';
+import type { MemoryEntryLive } from '../../../api/domain';
 import { useI18n } from '../../../i18n';
 import { IdPill, KeyValueList } from '../../../kit/data';
 import { Button } from '../../../kit/forms';
 import { Drawer } from '../../../kit/overlays';
 import { memoryKind } from '../../../lib/memoryKinds';
 import { memoryTitle } from '../../../mocks/ext-products';
-import type { MemoryEntry } from '../../../mocks';
 import { SOURCE_KEY } from './helpers';
 import { ImpactNote, KindBadge } from './memoryUi';
 
 export interface MemoryActions {
   canWrite: boolean;
-  onEdit: (e: MemoryEntry) => void;
-  onRemove: (e: MemoryEntry) => void;
+  onEdit: (e: MemoryEntryLive) => void;
+  onRemove: (e: MemoryEntryLive) => void;
 }
 
 /** Detail drawer of one Product Memory entry: facts, carry-forward effect and the row actions. */
-export function MemoryDrawer({ entry, onClose, actions }: { entry: MemoryEntry | null; onClose: () => void; actions: MemoryActions }) {
+export function MemoryDrawer({ entry, onClose, actions }: { entry: MemoryEntryLive | null; onClose: () => void; actions: MemoryActions }) {
   const { t } = useI18n();
+  // The live id is the server key `subscription::title`, which only repeats what the drawer already shows.
+  const showId = useDataMode() !== 'live';
   if (!entry) return null;
   return (
     <Drawer
@@ -24,7 +27,7 @@ export function MemoryDrawer({ entry, onClose, actions }: { entry: MemoryEntry |
       onOpenChange={(o) => !o && onClose()}
       size="md"
       title={t('scr.product-memory.drawer.title')}
-      headerExtra={<IdPill>{entry.id}</IdPill>}
+      {...(showId ? { headerExtra: <IdPill>{entry.id}</IdPill> } : {})}
       description={<span dir="auto">{memoryTitle(entry)}</span>}
       footer={
         actions.canWrite ? (

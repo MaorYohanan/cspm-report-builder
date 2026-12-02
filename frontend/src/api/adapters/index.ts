@@ -22,6 +22,7 @@ import type {
   Session,
   TemplateLive,
   UnmatchedMemory,
+  VersionDetailLive,
   VersionRecord,
 } from '../domain';
 import type {
@@ -39,6 +40,7 @@ import type {
   ScanStatusRaw,
   TemplateRaw,
   UnmatchedMemoryRaw,
+  VersionDetailRaw,
   VersionSummaryRaw,
 } from '../types';
 
@@ -160,6 +162,7 @@ export function adaptPipelineRows(rows: readonly PipelineRowRaw[], today: string
       daysOverdue: nextDue ? dayDiff(nextDue, today) : null,
       nextDue,
       frequency: asFrequency(r.scanFrequency),
+      subscriptionIds: [...r.subscriptionIds],
       risk,
       tier: riskTier(risk),
       trend: [],
@@ -185,6 +188,21 @@ export function adaptVersion(productId: string, v: VersionSummaryRaw): VersionRe
 
 /** The list arrives newest `saved_at` first; screens that want save order (oldest first) get it with `.reverse()` done here. */
 export const adaptVersions = (productId: string, rows: readonly VersionSummaryRaw[]): VersionRecord[] => rows.map((v) => adaptVersion(productId, v)).reverse();
+
+/**
+ * A stored version for the comparison: the findings reduced to `{id, title, severity}`. Findings without an `id` are KEPT here
+ * (the diff skips them like legacy `computeDiff`); a non-string `title` / `severity` becomes "".
+ */
+export function adaptVersionDetail(productId: string, d: VersionDetailRaw): VersionDetailLive {
+  const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+  return {
+    productId,
+    version: d.version,
+    status: d.status,
+    risk: d.riskScore,
+    findings: (Array.isArray(d.findings) ? d.findings : []).map((f) => ({ id: text(f?.id), title: text(f?.title), severity: text(f?.severity).toLowerCase() })),
+  };
+}
 
 /* ------------------------------------------------------------------ scans */
 const adaptUnmatched = (u: UnmatchedMemoryRaw): UnmatchedMemory => ({

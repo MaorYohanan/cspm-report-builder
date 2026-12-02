@@ -127,6 +127,30 @@ export interface SaveVersionRequest {
   snapshot: Record<string, unknown>;
 }
 
+/**
+ * POST /api/generate-diff-summary (viewer; ai.py:304). The Hebrew narrative of a version comparison: there is NO language
+ * parameter (BL-62), so the text is Hebrew whatever the UI language. 501 when no Gemini key is configured, 400 on bad counts,
+ * 502 when the model fails. `model` is optional (an unknown one falls back to the default). Hand-typed from the route code:
+ * POST bodies are not recorded in `__fixtures__`.
+ */
+export interface DiffSummaryRequest {
+  added_count: number;
+  resolved_count: number;
+  changed_count: number;
+  risk_delta: number | null;
+  baseline_risk_score: number | null;
+  target_risk_score: number | null;
+  baseline_version: string;
+  target_version: string;
+  /** At most 5 titles of ADDED findings (the server truncates each to 150 chars). */
+  sample_titles: string[];
+  model?: string;
+}
+export interface DiffSummaryResponse {
+  summary: string;
+  model: string;
+}
+
 /* ------------------------------------------------------------------ exceptions */
 /**
  * One row of GET /api/exceptions (products.py:741): the ACTIVE exceptions of each product's latest PUBLISHED version.

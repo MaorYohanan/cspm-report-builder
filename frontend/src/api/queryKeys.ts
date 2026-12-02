@@ -17,9 +17,13 @@ export const qk = {
   pipeline: ['pipeline'] as const,
   versions: {
     all: ['versions'] as const,
+    /** Everything cached for one product's versions (the list and every stored version). */
+    product: (productId: string) => ['versions', productId] as const,
     list: (productId: string) => ['versions', productId, 'list'] as const,
     detail: (productId: string, version: string) => ['versions', productId, 'detail', version] as const,
   },
+  /** The AI narrative of one version comparison (a POST read: cached per pair, never refetched on focus). */
+  diffSummary: (productId: string, from: string, to: string) => ['diff-summary', productId, from, to] as const,
   scanStatus: (productId: string, snapshotId: number) => ['scan-status', productId, snapshotId] as const,
   exceptions: ['exceptions'] as const,
   memory: (productId: string) => ['memory', productId] as const,
@@ -53,6 +57,9 @@ export const invalidate = {
       qc.invalidateQueries({ queryKey: qk.pipeline }),
       qc.invalidateQueries({ queryKey: qk.exceptions }),
     ]),
+  /** A scan started (a Major draft now exists) or finished (the draft is filled): versions + registry. The pipeline status does NOT move (only a publish does). */
+  scanChanged: (qc: QueryClient, productId: string): Promise<unknown> =>
+    Promise.all([qc.invalidateQueries({ queryKey: qk.versions.list(productId) }), qc.invalidateQueries({ queryKey: qk.products.all })]),
   memoryChanged: (qc: QueryClient, productId: string): Promise<unknown> => qc.invalidateQueries({ queryKey: qk.memory(productId) }),
   session: (qc: QueryClient): Promise<unknown> => qc.invalidateQueries({ queryKey: qk.session }),
 };

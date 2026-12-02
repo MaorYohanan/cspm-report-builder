@@ -1,5 +1,6 @@
 import { AUDIT_ENTITY_TYPES, AUDIT_PAGE, isKnownAuditAction, type AuditDetails, type AuditEntityType } from '../../../lib/auditVocabulary';
-import { TODAY, type AuditEvent } from '../../../mocks';
+import type { AuditEventLive } from '../../../api/domain';
+import { TODAY } from '../../../mocks';
 
 /**
  * The filters of `GET /api/admin/audit-log` (backend/services/audit_service.py `list_events`): exact-match text values
@@ -34,7 +35,7 @@ export const utcDayOf = (iso: string): string => new Date(iso).toISOString().sli
 
 const eq = (value: string | null, wanted: string): boolean => wanted.trim() === '' || value === wanted.trim();
 
-export function matchesFilters(e: AuditEvent, f: AuditFilters): boolean {
+export function matchesFilters(e: AuditEventLive, f: AuditFilters): boolean {
   if (!eq(e.actor, f.actor) || !eq(e.action, f.action) || !eq(e.entity.type, f.entityType) || !eq(e.entity.id, f.entityId) || !eq(e.productId, f.productId) || !eq(e.ip, f.ip)) return false;
   const day = utcDayOf(e.at);
   if (f.from && day < f.from) return false;
@@ -43,7 +44,7 @@ export function matchesFilters(e: AuditEvent, f: AuditFilters): boolean {
 }
 
 export interface AuditPageResult {
-  items: AuditEvent[];
+  items: AuditEventLive[];
   page: number;
   pageSize: number;
   total: number;
@@ -55,7 +56,7 @@ const clamp = (value: number, lo: number, hi: number): number => Math.max(lo, Ma
  * Mock of the audit endpoint: filtered, newest first (timestamp desc, id desc), paged. `pageSize` is clamped to 1..100 like
  * the server (`MAX_PAGE_SIZE`), `page` to >= 1.
  */
-export function queryAudit(events: readonly AuditEvent[], filters: AuditFilters, page: number, pageSize: number = AUDIT_PAGE.default): AuditPageResult {
+export function queryAudit(events: readonly AuditEventLive[], filters: AuditFilters, page: number, pageSize: number = AUDIT_PAGE.default): AuditPageResult {
   const size = clamp(pageSize, 1, AUDIT_PAGE.max);
   const wanted = clamp(page, 1, 1_000_000_000);
   const all = events.filter((e) => matchesFilters(e, filters)).sort((a, b) => (a.at === b.at ? b.id.localeCompare(a.id) : b.at.localeCompare(a.at)));
@@ -66,8 +67,8 @@ export function queryAudit(events: readonly AuditEvent[], filters: AuditFilters,
  * The CSV of "the filtered set": the API has no export endpoint, so it is gathered page by page (100 rows per request, the
  * server maximum) until `total` rows are in. Returns the rows and how many requests it took.
  */
-export function collectAllPages(events: readonly AuditEvent[], filters: AuditFilters): { rows: AuditEvent[]; requests: number } {
-  const rows: AuditEvent[] = [];
+export function collectAllPages(events: readonly AuditEventLive[], filters: AuditFilters): { rows: AuditEventLive[]; requests: number } {
+  const rows: AuditEventLive[] = [];
   let requests = 0;
   for (let page = 1; ; page += 1) {
     const res = queryAudit(events, filters, page, AUDIT_PAGE.max);
@@ -85,14 +86,17 @@ function shiftDay(day: string, delta: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Range of a preset (UTC days, anchored on the mock "today"). */
-export function presetRange(preset: DatePreset): { from: string; to: string } {
-  return { from: preset === 'today' ? TODAY : shiftDay(TODAY, preset === '7d' ? -6 : -29), to: TODAY };
+/** The UTC day of now: the server buckets `date_from` / `date_to` by UTC days, so "today" is the UTC day (live mode). */
+export const utcToday = (now: Date | number = new Date()): string => new Date(now).toISOString().slice(0, 10);
+
+/** Range of a preset (UTC days). `today` defaults to the frozen mock day; live mode passes `utcToday()`. */
+export function presetRange(preset: DatePreset, today: string = TODAY): { from: string; to: string } {
+  return { from: preset === 'today' ? today : shiftDay(today, preset === '7d' ? -6 : -29), to: today };
 }
 
-export function activePreset(f: Pick<AuditFilters, 'from' | 'to'>): DatePreset | null {
+export function activePreset(f: Pick<AuditFilters, 'from' | 'to'>, today: string = TODAY): DatePreset | null {
   for (const p of ['today', '7d', '30d'] as const) {
-    const r = presetRange(p);
+    const r = presetRange(p, today);
     if (f.from === r.from && f.to === r.to) return p;
   }
   return null;
@@ -131,12 +135,12 @@ export const CSV_HEADER = ['time', 'actor', 'action', 'entity_type', 'entity_id'
 
 const detailsCell = (d: AuditDetails): string => (d === null ? '' : typeof d === 'string' ? d : JSON.stringify(d));
 
-export function toCsv(events: readonly AuditEvent[]): string {
+export function toCsv(events: readonly AuditEventLive[]): string {
   const rows = events.map((e) => [e.at, e.actor, e.action, e.entity.type, e.entity.id ?? '', e.productId ?? '', e.ip ?? '', e.userAgent ?? '', detailsCell(e.details)]);
   return [CSV_HEADER.join(','), ...rows.map((r) => r.map(csvCell).join(','))].join('\r\n');
 }
 
-export const csvFileName = (): string => `audit-log-${TODAY}.csv`;
+export const csvFileName = (today: string = TODAY): string => `audit-log-${today}.csv`;
 
 /** Triggers a real browser download (no-op where object URLs do not exist, e.g. jsdom). */
 export function downloadText(name: string, text: string, mime = 'text/csv;charset=utf-8'): boolean {

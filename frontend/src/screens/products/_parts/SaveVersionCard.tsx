@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
 import { Banner, Card, RiskTierBadge, type Tier } from '../../../kit/data';
 import { Button, Field, SegmentedControl, Textarea } from '../../../kit/forms';
@@ -9,8 +9,12 @@ export const NOTE_MAX = VERSION_NOTES_MAX;
 interface Props {
   /** The product's latest version (draft or published) or undefined when it has none: every preview is counted from it. */
   latest: (VersionLike & { note: string }) | undefined;
-  summary: { findings: number; risk: number; tier: Tier };
-  onSave: (kind: VersionSaveKind, note: string) => void;
+  /** What the report to be saved holds. Absent (live, no working report): the "Current report" line is not shown. */
+  summary?: { findings: number; risk: number; tier: Tier };
+  /** Resolve `false` when the save failed: the typed notes are kept. */
+  onSave: (kind: VersionSaveKind, note: string) => void | boolean | Promise<void | boolean>;
+  /** Why saving is impossible right now (live: no working report): shown as a banner, the button is disabled. */
+  blockedReason?: ReactNode;
 }
 
 const labelOf = (latest: Props['latest'], kind: VersionSaveKind): string => {
@@ -23,8 +27,9 @@ const labelOf = (latest: Props['latest'], kind: VersionSaveKind): string => {
  * With a draft open the server refuses a new Major/Minor (409), so the only legal save is "update the draft": Major / Minor
  * are hidden and the reason is stated. Otherwise the next number is previewed from the latest version with the x.9 -> (x+1).0 rollover.
  */
-export function SaveVersionCard({ latest, summary, onSave }: Props) {
+export function SaveVersionCard({ latest, summary, onSave, blockedReason }: Props) {
   const { t, n } = useI18n();
+  const [busy, setBusy] = useState(false);
   const hasDraft = draftExists(latest);
   const [kind, setKind] = useState<'major' | 'minor'>('minor');
   // Updating the draft overwrites its notes, so the field starts with the current ones.
@@ -39,8 +44,16 @@ export function SaveVersionCard({ latest, summary, onSave }: Props) {
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          onSave(saveKind, note.trim());
-          if (!hasDraft) setNote('');
+          if (busy || blockedReason) return;
+          setBusy(true);
+          void (async () => {
+            try {
+              const ok = await onSave(saveKind, note.trim());
+              if (ok !== false && !hasDraft) setNote('');
+            } finally {
+              setBusy(false);
+            }
+          })();
         }}
       >
         {hasDraft ? (
@@ -68,16 +81,23 @@ export function SaveVersionCard({ latest, summary, onSave }: Props) {
             </p>
           </div>
         )}
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-sunken px-3 py-2 text-sm text-muted" data-testid="save-summary">
-          <span className="font-semibold text-heading">{t('scr.product-versions.save.contents')}</span>
-          <span>{t('scr.product-versions.row.findings', { count: n(summary.findings) })}</span>
-          <RiskTierBadge tier={summary.tier} score={summary.risk} />
-        </p>
+        {blockedReason && (
+          <div data-testid="save-blocked">
+            <Banner tone="warning">{blockedReason}</Banner>
+          </div>
+        )}
+        {summary && (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-sunken px-3 py-2 text-sm text-muted" data-testid="save-summary">
+            <span className="font-semibold text-heading">{t('scr.product-versions.save.contents')}</span>
+            <span>{t('scr.product-versions.row.findings', { count: n(summary.findings) })}</span>
+            <RiskTierBadge tier={summary.tier} score={summary.risk} />
+          </p>
+        )}
         <Field label={t('scr.product-versions.save.notes')} showOptional>
           <Textarea rows={2} maxLength={NOTE_MAX} showCounter value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('scr.product-versions.save.notesPlaceholder')} />
         </Field>
         <div className="flex items-center gap-3">
-          <Button type="submit" variant="primary">
+          <Button type="submit" variant="primary" loading={busy} disabled={!!blockedReason}>
             {hasDraft ? t('scr.product-versions.save.submitDraft', { version: next }) : t('scr.product-versions.save.submit', { version: next })}
           </Button>
           <span className="text-xs text-muted">{hasDraft ? t('scr.product-versions.save.draftUpdateNote') : t('scr.product-versions.save.draftNote')}</span>

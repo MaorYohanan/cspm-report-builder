@@ -1,3 +1,4 @@
+import type { MessageKey } from '../../../i18n';
 import { NOW, type Product, type ScanQueryResult, type ScanResult } from '../../../mocks';
 import type { ScanStep } from '../../../mocks/ext-products';
 
@@ -42,4 +43,41 @@ export function buildScanResult(base: Pick<ScanResult, 'id' | 'draftVersion' | '
     draftVersion: base.draftVersion,
     triggeredBy: base.triggeredBy,
   };
+}
+
+/** Title + body (i18n keys) of the banner that explains why a LIVE start-scan failed. The server's own text is never shown. */
+export interface ScanErrorTexts {
+  title: MessageKey;
+  body: MessageKey;
+  /** `draft_exists` is a state to resolve (warning); everything else is a failure (danger). */
+  tone: 'warning' | 'danger';
+}
+
+const GENERIC = 'scr.product-scans.err.generic.title' as const;
+
+/**
+ * ApiError -> banner of the scan dialog: 409 `draft_exists` (finish or delete the active draft), 501 (Wiz not configured),
+ * 400 (not the product's own subscriptions), 429, 404, 403, network; anything else is the generic failure.
+ */
+export function scanErrorTexts(e: unknown): ScanErrorTexts {
+  const err = typeof e === 'object' && e !== null ? (e as { kind?: string; code?: string }) : {};
+  if (err.code === 'draft_exists') return { tone: 'warning', title: 'scr.product-scans.err.draftExists.title', body: 'scr.product-scans.err.draftExists.body' };
+  switch (err.kind) {
+    case 'notConfigured':
+      return { tone: 'danger', title: 'scr.product-scans.err.notConfigured.title', body: 'scr.product-scans.err.notConfigured.body' };
+    case 'network':
+      return { tone: 'danger', title: 'scr.product-scans.err.network.title', body: 'scr.product-scans.err.network.body' };
+    case 'validation':
+      return { tone: 'danger', title: 'scr.product-scans.err.invalidSubs.title', body: 'scr.product-scans.err.invalidSubs.body' };
+    case 'rateLimit':
+      return { tone: 'danger', title: GENERIC, body: 'scr.api.err.rateLimit' };
+    case 'forbidden':
+      return { tone: 'danger', title: GENERIC, body: 'scr.api.err.forbidden' };
+    case 'notFound':
+      return { tone: 'danger', title: GENERIC, body: 'scr.api.err.notFound' };
+    case 'conflict':
+      return { tone: 'danger', title: GENERIC, body: 'scr.api.err.conflict' };
+    default:
+      return { tone: 'danger', title: GENERIC, body: 'scr.product-scans.err.generic.body' };
+  }
 }

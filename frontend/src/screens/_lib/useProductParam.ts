@@ -1,67 +1,79 @@
 import { useMemo } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useDataMode } from '../../api/dataMode';
+import type { ApiError } from '../../api/errors';
 import type { ProductSummary } from '../../api/domain';
 import { useHrefFor } from '../../app/hrefFor';
-import { useProducts } from '../../data';
+import { useProducts, type DataStatus } from '../../data';
 import { riskTier, CURRENT_PRODUCT_ID, PRODUCT_BY_ID, type Product } from '../../mocks';
 import { findScreenByPath } from '../registry';
-import { useLocation } from 'react-router';
 
 /**
- * TRANSITION SHIM. The product sub-pages still consume the mock `Product` shape; in live mode it is built from the live
- * summary and every field the API does not have (cloud, description, finding counts) is a neutral placeholder. The Products
- * area work replaces the sub-pages' use of `Product` and deletes this function.
+ * The mock `Product` of the id, for the three shell consumers that only read `id` / `name` (PageLayout trail, ReportLayout, the
+ * command palette). The product PAGES do not use it: they read `summary` (the same `ProductSummary` the registry shows, in both
+ * modes). In live mode the fields the API does not have are neutral placeholders; nothing may display them.
  */
-function summaryToProduct(s: ProductSummary): Product {
+function placeholderProduct(id: string, summary: ProductSummary | undefined): Product {
+  if (!summary) {
+    const known = PRODUCT_BY_ID.get(id);
+    if (known) return known;
+    return placeholderProduct(id, { id, name: id, owner: '', env: '', latestVersion: null, latestStatus: null, risk: 0, tier: 1, lastChecked: null, lastPublishedAt: null, lastPublishedVersion: null, draftExists: false, scanFrequency: 'quarterly', scanStatus: 'noScans', nextDue: null, daysOverdue: null, subscriptionIds: [] });
+  }
   return {
-    id: s.id,
-    name: s.name,
+    id: summary.id,
+    name: summary.name,
     description: '',
-    owner: s.owner,
-    ownerEmail: s.ownerEmail ?? '',
-    env: s.env,
-    cloud: 'GCP',
-    version: s.latestVersion ?? '—',
-    risk: s.risk,
-    tier: riskTier(s.risk),
-    lastPublishedAt: s.lastPublishedAt,
-    lastPublishedVersion: s.lastPublishedVersion,
-    draftExists: s.draftExists,
-    scanFrequency: s.scanFrequency,
-    scanStatus: s.scanStatus,
-    subscriptionIds: s.subscriptionIds,
-    openFindings: s.openFindings ?? 0,
-    severity: s.severity ?? { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+    owner: summary.owner,
+    ownerEmail: summary.ownerEmail ?? '',
+    env: summary.env,
+    cloud: (summary.cloud as Product['cloud'] | undefined) ?? 'GCP',
+    version: summary.latestVersion ?? '—',
+    risk: summary.risk,
+    tier: riskTier(summary.risk),
+    lastPublishedAt: summary.lastPublishedAt,
+    lastPublishedVersion: summary.lastPublishedVersion,
+    draftExists: summary.draftExists,
+    scanFrequency: summary.scanFrequency,
+    scanStatus: summary.scanStatus,
+    subscriptionIds: summary.subscriptionIds,
+    openFindings: summary.openFindings ?? 0,
+    severity: summary.severity ?? { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
   };
+}
+
+export interface ProductParam {
+  /** Shell-compat `Product` (id / name are real; see `placeholderProduct`). Product pages use `summary`. */
+  product: Product;
+  /** The product of the address as the registry sees it; `undefined` while loading, or when no such product exists (live). */
+  summary: ProductSummary | undefined;
+  /** State of the product list behind `summary`. */
+  status: DataStatus;
+  error: ApiError | null;
+  refetch: () => void;
+  /** Live: the list answered and the id of the address is not in it. */
+  notFound: boolean;
+  productId: string | null;
+  setProductId: (id: string) => void;
 }
 
 /**
  * Product of a product screen.
  *  - mock: `?product=<id>`, falling back to the current product (payments-platform).
- *  - live: the route param `/products/:productId/...`; the product comes from the live list (a placeholder named after the id
- *    while it loads). On pages without a product param the mock fallback is returned and must be ignored by the page.
+ *  - live: the route param `/products/:productId/...`. On pages without a product param the mock fallback is returned and must be ignored.
  */
-export function useProductParam(): { product: Product; productId: string | null; setProductId: (id: string) => void } {
+export function useProductParam(): ProductParam {
   const mode = useDataMode();
   const params = useParams();
   const [search, setSearch] = useSearchParams();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const hrefFor = useHrefFor();
-  const { data: products } = useProducts();
+  const { data: products, status, error, refetch } = useProducts();
   const live = mode === 'live';
   const id = live ? (params.productId ?? null) : (search.get('product') ?? CURRENT_PRODUCT_ID);
-  const summary = live && id ? products?.find((p) => p.id === id) : undefined;
-
-  const product = useMemo<Product>(() => {
-    if (live && id) {
-      return summary
-        ? summaryToProduct(summary)
-        : { ...summaryToProduct({ id, name: id, owner: '', env: '', latestVersion: null, latestStatus: null, risk: 0, tier: 1, lastChecked: null, lastPublishedAt: null, lastPublishedVersion: null, draftExists: false, scanFrequency: 'quarterly', scanStatus: 'noScans', nextDue: null, daysOverdue: null, subscriptionIds: [] }) };
-    }
-    return PRODUCT_BY_ID.get(id ?? CURRENT_PRODUCT_ID) ?? PRODUCT_BY_ID.get(CURRENT_PRODUCT_ID)!;
-  }, [live, id, summary]);
+  // Mock keeps the legacy fallback (an unknown `?product=` shows the current product); live never invents a product.
+  const summary = useMemo(() => (id ? (products?.find((p) => p.id === id) ?? (live ? undefined : products?.find((p) => p.id === CURRENT_PRODUCT_ID))) : undefined), [products, id, live]);
+  const product = useMemo<Product>(() => placeholderProduct(id ?? CURRENT_PRODUCT_ID, summary), [id, summary]);
 
   const setProductId = (next: string) => {
     if (live) {
@@ -74,5 +86,5 @@ export function useProductParam(): { product: Product; productId: string | null;
     copy.set('product', next);
     setSearch(copy, { replace: true });
   };
-  return { product, productId: id, setProductId };
+  return { product, summary, status, error, refetch, notFound: live && !!id && status === 'ready' && !summary, productId: live ? id : (summary?.id ?? id), setProductId };
 }

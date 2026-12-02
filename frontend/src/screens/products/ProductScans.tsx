@@ -1,5 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import { todayInAppZone } from '../../api/adapters';
+import { useDataMode } from '../../api/dataMode';
+import { useProducts, useProductSummary, useScans } from '../../data';
 import { useI18n } from '../../i18n';
 import { Banner, Card, EmptyState, ProgressBar, Skeleton, Table, type TableColumn } from '../../kit/data';
 import { Button } from '../../kit/forms';
@@ -8,6 +11,8 @@ import { daysBetween, scanDue, scanPeriodDays, TODAY, type ScanResult } from '..
 import { ProductLayout } from '../_layouts';
 import { StateGate, useProductParam, useScreenState } from '../_lib';
 import { LocalIcon, ScanStatusChip } from './_parts/common';
+import { useTimelineHref } from './_parts/helpers';
+import { LiveScanDrawer, LiveScanHistory } from './_parts/LiveScanHistory';
 import { NewScanDialog } from './_parts/NewScanDialog';
 import { ScanDrawer } from './_parts/ScanDrawer';
 import { ScanStatusBadge } from './_parts/ScanResultView';
@@ -40,30 +45,39 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 export function ProductScans() {
   const { t, tp, n, date } = useI18n();
   const navigate = useNavigate();
+  const live = useDataMode() === 'live';
+  const timelineHref = useTimelineHref();
   const { canWrite, isEmpty: forcedEmpty } = useScreenState();
   const { product: fixtureProduct } = useProductParam();
   const product = useProductsStore((s) => s.products.find((p) => p.id === fixtureProduct.id)) ?? fixtureProduct;
+  // Live: the registry data (server-side status, next due, open draft) and the scans started from this tab. Mock: the store, as before.
+  const { status, error, refetch } = useProducts();
+  const summary = useProductSummary(live ? fixtureProduct.id : null);
+  const { data: sessionJobs } = useScans(fixtureProduct.id);
+  const sessionScans = useMemo(() => [...(sessionJobs ?? [])].sort((a, b) => b.startedAt.localeCompare(a.startedAt)), [sessionJobs]);
   const allScans = useProductsStore((s) => s.scans);
   const scanSubs = useProductsStore((s) => s.scanSubs);
   const versions = useProductsStore((s) => s.versions);
   const scans = useMemo(() => (forcedEmpty ? [] : allScans.filter((x) => x.productId === product.id).sort((a, b) => b.startedAt.localeCompare(a.startedAt))), [allScans, product.id, forcedEmpty]);
   const latest = versions.filter((v) => v.productId === product.id).at(-1);
-  const openDraftVersion = latest?.status === 'draft' ? latest.version : null;
+  const openDraftVersion = live ? (summary?.draftExists ? (summary.latestVersion ?? null) : null) : latest?.status === 'draft' ? latest.version : null;
   const [modal, setModal] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
   // The due date derives from the last PUBLISHED version (a scan only creates a draft).
-  const lastScan = forcedEmpty ? null : product.lastPublishedAt;
-  const due = scanDue(lastScan, product.scanFrequency);
-  const periodDays = scanPeriodDays(lastScan, product.scanFrequency);
-  const elapsedDays = lastScan ? daysBetween(lastScan, TODAY) : periodDays;
+  // Live: the server's own status / next due (summary), counted from the real today in the app time zone.
+  const lastScan = forcedEmpty ? null : live ? (summary?.lastPublishedAt ?? null) : product.lastPublishedAt;
+  const due = live && summary ? { status: summary.scanStatus, daysOverdue: summary.daysOverdue, nextDue: summary.nextDue } : scanDue(lastScan, product.scanFrequency);
+  const today = live ? todayInAppZone() : TODAY;
+  const periodDays = live && lastScan && due.nextDue ? daysBetween(lastScan, due.nextDue) : scanPeriodDays(lastScan, product.scanFrequency);
+  const elapsedDays = lastScan ? daysBetween(lastScan, today) : periodDays;
   const dueText =
     due.daysOverdue === null ? t('scr.product-scans.due.never') : due.daysOverdue > 0 ? t('scr.product-scans.due.overdue', { days: n(due.daysOverdue) }) : due.daysOverdue === 0 ? t('scr.product-scans.due.today') : t('scr.product-scans.due.in', { days: n(-due.daysOverdue) });
 
   const openDraft = (version: string) => {
     setModal(false);
     setOpenId(null);
-    void navigate(`/mock/products/versions?product=${product.id}&focus=${version}`);
+    void navigate(timelineHref(product.id, version));
   };
 
   const when = (iso: string) => date(iso, { dateStyle: 'medium', timeStyle: 'short' });
@@ -101,7 +115,7 @@ export function ProductScans() {
         !s.draftVersion ? (
           <span className="text-subtle">—</span>
         ) : versions.some((v) => v.id === `${product.id}@${s.draftVersion}`) ? (
-          <AppLink to={`/mock/products/versions?product=${product.id}&focus=${s.draftVersion}`} className="kit-focus inline-flex items-center gap-1 rounded-sm font-medium text-accent hover:text-accent-hover hover:underline">
+          <AppLink to={timelineHref(product.id, s.draftVersion)} className="kit-focus inline-flex items-center gap-1 rounded-sm font-medium text-accent hover:text-accent-hover hover:underline">
             <span className="font-mono">
               <bdi dir="ltr">v{s.draftVersion}</bdi>
             </span>
@@ -123,7 +137,7 @@ export function ProductScans() {
 
   return (
     <ProductLayout width="wide">
-      <StateGate empty={false} skeleton={<ScansSkeleton />} onRetry={() => void navigate(0)}>
+      <StateGate empty={false} status={status} error={error} skeleton={<ScansSkeleton />} onRetry={live ? refetch : () => void navigate(0)}>
         <div className="flex flex-col gap-5">
           <Card edge={due.status === 'overdue' ? { tier: 4 } : due.status === 'dueThisMonth' ? { tier: 2 } : { tier: 1 }} title={t('scr.product-scans.due.title')} actions={startButton}>
             <div className="flex flex-col gap-4">
@@ -145,7 +159,7 @@ export function ProductScans() {
                 <Fact label={t('scr.product-scans.due.freq')}>{t(`scr.products-registry.freq.${product.scanFrequency}`)}</Fact>
               </dl>
               {openDraftVersion && (
-                <Banner tone="info" action={<AppLink to={`/mock/products/versions?product=${product.id}&focus=${openDraftVersion}`} className="kit-focus rounded-sm font-medium text-accent hover:underline">{t('scr.product-scans.modal.openDraft', { version: openDraftVersion })}</AppLink>}>
+                <Banner tone="info" action={<AppLink to={timelineHref(product.id, openDraftVersion)} className="kit-focus rounded-sm font-medium text-accent hover:underline">{t('scr.product-scans.modal.openDraft', { version: openDraftVersion })}</AppLink>}>
                   {t('scr.product-scans.due.draftOpen', { version: openDraftVersion })}
                 </Banner>
               )}
@@ -153,8 +167,19 @@ export function ProductScans() {
             </div>
           </Card>
 
-          <Card title={t('scr.product-scans.history.title')} subtitle={tp('scr.product-scans.history.subtitle', scans.length)} flush bodyClassName="overflow-hidden rounded-b-lg pt-3">
-            {scans.length === 0 ? (
+          <Card
+            title={t('scr.product-scans.history.title')}
+            subtitle={live ? t('scr.scans.live.history.subtitle') : tp('scr.product-scans.history.subtitle', scans.length)}
+            flush
+            bodyClassName="overflow-hidden rounded-b-lg pt-3"
+          >
+            {live ? (
+              sessionScans.length === 0 ? (
+                <EmptyState icon="clock" title={t('scr.product-scans.empty.title')} hint={t('scr.scans.live.history.emptyHint')} actions={startButton} />
+              ) : (
+                <LiveScanHistory jobs={sessionScans} onOpen={setOpenId} />
+              )
+            ) : scans.length === 0 ? (
               <EmptyState
                 icon="clock"
                 title={t('scr.product-scans.empty.title')}
@@ -168,7 +193,11 @@ export function ProductScans() {
         </div>
       </StateGate>
       <NewScanDialog product={product} open={modal} onClose={() => setModal(false)} onOpenDraft={openDraft} />
-      <ScanDrawer scan={scans.find((s) => s.id === openId) ?? null} onClose={() => setOpenId(null)} onOpenDraft={openDraft} />
+      {live ? (
+        <LiveScanDrawer job={sessionScans.find((j) => j.key === openId) ?? null} onClose={() => setOpenId(null)} onOpenDraft={openDraft} />
+      ) : (
+        <ScanDrawer scan={scans.find((s) => s.id === openId) ?? null} onClose={() => setOpenId(null)} onOpenDraft={openDraft} />
+      )}
     </ProductLayout>
   );
 }

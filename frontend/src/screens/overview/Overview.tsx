@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useDataMode } from '../../api/dataMode';
+import { useHrefFor } from '../../app/hrefFor';
+import { usePipeline } from '../../data';
 import { useI18n } from '../../i18n';
 import { Badge, Skeleton } from '../../kit/data';
 import { Button } from '../../kit/forms';
@@ -10,15 +13,15 @@ import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
 import { NewScanDialog } from '../products/_parts/NewScanDialog';
 import { useTimelineHref } from '../products/_parts/helpers';
-import { useProductsStore } from '../products/_parts/store';
 import { useRetry } from '../report/_parts-import/shared/useRetry';
 import { ActivityFeed } from './_parts/ActivityFeed';
 import { ChartsRow } from './_parts/ChartsRow';
 import { ContinueCard } from './_parts/ContinueCard';
 import { KpiStrip } from './_parts/KpiStrip';
 import { Onboarding } from './_parts/Onboarding';
+import { PipelineKpis } from './_parts/PipelineKpis';
 import { ScansTable } from './_parts/ScansTable';
-import { pipelineRowsFrom, type PipelineViewRow } from './_parts/pipelineRows';
+import type { PipelineViewRow } from './_parts/pipelineRows';
 import type { ScanFilter } from './_parts/scanFilters';
 import { useOverdueMonitor } from './_parts/useOverdueMonitor';
 
@@ -43,18 +46,41 @@ function OverviewSkeleton() {
   );
 }
 
-/** Overview: the landing page. Draft in progress, KPIs, risk context, scans due (with the new-scan flow) and activity. */
+/** Live skeleton: only what the live page shows (status KPIs and the scans table). */
+function LiveOverviewSkeleton() {
+  const { t } = useI18n();
+  return (
+    <div role="status" aria-busy="true" aria-label={t('scr.state.loading')} className="flex flex-col gap-6" data-testid="state-loading">
+      <div className="grid grid-cols-4 gap-4">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-28 rounded-lg" />
+        ))}
+      </div>
+      <Skeleton className="h-96 w-full rounded-lg" />
+    </div>
+  );
+}
+
+const NO_ROWS: PipelineViewRow[] = [];
+
+/**
+ * Overview: the landing page. Mock: draft in progress, KPIs, risk context, scans due (with the new-scan flow) and activity.
+ * Live: the PIPELINE only (status KPIs + the scans table with the real new-scan flow): the report-in-progress hero, the severity
+ * KPIs / charts and the activity feed have no API behind them (decisions 2026-12-01: no audit source for activity), so they are not
+ * drawn from fixtures in the live app.
+ */
 export function Overview() {
   const { t, tp } = useI18n();
   const navigate = useNavigate();
+  const live = useDataMode() === 'live';
+  const hrefFor = useHrefFor();
   const timelineHref = useTimelineHref();
-  const { canWrite, isEmpty } = useScreenState();
+  const { canWrite, isEmpty: forcedEmpty } = useScreenState();
   const retry = useRetry();
-  const products = useProductsStore((s) => s.products);
-  const versions = useProductsStore((s) => s.versions);
-  // Rows come from the products store: status derives from the last PUBLISHED version, so a scan (which only makes a draft)
+  // Rows: status derives from the last PUBLISHED version (server side live, store side mock), so a scan (which only makes a draft)
   // leaves them as they are and a publish moves them.
-  const rows = useMemo<PipelineViewRow[]>(() => pipelineRowsFrom(products, versions), [products, versions]);
+  const pipeline = usePipeline();
+  const rows = pipeline.data ?? NO_ROWS;
   const [filter, setFilter] = useState<ScanFilter>('all');
   const [scanRow, setScanRow] = useState<PipelineViewRow | null>(null);
 
@@ -62,20 +88,21 @@ export function Overview() {
 
   const newReport = async () => {
     const ok = await confirm({ title: t('scr.overview.newReport.title'), message: t('scr.overview.newReport.message'), confirmLabel: t('scr.overview.newReport.confirm') });
-    if (ok) void navigate('/mock/report/details');
+    if (ok) void navigate(hrefFor('report-details'));
   };
 
   const overdue = counts.overdue;
-  const scanProduct = scanRow ? products.find((p) => p.id === scanRow.productId) : undefined;
-  // BL-27: poll every 10 minutes, toast only when the overdue count went up.
-  useOverdueMonitor(overdue, !isEmpty);
+  const ready = pipeline.status === 'ready';
+  const noProducts = ready && rows.length === 0;
+  // BL-27. Mock: this interval monitor. Live: the shell's `useLiveOverdueToast` (the pipeline query itself polls every 10 minutes).
+  useOverdueMonitor(overdue, !forcedEmpty && !live);
 
   return (
     <PageLayout
       width="wide"
       description={t('scr.overview.description')}
       meta={
-        isEmpty ? undefined : overdue > 0 ? (
+        forcedEmpty || noProducts || !ready ? undefined : overdue > 0 ? (
           <Badge tone="danger" icon="alert-triangle">
             {tp('scr.overview.overdueBadge', overdue)}
           </Badge>
@@ -97,10 +124,23 @@ export function Overview() {
           : {}
       }
     >
-      <StateGate onRetry={retry} skeleton={<OverviewSkeleton />} emptySlot={<Onboarding canWrite={canWrite} />}>
+      <StateGate
+        status={pipeline.status}
+        error={pipeline.error}
+        isEmpty={noProducts}
+        onRetry={live ? pipeline.refetch : retry}
+        skeleton={live ? <LiveOverviewSkeleton /> : <OverviewSkeleton />}
+        emptySlot={<Onboarding canWrite={canWrite} />}
+      >
         <div className="flex flex-col gap-6">
-          <ContinueCard canWrite={canWrite} onNewReport={() => void newReport()} />
-          <KpiStrip />
+          {live ? (
+            <PipelineKpis counts={counts} />
+          ) : (
+            <>
+              <ContinueCard canWrite={canWrite} onNewReport={() => void newReport()} />
+              <KpiStrip />
+            </>
+          )}
           <ScansTable
             rows={rows}
             counts={counts}
@@ -115,13 +155,17 @@ export function Overview() {
               setScanRow(row);
             }}
           />
-          <ChartsRow />
-          <ActivityFeed />
+          {!live && (
+            <>
+              <ChartsRow />
+              <ActivityFeed />
+            </>
+          )}
         </div>
       </StateGate>
-      {scanRow && scanProduct && (
+      {scanRow && (
         <NewScanDialog
-          product={scanProduct}
+          product={{ id: scanRow.productId, name: scanRow.name, subscriptionIds: scanRow.subscriptionIds }}
           open
           onClose={() => setScanRow(null)}
           onOpenDraft={(version) => {
@@ -133,4 +177,3 @@ export function Overview() {
     </PageLayout>
   );
 }
-

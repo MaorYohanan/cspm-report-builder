@@ -23,7 +23,15 @@ export const LIVE_ROUTES: Readonly<Record<string, string>> = {
  * "demo data" chip. Area agents add their screen id, one per line, when the screen is wired.
  */
 export const LIVE_WIRED: ReadonlySet<string> = new Set<string>([
+  'overview',
+  'product-scans',
   'products-registry',
+  'product-versions',
+  'product-compare',
+  'product-memory',
+  'product-settings',
+  'gov-exceptions',
+  'admin-audit',
 ]);
 
 const PARAM_RE = /:(\w+)/g;
