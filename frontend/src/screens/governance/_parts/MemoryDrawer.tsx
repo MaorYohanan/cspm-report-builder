@@ -24,9 +24,11 @@ export interface MemoryDrawerProps {
   onClose: () => void;
   canWrite: boolean;
   onRemove: (entry: MemoryEntry) => void;
+  /** Name of the entry's product (live: from the product list). Without it the mock catalogue, then the id, is used. */
+  productName?: string | undefined;
 }
 
-export function MemoryDrawer({ entry, onClose, canWrite, onRemove }: MemoryDrawerProps) {
+export function MemoryDrawer({ entry, onClose, canWrite, onRemove, productName }: MemoryDrawerProps) {
   const { t } = useI18n();
 
   return (
@@ -61,7 +63,7 @@ export function MemoryDrawer({ entry, onClose, canWrite, onRemove }: MemoryDrawe
             </h3>
             <KeyValueList
               items={[
-                { key: 'product', label: t('scr.gov-memory.col.product'), value: <ProductLink id={entry.productId} /> },
+                { key: 'product', label: t('scr.gov-memory.col.product'), value: <ProductLink id={entry.productId} name={productName} /> },
                 { key: 'sub', label: t('scr.gov-memory.drawer.subscription'), value: entry.subscription, mono: true },
                 { key: 'kind', label: t('scr.gov-memory.col.kind'), value: t(`scr.product-memory.kind.${memoryKind(entry.source)}`) },
                 { key: 'source', label: t('scr.gov-memory.col.source'), value: t(`scr.gov-memory.source.${entry.source}`) },

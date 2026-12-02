@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { adaptLibrary } from '../api/adapters';
 import { pickByMode, useDataMode } from '../api/dataMode';
 import type { LibraryFileLive, LibraryListing } from '../api/domain';
@@ -46,10 +47,13 @@ export interface LibraryActions {
 export type LibraryData = DataResult<LibraryListing> & { actions: LibraryActions };
 
 /* ------------------------------------------------------------------ mock implementation */
+const MOCK_RATE_LIMIT_AFTER = 5;
 const notFound = (): ApiError => new ApiError({ status: 404, kind: 'notFound', message: 'File not found' });
 
 function useMockLibrary(): LibraryData {
   const { state } = useScreenState();
+  // `?rate=429` (design and test hook): the mock server starts answering 429 after this many deletes of one bulk run.
+  const rateHook = useSearchParams()[0].get('rate') === '429';
   const [files, setFiles] = useState<LibraryFileLive[]>(() => (state === 'empty' ? [] : [...LIBRARY_FILES]));
   const data = useMemo<LibraryListing>(() => {
     const states = files.filter((f) => f.origin === 'saved-state');
@@ -64,7 +68,15 @@ function useMockLibrary(): LibraryData {
     };
     return {
       remove,
-      removeMany: async (list, options) => toBulkOutcome(await runThrottled(list, remove, { gapMs: 0, ...options })),
+      removeMany: async (list, options) => {
+        let handled = 0;
+        const worker = (file: LibraryFileLive): Promise<void> => {
+          if (rateHook && handled >= MOCK_RATE_LIMIT_AFTER) return Promise.reject(new ApiError({ status: 429, kind: 'rateLimit', message: 'Too many requests' }));
+          handled += 1;
+          return remove(file);
+        };
+        return toBulkOutcome(await runThrottled(list, worker, { gapMs: 0, ...options }));
+      },
       upload: (picked) => {
         const added: LibraryFileLive[] = picked.map((file, i) => ({ id: `lib-up-${Date.now()}-${i}`, name: file.name, kind: 'state', origin: 'saved-state', sizeBytes: file.size }));
         setFiles((prev) => [...added, ...prev]);
@@ -73,7 +85,7 @@ function useMockLibrary(): LibraryData {
       download: (file) => Promise.resolve({ filename: file.name, blob: new Blob([], { type: 'application/octet-stream' }) }),
       loadState: () => Promise.resolve({}),
     };
-  }, [files]);
+  }, [files, rateHook]);
   return { ...readyResult(data), actions };
 }
 

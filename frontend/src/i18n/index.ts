@@ -23,12 +23,14 @@ import heScrProducts from './screens-products.he.json';
 import enScrProducts from './screens-products.en.json';
 import heScrGovernanceAdmin from './screens-governance-admin.he.json';
 import enScrGovernanceAdmin from './screens-governance-admin.en.json';
+import heScrPhase4Gov from './screens-phase4-gov.he.json';
+import enScrPhase4Gov from './screens-phase4-gov.en.json';
 // Navigation structure (section tabs, related links, not-found, demo tools): owned by the navigation work, see .plan/ui-upgrade/navigation-map.md.
 import heScrNav from './screens-nav.he.json';
 import enScrNav from './screens-nav.en.json';
 
-const he = { ...heCore, ...heKitForms, ...heKitOverlays, ...heKitData, ...heKitLayout, ...heScrShared, ...heScrReportCore, ...heScrImportExport, ...heScrProducts, ...heScrGovernanceAdmin, ...heScrNav };
-const en = { ...enCore, ...enKitForms, ...enKitOverlays, ...enKitData, ...enKitLayout, ...enScrShared, ...enScrReportCore, ...enScrImportExport, ...enScrProducts, ...enScrGovernanceAdmin, ...enScrNav };
+const he = { ...heCore, ...heKitForms, ...heKitOverlays, ...heKitData, ...heKitLayout, ...heScrShared, ...heScrReportCore, ...heScrImportExport, ...heScrProducts, ...heScrGovernanceAdmin, ...heScrPhase4Gov, ...heScrNav };
+const en = { ...enCore, ...enKitForms, ...enKitOverlays, ...enKitData, ...enKitLayout, ...enScrShared, ...enScrReportCore, ...enScrImportExport, ...enScrProducts, ...enScrGovernanceAdmin, ...enScrPhase4Gov, ...enScrNav };
 
 /*
  * Typed custom i18n (~70 lines) instead of react-i18next. Reasons: he.json is the key source, so `t('typo')` is a

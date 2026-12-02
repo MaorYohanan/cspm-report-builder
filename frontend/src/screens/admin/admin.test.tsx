@@ -122,7 +122,8 @@ describe('Templates', () => {
     for (const label of ['Template name', 'Category', 'Severity', 'Finding title', 'Description', 'Impact', 'Recommendations']) {
       expect(within(dialog).getByLabelText(new RegExp(`^${label}`)), label).toBeInTheDocument();
     }
-    expect(within(dialog).getByRole('switch', { name: /Template is active/ })).toBeChecked();
+    // The server creates every template active: the switch exists only when editing one.
+    expect(within(dialog).queryByRole('switch', { name: /Template is active/ })).toBeNull();
     const preview = within(dialog).getByTestId('picker-preview');
     expect(preview.textContent).toContain('★');
     fireEvent.change(within(dialog).getByLabelText(/^Template name/), { target: { value: 'My template' } });
@@ -148,18 +149,22 @@ describe('Templates', () => {
     expect(screen.getByText('Brand new template')).toBeInTheDocument();
   });
 
-  it('toggle, duplicate (opens the copy, disabled) and delete (confirm)', async () => {
+  it('toggle, duplicate (a NEW prefilled template: nothing is saved yet, always active) and delete (confirm)', async () => {
     const { user } = open();
     const first = FULL_TEMPLATES[0];
     const sw = screen.getByRole('switch', { name: `Enable the template ${first?.name}` });
     expect(sw).toBeChecked();
     await user.click(sw);
     expect(sw).not.toBeChecked();
+    const before = screen.getAllByRole('switch').length;
     await user.click(screen.getByRole('button', { name: `Duplicate the template ${first?.name}` }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit template' });
+    const dialog = await screen.findByRole('dialog', { name: 'New template' });
     expect(within(dialog).getByLabelText(/^Template name/)).toHaveValue(`${first?.name} (copy)`);
-    expect(within(dialog).getByRole('switch', { name: /Template is active/ })).not.toBeChecked();
+    expect(within(dialog).getByText(/This is a copy/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('switch', { name: /Template is active/ })).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New template' })).toBeNull());
+    expect(screen.getAllByRole('switch')).toHaveLength(before); // no row was added
     await user.click(screen.getByRole('button', { name: `Delete the template ${first?.name}` }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: `Delete the template ${first?.name}` })).toBeNull());
@@ -341,9 +346,11 @@ describe('Backup', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Restore and replace all data?' });
     await user.type(within(dialog).getByRole('textbox'), 'RESTORE');
     await user.click(within(dialog).getByRole('button', { name: 'Restore and replace current data' }));
-    const reasons = await screen.findByTestId('reject-reasons', {}, { timeout: 5000 });
-    expect(reasons).toHaveTextContent(/path traversal/);
-    expect(screen.getByText('Nothing was restored and the current data is unchanged.')).toBeInTheDocument();
+    // The real server sends one sentence per failure and no code: the screen can only say "rejected, nothing changed" (no per-reason list).
+    expect(await screen.findByText('The server rejected the file', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText(/Nothing was changed/)).toBeInTheDocument();
+    expect(screen.queryByTestId('reject-reasons')).toBeNull();
+    expect(screen.queryByText(/path traversal/)).toBeNull();
   }, 20000);
 
   it('restore needs the typed word RESTORE, then one spinner (no steps, no counts) and a success state without a sign-out claim', async () => {
@@ -367,10 +374,10 @@ describe('Backup', () => {
     expect(screen.queryByText(/Validate the file|Clear tables|Load rows/)).toBeNull();
     expect(await screen.findByText('The restore is complete', {}, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.queryByText(/every session|everyone is signed out|sign in again/i)).toBeNull();
-    expect(screen.getByText(/recorded in the audit log/)).toBeInTheDocument();
+    expect(screen.getByText(/restore was recorded in the audit log/)).toBeInTheDocument();
   }, 20000);
 
-  it('a restore that fails reports the rollback', async () => {
+  it('a restore that fails says to check the data and never claims a rollback', async () => {
     const { user } = open();
     await chooseSample(user, 'Fails midway');
     await user.click(screen.getByRole('button', { name: 'Restore from backup…' }));
@@ -378,7 +385,9 @@ describe('Backup', () => {
     await user.type(within(dialog).getByRole('textbox'), 'RESTORE');
     await user.click(within(dialog).getByRole('button', { name: 'Restore and replace current data' }));
     expect(await screen.findByText('The restore failed', {}, { timeout: 8000 })).toBeInTheDocument();
-    expect(screen.getByText(/rolled back/)).toBeInTheDocument();
+    expect(screen.getByText(/check the data before trying again/)).toBeInTheDocument();
+    expect(screen.queryByText(/rolled back|rollback/i)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reload the page' })).toBeInTheDocument();
   }, 20000);
 
   it('states the real limits and consequences: 50 MB compressed, no "everyone is signed out", the audit log is kept', () => {
@@ -386,7 +395,7 @@ describe('Backup', () => {
     expect(screen.getByText(/up to 50 MB compressed \(500 MB once extracted, 100 files at most\)/)).toBeInTheDocument();
     expect(screen.getByText(/A backup ZIP file, up to 50 MB/)).toBeInTheDocument();
     expect(screen.getByText(/audit log is not overwritten/)).toBeInTheDocument();
-    expect(screen.getByText(/not in the restored users table \(possibly you\) are signed out on their next request/)).toBeInTheDocument();
+    expect(screen.getByText(/The users table is replaced too\. Anyone whose email is not in the backup \(possibly you\) is signed out on their next request/)).toBeInTheDocument();
     expect(screen.queryByText(/Every signed-in user is signed out|up to 500 MB/)).toBeNull();
     expect(screen.queryByText(/every session/i)).toBeNull();
   });

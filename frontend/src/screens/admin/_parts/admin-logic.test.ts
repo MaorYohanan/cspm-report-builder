@@ -4,7 +4,7 @@ import { messages } from '../../../i18n';
 import { AUDIT_EVENTS, USERS, type AuditEvent, type UserRecord } from '../../../mocks';
 import { RESTORE_LIMITS } from '../../../mocks/ext-governance-admin';
 import { CSV_HEADER, NO_FILTERS, activePreset, collectAllPages, csvCell, detailsView, hasFindingDeleteCaveat, hasRangeError, isFiltered, isKnownEntityType, matchesFilters, presetRange, queryAudit, toCsv } from './audit';
-import { BACKUP_EXCLUDED, CONFIRM_WORD, backupFileName, clientCheck, confirmMatches, lastBackupEvent, serverVerdict } from './backup';
+import { BACKUP_EXCLUDED, CONFIRM_WORD, backupFileName, confirmMatches, lastBackupEvent, restoreOutcome, serverVerdict } from './backup';
 import { validateTemplate, EMPTY_TEMPLATE } from './templates';
 import { ME_ID, emailProblem, guardUserChange } from './users';
 
@@ -170,9 +170,16 @@ describe('backup and restore logic', () => {
 
   it('uses the 50 MB upload cap (compressed), not the 500 MB extracted cap, as the file limit', () => {
     expect(RESTORE_LIMITS.maxUploadBytes).toBe(50 * 1024 * 1024);
-    expect(clientCheck('b.zip', RESTORE_LIMITS.maxUploadBytes)).toEqual({ ok: true });
-    expect(clientCheck('b.zip', RESTORE_LIMITS.maxUploadBytes + 1)).toEqual({ ok: false, reason: 'uploadTooBig' });
-    expect(clientCheck('b.txt', 10)).toEqual({ ok: false, reason: 'notZip' });
+  });
+
+  it('classifies a failed restore by what the API can say: rejected / refused (nothing changed), failed / unknown (not known), partial (data restored)', () => {
+    expect(restoreOutcome({ kind: 'validation', code: 'restore_invalid' })).toBe('rejected');
+    expect(restoreOutcome({ kind: 'server', code: 'restore_failed' })).toBe('failed');
+    expect(restoreOutcome({ kind: 'server', code: 'restore_partial' })).toBe('partial');
+    for (const kind of ['tooLarge', 'forbidden', 'unauthorized', 'rateLimit']) expect(restoreOutcome({ kind })).toBe('refused');
+    expect(restoreOutcome({ kind: 'network' })).toBe('unknown');
+    expect(restoreOutcome(new Error('x'))).toBe('unknown');
+    expect(restoreOutcome(null)).toBe('unknown');
   });
 
   it('the server verdict (mock) accepts a good archive and rejects every unsafe one with its reason', () => {

@@ -8,8 +8,9 @@ import { BackupPanel } from './_parts/BackupPanel';
 import { RestorePanel } from './_parts/RestorePanel';
 
 export function Backup() {
+  const { t } = useI18n();
   return (
-    <AdminGate>
+    <AdminGate description={t('scr.admin-backup.description')} skeleton={<BackupSkeleton label={t('scr.state.loading')} />}>
       <BackupScreen />
     </AdminGate>
   );

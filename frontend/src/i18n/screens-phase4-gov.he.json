@@ -1,0 +1,19 @@
+{
+  "scr.gov-filter-rules.live.malformed": "כלל פגום: מדלגים עליו בסריקות",
+  "scr.gov-filter-rules.live.malformedHint": "התבנית השמורה אינה בפורמט הצפוי. ערכו את הכלל כדי לתקן אותו, או מחקו אותו.",
+  "scr.gov-filter-rules.live.bulk.failed": "{count} כללים לא שונו",
+  "scr.gov-filter-rules.live.bulk.stopped": "הפעולה נעצרה: שונו {done} מתוך {total} כללים",
+  "scr.gov-filter-rules.live.bulk.stoppedHint": "הכללים שלא טופלו נשארו מסומנים. המתינו דקה ונסו שוב.",
+  "scr.gov-memory.live.failed.title_one": "לא ניתן היה לקרוא את הזיכרון של מוצר אחד",
+  "scr.gov-memory.live.failed.title_two": "לא ניתן היה לקרוא את הזיכרון של שני מוצרים",
+  "scr.gov-memory.live.failed.title_other": "לא ניתן היה לקרוא את הזיכרון של {count} מוצרים",
+  "scr.gov-memory.live.failed.body": "הרשימה שלמטה חלקית: חסרים בה {names}.",
+  "scr.gov-memory.live.partial.title": "ההסרה לא הסתיימה",
+  "scr.gov-memory.live.partial.body": "רשומות שהוסרו: {removed}. עדיין לא הוסרו: {left}.",
+  "scr.gov-memory.live.partial.rateHint": "השרת מאפשר 30 שינויים בדקה בכל המערכת. המתינו דקה והמשיכו.",
+  "scr.gov-memory.live.partial.failed_one": "לא ניתן היה להסיר רשומה אחת (למשל כי כבר הוסרה). הרשימה מציגה את מה שעדיין שמור.",
+  "scr.gov-memory.live.partial.failed_two": "לא ניתן היה להסיר שתי רשומות (למשל כי כבר הוסרו). הרשימה מציגה את מה שעדיין שמור.",
+  "scr.gov-memory.live.partial.failed_other": "לא ניתן היה להסיר {count} רשומות (למשל כי כבר הוסרו). הרשימה מציגה את מה שעדיין שמור.",
+  "scr.gov-memory.live.partial.continue": "המשך הסרה (נותרו {count})",
+  "scr.gov-memory.live.partial.dismiss": "סגירה"
+}

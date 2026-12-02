@@ -1,7 +1,11 @@
-import type { FullTemplate } from '../../../mocks/ext-governance-admin';
+import type { OrgTemplateInput, OrgTemplateLive } from '../../../api/domain';
 
 /** Editable fields = the fields the API stores (no priority, owner, technical details or policies). */
-export type TemplateDraft = Omit<FullTemplate, 'id' | 'createdAt'>;
+export type TemplateDraft = OrgTemplateInput;
+
+/** The database columns (`FindingTemplate.name` String(200), `.title` String(500)): the server does not check them, Postgres would answer 500. */
+export const NAME_MAX = 200;
+export const TITLE_MAX = 500;
 
 export const EMPTY_TEMPLATE: TemplateDraft = {
   name: '',
@@ -14,7 +18,7 @@ export const EMPTY_TEMPLATE: TemplateDraft = {
   active: true,
 };
 
-export const draftOfTemplate = (t: FullTemplate): TemplateDraft => ({
+export const draftOfTemplate = (t: OrgTemplateLive): TemplateDraft => ({
   name: t.name,
   category: t.category,
   severity: t.severity,
@@ -35,12 +39,12 @@ export interface TemplateErrors {
  * The name must be unique by EXACT match after trimming (the server compares `name == name`, auth.py lines 304 and 354, no case folding).
  * The 200 / 500 length limits are client-side only (the server does not check them) but a longer value would fail in the database.
  */
-export function validateTemplate(draft: TemplateDraft, all: readonly FullTemplate[], ignoreId: string | null): TemplateErrors {
+export function validateTemplate(draft: TemplateDraft, all: readonly Pick<OrgTemplateLive, 'id' | 'name'>[], ignoreId: string | null): TemplateErrors {
   const name = draft.name.trim();
   const title = draft.title.trim();
   return {
-    name: !name ? 'empty' : name.length > 200 ? 'tooLong' : all.some((x) => x.id !== ignoreId && x.name.trim() === name) ? 'duplicate' : null,
-    title: !title ? 'empty' : title.length > 500 ? 'tooLong' : null,
+    name: !name ? 'empty' : name.length > NAME_MAX ? 'tooLong' : all.some((x) => x.id !== ignoreId && x.name.trim() === name) ? 'duplicate' : null,
+    title: !title ? 'empty' : title.length > TITLE_MAX ? 'tooLong' : null,
   };
 }
 

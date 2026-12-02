@@ -1,20 +1,24 @@
-import { useRef, useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { useDataMode } from '../../api/dataMode';
+import type { LibraryFileLive } from '../../api/domain';
+import { messageKeyOf } from '../../api/errorMessages';
+import { isApiError } from '../../api/errors';
+import { useLibrary } from '../../data';
 import { useI18n } from '../../i18n';
 import { Badge, Banner, Card, Skeleton, Tabs } from '../../kit/data';
 import { FileDropZone } from '../../kit/forms';
 import { confirm, toast } from '../../kit/overlays';
-import { LIBRARY_FILES, type LibraryFile, type LibraryKind } from '../../mocks';
 import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
 import { formatBytes } from '../report/_parts-import/shared/format';
 import { useRetry } from '../report/_parts-import/shared/useRetry';
 import { EMPTY_VIEW, type PaneView } from './_parts/constants';
 import { FilesPane } from './_parts/FilesPane';
+import { describeBulkDelete, describeUpload, nameList, readsAsUtf8, removedIds, type Note } from './_parts/outcomes';
 
-const STATE_KINDS: readonly LibraryKind[] = ['state', 'json'];
-const OUTPUT_KINDS: readonly LibraryKind[] = ['pdf', 'zip', 'html', 'csv', 'xlsx'];
 type TabId = 'states' | 'outputs';
+const NO_FILES: readonly LibraryFileLive[] = [];
 
 function LibrarySkeleton() {
   const { t } = useI18n();
@@ -34,15 +38,12 @@ function LibrarySkeleton() {
 
 /** The server caps a request body at 50 MB (`MAX_CONTENT_LENGTH`); `upload-state` accepts report-state JSON only (400 otherwise). */
 const UPLOAD_MAX_BYTES = 50_000_000;
-/** The server allows about 30 changing requests per minute per client (429 after that), so a bulk delete goes one request at a time. */
-const DELETE_GAP_MS = 120;
-/** `?rate=429` (design and test hook): the server starts refusing after this many deletes of a bulk run. */
-const RATE_LIMIT_AFTER = 5;
-const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+const toastNote = (note: Note) => toast[note.tone === 'success' ? 'success' : note.tone === 'warning' ? 'warning' : 'error'](note.text);
 
 /** Upload card: report-state JSON only (the server answers 400 to anything else; a CSV is imported from the Export step, not uploaded here). */
-function UploadCard({ canWrite, onFiles }: { canWrite: boolean; onFiles: (files: File[]) => void }) {
-  const { t } = useI18n();
+function UploadCard({ canWrite, progress, onFiles }: { canWrite: boolean; progress: { done: number; total: number } | null; onFiles: (files: File[]) => void }) {
+  const { t, n } = useI18n();
   const [pending, setPending] = useState<File[]>([]);
   return (
     <Card title={t('scr.library.upload.title')} subtitle={t('scr.library.upload.subtitle')}>
@@ -55,44 +56,68 @@ function UploadCard({ canWrite, onFiles }: { canWrite: boolean; onFiles: (files:
         accept={['.json', 'application/json']}
         multiple
         maxSize={UPLOAD_MAX_BYTES}
-        disabled={!canWrite}
+        disabled={!canWrite || progress !== null}
         hint={t('scr.library.upload.hint')}
         onReject={() => toast.error(t('scr.library.upload.rejected'))}
       />
+      {progress !== null && (
+        <p role="status" aria-live="polite" className="mt-2 text-sm text-muted tabular-nums" data-testid="upload-progress">
+          {t('scr.library.upload.progress', { done: n(progress.done), total: n(progress.total) })}
+        </p>
+      )}
       {!canWrite && <p className="mt-2 text-xs text-muted">{t('scr.library.viewerNote')}</p>}
     </Card>
   );
 }
 
-/**
- * Library: saved report states and generated outputs. Outputs are deleted automatically after 30 days (G9), so the
- * retention is shown up front (notice + a countdown badge per row that turns warning under 7 days).
- */
 export function Library() {
+  const { state } = useScreenState();
+  return <LibraryScreen key={state} />;
+}
+
+/**
+ * Library: saved report states and generated outputs, read through `useLibrary()` (live: `/api/list-states` + `/api/list-outputs`).
+ * The list endpoints return a name, a size and, for a state, the client and report date from the file: nothing else is shown.
+ * Retention is stated generically (the server deletes old outputs when it starts; the period is not exposed by any endpoint).
+ */
+function LibraryScreen() {
   const { t, n, lang } = useI18n();
   const navigate = useNavigate();
+  const mode = useDataMode();
   const { canWrite } = useScreenState();
   const retry = useRetry();
-  const [search] = useSearchParams();
-  const rateHook = search.get('rate') === '429';
+  const source = useLibrary();
+  const { actions } = source;
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  const bulkAbort = useRef<AbortController | null>(null);
+  const uploadAbort = useRef<AbortController | null>(null);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      bulkAbort.current?.abort();
+      uploadAbort.current?.abort();
+    };
+  }, []);
   const [bulkRun, setBulkRun] = useState<{ done: number; total: number } | null>(null);
-  const [files, setFiles] = useState<LibraryFile[]>(() => [...LIBRARY_FILES]);
+  const [uploadRun, setUploadRun] = useState<{ done: number; total: number } | null>(null);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [tab, setTab] = useState<TabId>('outputs');
   const [views, setViews] = useState<Record<TabId, PaneView>>({ states: EMPTY_VIEW, outputs: EMPTY_VIEW });
 
-  const states = files.filter((f) => f.origin === 'saved-state');
-  const outputs = files.filter((f) => f.origin === 'generated');
-  const totalBytes = files.reduce((sum, f) => sum + f.sizeBytes, 0);
+  const listing = source.data;
+  const states = listing?.states ?? NO_FILES;
+  const outputs = listing?.outputs ?? NO_FILES;
+  const totalBytes = [...states, ...outputs].reduce((sum, f) => sum + f.sizeBytes, 0);
   const patch = (id: TabId) => (p: Partial<PaneView>) => setViews((v) => ({ ...v, [id]: { ...v[id], ...p } }));
 
-  const removeIds = (ids: readonly string[]) => {
-    setFiles((all) => all.filter((f) => !ids.includes(f.id)));
-    setViews((v) => ({ states: { ...v.states, selected: new Set() }, outputs: { ...v.outputs, selected: new Set() } }));
-  };
+  const deselect = (ids: ReadonlySet<string>) =>
+    setViews((v) => ({
+      states: { ...v.states, selected: new Set([...v.states.selected].filter((x) => !ids.has(x))) },
+      outputs: { ...v.outputs, selected: new Set([...v.outputs.selected].filter((x) => !ids.has(x))) },
+    }));
 
-  const del = async (f: LibraryFile) => {
+  const del = async (f: LibraryFileLive) => {
     const ok = await confirm({
       danger: true,
       title: t('scr.library.deleteTitle'),
@@ -100,65 +125,106 @@ export function Library() {
       confirmLabel: t('common.delete'),
     });
     if (!ok) return;
-    removeIds([f.id]);
-    toast.success(t('scr.library.deleted', { name: f.name }));
+    try {
+      await actions.remove(f);
+      toast.success(t('scr.library.deleted', { name: f.name }));
+    } catch (e) {
+      // A 404 means somebody else already deleted it: the list re-reads and the row disappears.
+      if (isApiError(e) && e.kind === 'notFound') toast.info(t('scr.library.alreadyGone', { name: f.name }));
+      else toast.error(t(messageKeyOf(e)));
+    }
+    if (alive.current) deselect(new Set([f.id]));
   };
 
   /** One request per file with a short gap (the server rate-limits changing requests); a 429 stops the run and keeps the rest selected. */
-  const bulkDel = async (ids: readonly string[]) => {
+  const bulkDel = async (files: readonly LibraryFileLive[]) => {
     const ok = await confirm({
       danger: true,
-      title: t('scr.library.bulkDeleteTitle', { count: n(ids.length) }),
+      title: t('scr.library.bulkDeleteTitle', { count: n(files.length) }),
       message: [t('scr.library.bulkDeleteBody'), t('scr.library.bulkDeleteRate')],
-      confirmLabel: t('scr.library.bulkDeleteYes', { count: n(ids.length) }),
+      confirmLabel: t('scr.library.bulkDeleteYes', { count: n(files.length) }),
     });
-    if (!ok) return;
-    let done = 0;
-    setBulkRun({ done, total: ids.length });
-    for (const id of ids) {
-      if (rateHook && done >= RATE_LIMIT_AFTER) break;
-      await sleep(DELETE_GAP_MS);
+    if (!ok || bulkRun !== null) return;
+    const run = new AbortController();
+    bulkAbort.current = run;
+    setBulkRun({ done: 0, total: files.length });
+    try {
+      const outcome = await actions.removeMany(files, { signal: run.signal, onProgress: (done, total) => alive.current && setBulkRun({ done, total }) });
       if (!alive.current) return;
-      setFiles((all) => all.filter((f) => f.id !== id));
-      setViews((v) => ({ states: { ...v.states, selected: new Set([...v.states.selected].filter((x) => x !== id)) }, outputs: { ...v.outputs, selected: new Set([...v.outputs.selected].filter((x) => x !== id)) } }));
-      done += 1;
-      setBulkRun({ done, total: ids.length });
+      deselect(removedIds(outcome));
+      const note = describeBulkDelete(outcome, { t, n });
+      if (note) toastNote(note);
+    } catch (e) {
+      toast.error(t(messageKeyOf(e)));
+    } finally {
+      if (alive.current) setBulkRun(null);
     }
-    setBulkRun(null);
-    if (done < ids.length) toast.warning(t('scr.library.bulkRateLimited', { done: n(done), left: n(ids.length - done) }));
-    else toast.success(t('scr.library.bulkDeleted', { count: n(done) }));
   };
 
-  const load = async (f: LibraryFile) => {
+  const load = async (f: LibraryFileLive) => {
     const ok = await confirm({ title: t('scr.library.loadTitle'), message: t('scr.library.loadBody', { name: f.name }), confirmLabel: t('scr.library.load') });
     if (!ok) return;
+    if (mode === 'live') {
+      // The report workspace does not read from the server until it is connected: say so, change nothing, send no request.
+      toast.info(t('scr.library.live.pending.load'));
+      return;
+    }
     toast.success(t('scr.library.loaded', { name: f.name }));
     void navigate('/mock/report/findings');
   };
 
-  const onUpload = (picked: File[]) => {
-    // The library uploads saved states (JSON) only; the CSV path was dropped (the server accepts JSON only).
-    const added: LibraryFile[] = picked
-      .filter((file) => file.name.toLowerCase().endsWith('.json'))
-      .map((file, i) => ({ id: `lib-up-${Date.now()}-${i}`, name: file.name, kind: 'state' as const, origin: 'saved-state' as const, sizeBytes: file.size }));
-    setFiles((all) => [...added, ...all]);
-    toast.success(t('scr.library.uploaded', { count: n(added.length) }));
+  const onUpload = async (picked: File[]) => {
+    if (!canWrite || uploadRun !== null) return;
+    const run = new AbortController();
+    uploadAbort.current = run;
+    setUploadRun({ done: 0, total: picked.length });
+    try {
+      // One file at a time (a state can be tens of MB): a file that is not UTF-8 text would be an HTTP 500 on the server, so it never leaves.
+      const readable: File[] = [];
+      const unreadable: File[] = [];
+      for (const file of picked) (await readsAsUtf8(file) ? readable : unreadable).push(file);
+      if (unreadable.length > 0) toast.error(t('scr.library.upload.notUtf8', { names: nameList(unreadable.map((f) => f.name)) }));
+      if (readable.length === 0 || !alive.current) return;
+      setUploadRun({ done: 0, total: readable.length });
+      const outcome = await actions.upload(readable, { signal: run.signal, onProgress: (done, total) => alive.current && setUploadRun({ done, total }) });
+      for (const note of describeUpload(outcome, { t, n })) toastNote(note);
+    } catch (e) {
+      toast.error(t(messageKeyOf(e)));
+    } finally {
+      if (alive.current) setUploadRun(null);
+    }
   };
 
-  const download = (f: LibraryFile) => toast.info(t('scr.library.downloading', { name: f.name }));
+  const download = async (f: LibraryFileLive) => {
+    if (busy.has(f.id)) return;
+    setBusy((s) => new Set(s).add(f.id));
+    try {
+      const { filename } = await actions.download(f);
+      toast.success(t('scr.library.downloaded', { name: filename }));
+    } catch (e) {
+      toast.error(t(messageKeyOf(e)));
+    } finally {
+      if (alive.current)
+        setBusy((s) => {
+          const next = new Set(s);
+          next.delete(f.id);
+          return next;
+        });
+    }
+  };
 
   const pane = (origin: TabId) => (
     <FilesPane
       origin={origin === 'states' ? 'saved-state' : 'generated'}
       files={origin === 'states' ? states : outputs}
-      kinds={origin === 'states' ? STATE_KINDS : OUTPUT_KINDS}
       view={views[origin]}
       onViewChange={patch(origin)}
       canWrite={canWrite}
       onLoad={(f) => void load(f)}
-      onDownload={download}
+      onDownload={(f) => void download(f)}
       onDelete={(f) => void del(f)}
-      onBulkDelete={(ids) => void bulkDel(ids)}
+      onBulkDelete={(files) => void bulkDel(files)}
+      busyIds={busy}
       bulkRun={bulkRun}
     />
   );
@@ -168,26 +234,41 @@ export function Library() {
       <Banner tone="info" title={t('scr.library.retention.title')}>
         {t('scr.library.retention.generic')}
       </Banner>
-      <UploadCard canWrite={canWrite} onFiles={onUpload} />
+      <UploadCard canWrite={canWrite} progress={uploadRun} onFiles={(files) => void onUpload(files)} />
       <p className="text-center text-md text-muted">{t('scr.library.emptyAll')}</p>
     </div>
   );
+
+  const outputsTotal = listing?.outputsTotal ?? 0;
 
   return (
     <PageLayout
       width="wide"
       description={t('scr.library.description')}
       meta={
-        <>
-          <Badge tone="neutral">{t('scr.library.meta.states', { count: n(states.length) })}</Badge>
-          <Badge tone="neutral">{t('scr.library.meta.outputs', { count: n(outputs.length) })}</Badge>
-          <Badge tone="neutral">{t('scr.library.meta.size', { size: formatBytes(totalBytes, lang) })}</Badge>
-        </>
+        listing && (
+          <>
+            <Badge tone="neutral">{t('scr.library.meta.states', { count: n(states.length) })}</Badge>
+            <Badge tone="neutral">{t('scr.library.meta.outputs', { count: n(outputs.length) })}</Badge>
+            <Badge tone="neutral">{t('scr.library.meta.size', { size: formatBytes(totalBytes, lang) })}</Badge>
+          </>
+        )
       }
     >
-      <StateGate onRetry={retry} skeleton={<LibrarySkeleton />} emptySlot={emptyLibrary} isEmpty={files.length === 0}>
+      <StateGate
+        status={source.status}
+        error={source.error}
+        onRetry={() => {
+          retry();
+          source.refetch();
+        }}
+        skeleton={<LibrarySkeleton />}
+        emptySlot={emptyLibrary}
+        isEmpty={states.length + outputs.length === 0}
+      >
         <div className="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-6">
           <div className="flex min-w-0 flex-col gap-4">
+            {outputsTotal > outputs.length && <Banner tone="warning">{t('scr.library.truncated', { total: n(outputsTotal), shown: n(outputs.length) })}</Banner>}
             <Tabs
               label={t('scr.library.tabs')}
               value={tab}
@@ -199,7 +280,7 @@ export function Library() {
             />
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            <UploadCard canWrite={canWrite} onFiles={onUpload} />
+            <UploadCard canWrite={canWrite} progress={uploadRun} onFiles={(files) => void onUpload(files)} />
             <Card title={t('scr.library.keep.title')}>
               <ul className="flex flex-col gap-2 text-sm text-muted">
                 <li>{t('scr.library.keep.states')}</li>

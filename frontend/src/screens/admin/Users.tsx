@@ -1,9 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
+import type { UserLive } from '../../api/domain';
+import { messageKeyOf } from '../../api/errorMessages';
+import { isApiError } from '../../api/errors';
+import { useUsers } from '../../data';
 import { useI18n, type MessageKey } from '../../i18n';
 import { Badge, Card, EmptyState } from '../../kit/data';
 import { Button, ChipGroup, Field, IconButton, Input, SearchField, Select } from '../../kit/forms';
 import { Tooltip, alert, confirm, toast } from '../../kit/overlays';
-import { ROLES, USERS, type Role, type UserRecord } from '../../mocks';
+import { ROLES, type Role } from '../../mocks';
 import { PageLayout } from '../_layouts';
 import { StateGate } from '../_lib';
 import { GIcon } from '../governance/_parts/common/GIcon';
@@ -14,18 +18,20 @@ import { usePagedSorted, useRetry } from '../governance/_parts/common/hooks';
 import { useScreenState } from '../_lib';
 import { AdminGate } from './_parts/AdminGate';
 import { RoleHelp } from './_parts/RoleHelp';
-import { ME_ID, emailProblem, guardUserChange } from './_parts/users';
+import { emailProblem, guardUserChange } from './_parts/users';
 
 const ROLE_RANK: Record<Role, number> = { admin: 0, editor: 1, viewer: 2 };
 const SORTERS = {
-  name: (u: UserRecord) => u.email.toLowerCase(),
-  role: (u: UserRecord) => ROLE_RANK[u.role],
-  created: (u: UserRecord) => u.createdAt,
+  name: (u: UserLive) => u.email.toLowerCase(),
+  role: (u: UserLive) => ROLE_RANK[u.role],
+  created: (u: UserLive) => u.createdAt,
 };
+const NONE: readonly UserLive[] = [];
 
 export function Users() {
+  const { t } = useI18n();
   return (
-    <AdminGate>
+    <AdminGate description={t('scr.admin-users.description')} skeleton={<TableSkeleton rows={7} cols={5} label={t('scr.state.loading')} />}>
       <UsersKeyed />
     </AdminGate>
   );
@@ -41,8 +47,13 @@ function UsersScreen() {
   const { state } = useScreenState();
   const fmt = useFmt();
   const retry = useRetry();
+  const data = useUsers();
+  const { meId, actions } = data;
+  const users = data.data ?? NONE;
 
-  const [users, setUsers] = useState<readonly UserRecord[]>(() => (state === 'empty' ? [] : USERS));
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [adding, setAdding] = useState(false);
+  const [serverEmailError, setServerEmailError] = useState<MessageKey | null>(null);
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string[]>([]);
   const [email, setEmail] = useState('');
@@ -62,24 +73,52 @@ function UsersScreen() {
 
   const problem = emailProblem(users, email);
   const roleLabel = (r: Role) => t(`scr.ga.role.${r}` as MessageKey);
+  const refresh = () => {
+    retry();
+    data.refetch();
+  };
+  const onEmailChange = (value: string) => {
+    setEmail(value);
+    setServerEmailError(null);
+  };
+  const markPending = (id: string, on: boolean) =>
+    setPending((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   const guardMessage = (action: 'role' | 'delete') => t(`scr.admin-users.guard.self.${action}` as MessageKey);
 
-  const add = () => {
+  const add = async () => {
+    if (adding) return;
     setShowError(true);
     if (problem) {
       emailRef.current?.focus();
       return;
     }
     const value = email.trim().toLowerCase();
-    setUsers((prev) => [...prev, { id: `u-${String(prev.length + 11)}`, email: value, role: newRole, createdAt: new Date().toISOString() }]);
-    setEmail('');
-    setShowError(false);
-    toast.success(t('scr.admin-users.toast.added', { email: value }), { description: t('scr.admin-users.toast.addedHint') });
+    setAdding(true);
+    try {
+      await actions.add({ email: value, role: newRole });
+      setEmail('');
+      setShowError(false);
+      setServerEmailError(null);
+      toast.success(t('scr.admin-users.toast.added', { email: value }), { description: t('scr.admin-users.toast.addedHint') });
+    } catch (e) {
+      // The server's own verdict on the address (invalid / already exists) goes under the field; anything else is a toast.
+      if (isApiError(e) && e.field === 'email') {
+        setServerEmailError(messageKeyOf(e));
+        emailRef.current?.focus();
+      } else toast.error(t(messageKeyOf(e)));
+    } finally {
+      setAdding(false);
+    }
   };
 
-  const changeRole = async (user: UserRecord, next: Role) => {
+  const changeRole = async (user: UserLive, next: Role) => {
     if (next === user.role) return;
-    const guard = guardUserChange(users, ME_ID, user.id, next);
+    const guard = guardUserChange(users, meId, user.id, next);
     if (guard !== 'ok') {
       await alert({ title: t('scr.admin-users.guard.title'), message: guardMessage('role'), tone: 'warning', okLabel: t('scr.admin-users.guard.ok') });
       return;
@@ -91,12 +130,19 @@ function UsersScreen() {
       danger: user.role === 'admin',
     });
     if (!ok) return;
-    setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, role: next } : u)));
-    toast.success(t('scr.admin-users.toast.roleChanged', { name: user.email, role: roleLabel(next) }));
+    markPending(user.id, true);
+    try {
+      await actions.setRole(user.id, next);
+      toast.success(t('scr.admin-users.toast.roleChanged', { name: user.email, role: roleLabel(next) }));
+    } catch (e) {
+      toast.error(t(messageKeyOf(e)));
+    } finally {
+      markPending(user.id, false);
+    }
   };
 
-  const remove = async (user: UserRecord) => {
-    const guard = guardUserChange(users, ME_ID, user.id, 'delete');
+  const remove = async (user: UserLive) => {
+    const guard = guardUserChange(users, meId, user.id, 'delete');
     if (guard !== 'ok') {
       await alert({ title: t('scr.admin-users.guard.title'), message: guardMessage('delete'), tone: 'warning', okLabel: t('scr.admin-users.guard.ok') });
       return;
@@ -108,11 +154,18 @@ function UsersScreen() {
       confirmLabel: t('scr.admin-users.delete.confirm'),
     });
     if (!ok) return;
-    setUsers((prev) => prev.filter((u) => u.id !== user.id));
-    toast.success(t('scr.admin-users.toast.deleted', { name: user.email }));
+    markPending(user.id, true);
+    try {
+      await actions.remove(user.id);
+      toast.success(t('scr.admin-users.toast.deleted', { name: user.email }));
+    } catch (e) {
+      toast.error(t(messageKeyOf(e)));
+    } finally {
+      markPending(user.id, false);
+    }
   };
 
-  const columns: MColumn<UserRecord>[] = [
+  const columns: MColumn<UserLive>[] = [
     {
       id: 'name',
       header: t('scr.admin-users.col.user'),
@@ -121,7 +174,7 @@ function UsersScreen() {
       cell: (u) => (
         <div className="flex items-center gap-3">
           <PersonCell name={u.email} />
-          {u.id === ME_ID && <Badge tone="accent">{t('scr.admin-users.you')}</Badge>}
+          {u.id === meId && <Badge tone="accent">{t('scr.admin-users.you')}</Badge>}
         </div>
       ),
     },
@@ -131,7 +184,7 @@ function UsersScreen() {
       sortable: true,
       className: 'w-56',
       cell: (u) => {
-        const locked = u.id === ME_ID;
+        const locked = u.id === meId;
         return (
           <div className="flex flex-col gap-1">
             <div className="w-36">
@@ -139,7 +192,7 @@ function UsersScreen() {
                 size="sm"
                 aria-label={t('scr.admin-users.roleOf', { name: u.email })}
                 value={u.role}
-                disabled={locked}
+                disabled={locked || pending.has(u.id)}
                 onValueChange={(v) => void changeRole(u, v as Role)}
                 options={ROLES.map((r) => ({ value: r, label: roleLabel(r) }))}
               />
@@ -163,11 +216,11 @@ function UsersScreen() {
       align: 'end',
       className: 'w-16',
       cell: (u) => {
-        const guard = guardUserChange(users, ME_ID, u.id, 'delete');
+        const guard = guardUserChange(users, meId, u.id, 'delete');
         return (
           <Tooltip content={guard === 'ok' ? t('scr.ga.delete') : guardMessage('delete')}>
             <span className="inline-flex">
-              <IconButton size="sm" aria-label={t('scr.admin-users.deleteLabel', { name: u.email })} aria-disabled={guard !== 'ok' || undefined} onClick={() => void remove(u)}>
+              <IconButton size="sm" aria-label={t('scr.admin-users.deleteLabel', { name: u.email })} aria-disabled={guard !== 'ok' || pending.has(u.id) || undefined} onClick={() => void remove(u)}>
                 <GIcon name="trash" size={16} />
               </IconButton>
             </span>
@@ -177,33 +230,33 @@ function UsersScreen() {
     },
   ];
 
-  const errText = showError && problem ? t(`scr.admin-users.err.${problem}` as MessageKey) : undefined;
+  const errText = serverEmailError ? t(serverEmailError) : showError && problem ? t(`scr.admin-users.err.${problem}` as MessageKey) : undefined;
 
   return (
     <PageLayout
       width="default"
       description={t('scr.admin-users.description')}
-      meta={state === 'default' ? <span className="tabular-nums">{t('scr.admin-users.meta', { total: n(users.length), admins: n(counts.admin) })}</span> : undefined}
+      meta={state === 'default' && data.status === 'ready' ? <span className="tabular-nums">{t('scr.admin-users.meta', { total: n(users.length), admins: n(counts.admin) })}</span> : undefined}
     >
-      <StateGate onRetry={retry} empty={false} skeleton={<TableSkeleton rows={7} cols={5} label={t('scr.state.loading')} />}>
+      <StateGate status={data.status} error={data.error} onRetry={refresh} empty={false} skeleton={<TableSkeleton rows={7} cols={5} label={t('scr.state.loading')} />}>
         <div className="flex flex-col gap-5">
           <Card title={t('scr.admin-users.add.title')} subtitle={t('scr.admin-users.add.subtitle')} actions={<RoleHelp />}>
             <form
               noValidate
               onSubmit={(e) => {
                 e.preventDefault();
-                add();
+                void add();
               }}
               className="flex flex-wrap items-start gap-3"
             >
               <Field label={t('scr.admin-users.add.email')} error={errText} className="w-80 max-w-full">
-                <Input ref={emailRef} dir="ltr" type="email" inputMode="email" autoComplete="off" spellCheck={false} placeholder="name@acme.example" className="text-start" value={email} onChange={(e) => setEmail(e.target.value)} />
+                <Input ref={emailRef} dir="ltr" type="email" inputMode="email" autoComplete="off" spellCheck={false} placeholder="name@acme.example" className="text-start" value={email} onChange={(e) => onEmailChange(e.target.value)} />
               </Field>
               <Field label={t('scr.admin-users.add.role')} className="w-44">
                 <Select value={newRole} onValueChange={(v) => setNewRole(v as Role)} options={ROLES.map((r) => ({ value: r, label: roleLabel(r) }))} />
               </Field>
               <div className="pt-[calc(1.25rem+6px)]">
-                <Button type="submit" variant="primary" iconStart={<GIcon name="user-plus" size={16} />}>
+                <Button type="submit" variant="primary" loading={adding} iconStart={<GIcon name="user-plus" size={16} />}>
                   {t('scr.admin-users.add.submit')}
                 </Button>
               </div>

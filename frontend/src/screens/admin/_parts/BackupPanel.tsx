@@ -1,38 +1,39 @@
 import { useState } from 'react';
+import { messageKeyOf } from '../../../api/errorMessages';
+import { useBackup, useLastBackup } from '../../../data';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { Badge, Banner, Card } from '../../../kit/data';
 import { Button } from '../../../kit/forms';
 import { Spinner } from '../../../kit/forms/icons';
 import { toast } from '../../../kit/overlays';
-import { AUDIT_EVENTS, NOW } from '../../../mocks';
 import { BACKUP_FILES } from '../../../mocks/ext-governance-admin';
 import { GIcon } from '../../governance/_parts/common/GIcon';
 import { Mono } from '../../governance/_parts/common/bits';
 import { useFmt } from '../../governance/_parts/common/format';
-import { useTimeouts } from '../../governance/_parts/common/hooks';
-import { BACKUP_EXCLUDED, backupFileName, entityKey, lastBackupEvent } from './backup';
+import { BACKUP_EXCLUDED, entityKey } from './backup';
 
-/** The download is ONE blocking request (the server builds the ZIP in memory), so the mock shows a spinner, never a percentage. */
-const REQUEST_MS = 1500;
-
+/** The download is ONE blocking request (the server builds the ZIP in memory), so the screen shows a spinner, never a percentage. */
 export function BackupPanel() {
   const { t } = useI18n();
   const fmt = useFmt();
-  const later = useTimeouts();
-  const [phase, setPhase] = useState<'idle' | 'preparing' | 'done'>('idle');
+  const { actions, downloading } = useBackup();
+  const lastBackup = useLastBackup();
+  const last = lastBackup.data;
   const [savedAs, setSavedAs] = useState<string | null>(null);
-  const last = lastBackupEvent(AUDIT_EVENTS);
+  const [failure, setFailure] = useState<unknown>(null);
 
-  const download = () => {
-    if (phase === 'preparing') return;
-    setPhase('preparing');
-    later(() => {
+  const download = async () => {
+    if (downloading) return;
+    setFailure(null);
+    try {
       // The file name comes from the response (`Content-Disposition`), exactly as the legacy screen reads it.
-      const name = backupFileName(NOW);
-      setSavedAs(name);
-      setPhase('done');
-      toast.success(t('scr.admin-backup.toast.ready'), { description: name });
-    }, REQUEST_MS);
+      const file = await actions.download();
+      setSavedAs(file.filename);
+      toast.success(t('scr.admin-backup.toast.ready'), { description: file.filename });
+    } catch (e) {
+      setSavedAs(null);
+      setFailure(e);
+    }
   };
 
   return (
@@ -71,13 +72,13 @@ export function BackupPanel() {
           </h3>
           <p className="text-sm text-muted">{t('scr.admin-backup.download.body')}</p>
 
-          {phase === 'preparing' && (
+          {downloading && (
             <p role="status" className="flex items-center gap-2 text-sm text-ink">
               <Spinner size={16} className="text-accent" />
               {t('scr.admin-backup.download.preparing')}
             </p>
           )}
-          {phase === 'done' && savedAs && (
+          {!downloading && savedAs && !failure && (
             <Banner tone="success" title={t('scr.admin-backup.download.done')}>
               <span className="text-sm">
                 {t('scr.admin-backup.download.doneHint')} <Mono wrap data-testid="backup-filename">{savedAs}</Mono>
@@ -85,14 +86,35 @@ export function BackupPanel() {
             </Banner>
           )}
 
-          <Button id="backup-download" variant="primary" loading={phase === 'preparing'} iconStart={<GIcon name="download" size={16} />} onClick={download}>
-            {phase === 'preparing' ? t('scr.admin-backup.download.preparing') : phase === 'done' ? t('scr.admin-backup.download.again') : t('scr.admin-backup.download.action')}
+          {failure !== null && (
+            <Banner tone="danger" title={t('scr.admin-backup.download.failed')}>
+              <span className="text-sm">{t(messageKeyOf(failure))}</span>
+            </Banner>
+          )}
+
+          <Button id="backup-download" variant="primary" loading={downloading} iconStart={<GIcon name="download" size={16} />} onClick={() => void download()}>
+            {downloading ? t('scr.admin-backup.download.preparing') : savedAs ? t('scr.admin-backup.download.again') : t('scr.admin-backup.download.action')}
           </Button>
 
           {last && (
             <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted" data-testid="last-backup">
               <GIcon name="history" size={14} />
               <span>{t('scr.admin-backup.last', { when: fmt.dateTime(last.at), who: last.actor })}</span>
+            </p>
+          )}
+          {last === null && lastBackup.status === 'ready' && (
+            <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted" data-testid="last-backup-none">
+              <GIcon name="history" size={14} />
+              <span>{t('scr.admin-backup.last.none')}</span>
+            </p>
+          )}
+          {lastBackup.status === 'error' && (
+            <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted" data-testid="last-backup-error">
+              <GIcon name="history" size={14} />
+              <span>{t('scr.admin-backup.last.error', { reason: t(messageKeyOf(lastBackup.error)) })}</span>
+              <Button size="sm" variant="ghost" onClick={lastBackup.refetch}>
+                {t('scr.state.retry')}
+              </Button>
             </p>
           )}
         </section>

@@ -7,6 +7,7 @@ import { fixtureBody, meAs } from '../test/fixtures';
 import { hookWrapper, rejection } from '../test/hookWrapper';
 import type { OutputListResponse } from '../api/types';
 import { BACKUP_UPLOAD_MAX_BYTES, checkBackupFile, LIBRARY_RETENTION_DEFAULT_DAYS, useBackup, useLastBackup, useLibrary, useOrgTemplates, useUsers } from './index';
+import { backupMockTiming } from './backup';
 
 let api: FetchMock;
 afterEach(() => {
@@ -209,6 +210,7 @@ describe('useBackup / useLastBackup', () => {
 
   it('mock: download names the file like the server; restore mirrors the review verdicts; no network', async () => {
     api = installFetchMock([]);
+    Object.assign(backupMockTiming, { downloadMs: 0, restoreMs: 0 }); // the screen shows the busy state for a moment; the hook test does not wait
     const { result } = renderHook(() => useBackup(), { wrapper: hookWrapper('mock').wrapper });
     const got = await result.current.actions.download();
     expect(got.filename).toMatch(/^cspm-backup-\d{4}-\d{2}-\d{2}-\d{6}\.zip$/);

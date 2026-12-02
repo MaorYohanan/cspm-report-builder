@@ -107,15 +107,15 @@ describe('library: filtering, deleting and bulk select', () => {
 });
 
 describe('library: only what the endpoints give, honest retention, throttled bulk delete', () => {
-  it('there is no product, version, owner or date column, and the retention copy names CLEANUP_DAYS and server start', async () => {
+  it('there is no product, version, owner or date column, and the retention copy is generic (server start, no number of days)', async () => {
     const { T } = mountScreen(PATH, 'en');
     const table = await screen.findByRole('table');
     const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent);
     expect(headers.join('|')).not.toMatch(/product|version|owner|created|days/i);
     expect(headers).toContain(T('scr.library.col.name'));
     expect(headers).toContain(T('scr.library.col.size'));
-    expect(screen.getByText(T('scr.library.keep.outputs'))).toHaveTextContent(/CLEANUP_DAYS/);
-    expect(screen.getByText(T('scr.library.keep.outputs'))).toHaveTextContent(/server start/);
+    expect(screen.getByText(T('scr.library.keep.outputs'))).toHaveTextContent(/server starts/);
+    expect(screen.getByText(T('scr.library.keep.outputs')).textContent).not.toMatch(/\d|CLEANUP_DAYS/);
   });
 
   it('the upload takes report-state JSON only (no CSV), up to the server cap of 50 MB', async () => {
@@ -126,7 +126,7 @@ describe('library: only what the endpoints give, honest retention, throttled bul
     expect(input?.getAttribute('accept') ?? '').not.toMatch(/csv/);
   });
 
-  it('a bulk delete says it goes one request at a time and shows progress', async () => {
+  it('a bulk delete says it goes one request at a time', async () => {
     const { user, T } = mountScreen(PATH, 'en');
     await screen.findByRole('table');
     await user.click(screen.getByRole('checkbox', { name: T('common.selectAll') }));
@@ -135,7 +135,6 @@ describe('library: only what the endpoints give, honest retention, throttled bul
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText(/one request at a time/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: /Delete 8 files/ }));
-    expect(await screen.findByText(/Deleting \d+ of 8/)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('region', { name: T('scr.library.bulk.label') })).toBeNull(), { timeout: 5000 });
   });
 

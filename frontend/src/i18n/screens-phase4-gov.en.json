@@ -1,0 +1,19 @@
+{
+  "scr.gov-filter-rules.live.malformed": "Malformed rule: skipped by scans",
+  "scr.gov-filter-rules.live.malformedHint": "The stored pattern is not in the expected format. Edit the rule to repair it, or delete it.",
+  "scr.gov-filter-rules.live.bulk.failed": "{count} rules were not changed",
+  "scr.gov-filter-rules.live.bulk.stopped": "The run stopped: {done} of {total} rules changed",
+  "scr.gov-filter-rules.live.bulk.stoppedHint": "The rules that were not reached stay selected. Wait a minute, then try again.",
+  "scr.gov-memory.live.failed.title_one": "The memory of 1 product could not be read",
+  "scr.gov-memory.live.failed.title_two": "The memory of 2 products could not be read",
+  "scr.gov-memory.live.failed.title_other": "The memory of {count} products could not be read",
+  "scr.gov-memory.live.failed.body": "The list below is incomplete: it leaves out {names}.",
+  "scr.gov-memory.live.partial.title": "The removal did not finish",
+  "scr.gov-memory.live.partial.body": "Entries removed: {removed}. Not removed yet: {left}.",
+  "scr.gov-memory.live.partial.rateHint": "The server allows 30 changes per minute across the whole app. Wait a minute, then continue.",
+  "scr.gov-memory.live.partial.failed_one": "1 entry could not be removed (for example it was already gone). The list shows what is still stored.",
+  "scr.gov-memory.live.partial.failed_two": "2 entries could not be removed (for example they were already gone). The list shows what is still stored.",
+  "scr.gov-memory.live.partial.failed_other": "{count} entries could not be removed (for example they were already gone). The list shows what is still stored.",
+  "scr.gov-memory.live.partial.continue": "Continue removing ({count} left)",
+  "scr.gov-memory.live.partial.dismiss": "Dismiss"
+}

@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react';
+import { useDataMode } from '../../api/dataMode';
+import type { OrgTemplateLive } from '../../api/domain';
+import { messageKeyOf } from '../../api/errorMessages';
+import { useOrgTemplates } from '../../data';
 import { useI18n } from '../../i18n';
 import { Banner, CategoryBadge, EmptyState, SeverityBadge } from '../../kit/data';
 import { Button, ChipGroup, IconButton, SearchField, Select, Switch } from '../../kit/forms';
 import { Tooltip, confirm, toast } from '../../kit/overlays';
-import { CATEGORIES, TODAY, type Severity } from '../../mocks';
-import { FULL_TEMPLATES, type FullTemplate } from '../../mocks/ext-governance-admin';
+import { CATEGORIES, type Severity } from '../../mocks';
+import { FULL_TEMPLATES } from '../../mocks/ext-governance-admin';
 import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
 import { GIcon } from '../governance/_parts/common/GIcon';
@@ -14,21 +18,24 @@ import { useFmt } from '../governance/_parts/common/format';
 import { useOpenParam, usePagedSorted, useRetry } from '../governance/_parts/common/hooks';
 import { AdminGate } from './_parts/AdminGate';
 import { TemplateDrawer } from './_parts/TemplateDrawer';
-import type { TemplateDraft } from './_parts/templates';
+import { draftOfTemplate, type TemplateDraft } from './_parts/templates';
 
 const SEV_RANK: Record<Severity, number> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
 const SORTERS = {
-  name: (x: FullTemplate) => x.name,
-  category: (x: FullTemplate) => x.category,
-  severity: (x: FullTemplate) => SEV_RANK[x.severity],
-  title: (x: FullTemplate) => x.title.toLowerCase(),
-  active: (x: FullTemplate) => (x.active ? 1 : 0),
-  created: (x: FullTemplate) => x.createdAt,
+  name: (x: OrgTemplateLive) => x.name,
+  category: (x: OrgTemplateLive) => x.category,
+  severity: (x: OrgTemplateLive) => SEV_RANK[x.severity],
+  title: (x: OrgTemplateLive) => x.title.toLowerCase(),
+  active: (x: OrgTemplateLive) => (x.active ? 1 : 0),
+  created: (x: OrgTemplateLive) => x.createdAt,
 };
 
+const NONE: readonly OrgTemplateLive[] = [];
+
 export function Templates() {
+  const { t } = useI18n();
   return (
-    <AdminGate>
+    <AdminGate description={t('scr.admin-templates.description')} skeleton={<TableSkeleton rows={7} cols={6} label={t('scr.state.loading')} />}>
       <TemplatesKeyed />
     </AdminGate>
   );
@@ -45,17 +52,28 @@ function TemplatesScreen() {
   const fmt = useFmt();
   const retry = useRetry();
   const openParam = useOpenParam();
+  const mode = useDataMode();
+  const data = useOrgTemplates();
+  const { actions } = data;
+  const items = data.data ?? NONE;
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const refresh = () => {
+    retry();
+    data.refetch();
+  };
 
-  const [items, setItems] = useState<readonly FullTemplate[]>(() => (state === 'empty' ? [] : FULL_TEMPLATES));
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
   const [status, setStatus] = useState<string[]>([]);
-  const [drawer, setDrawer] = useState<{ open: boolean; session: number; editingId: string | null }>(() => {
-    const target = openParam === 'new' ? { editingId: null } : openParam && FULL_TEMPLATES.some((x) => x.id === openParam) ? { editingId: openParam } : null;
-    return { open: !!target, session: 1, editingId: target?.editingId ?? null };
+  // `?open=new|<id>` is a review deep link: a template id only means something in the mock world (live ids are numbers the URL cannot know).
+  const [drawer, setDrawer] = useState<{ open: boolean; session: number; editingId: string | null; seed: TemplateDraft | null }>(() => {
+    const target = openParam === 'new' ? { editingId: null } : mode === 'mock' && openParam && FULL_TEMPLATES.some((x) => x.id === openParam) ? { editingId: openParam } : null;
+    return { open: !!target, session: 1, editingId: target?.editingId ?? null, seed: null };
   });
 
   const editing = drawer.editingId ? (items.find((x) => x.id === drawer.editingId) ?? null) : null;
+  // A template that disappeared while its drawer was open (deleted elsewhere) closes the drawer instead of turning it into a "new" form.
+  const drawerOpen = drawer.open && (drawer.editingId === null || editing !== null);
   const q = query.trim().toLowerCase();
   const counts = useMemo(() => ({ active: items.filter((x) => x.active).length, inactive: items.filter((x) => !x.active).length }), [items]);
   const filtered = useMemo(
@@ -73,42 +91,62 @@ function TemplatesScreen() {
     setStatus([]);
   };
 
-  const openNew = () => setDrawer((d) => ({ open: true, session: d.session + 1, editingId: null }));
-  const openEdit = (id: string) => setDrawer((d) => ({ open: true, session: d.session + 1, editingId: id }));
+  const openNew = () => setDrawer((d) => ({ open: true, session: d.session + 1, editingId: null, seed: null }));
+  const openEdit = (id: string) => setDrawer((d) => ({ open: true, session: d.session + 1, editingId: id, seed: null }));
+  const markPending = (id: string, on: boolean) =>
+    setPending((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
 
-  const toggle = (item: FullTemplate, next: boolean) => {
-    setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, active: next } : x)));
-    toast.success(next ? t('scr.admin-templates.toast.enabled', { name: item.name }) : t('scr.admin-templates.toast.disabled', { name: item.name }));
+  const toggle = async (item: OrgTemplateLive, next: boolean) => {
+    markPending(item.id, true);
+    try {
+      await actions.setActive(item.id, next);
+      toast.success(next ? t('scr.admin-templates.toast.enabled', { name: item.name }) : t('scr.admin-templates.toast.disabled', { name: item.name }));
+    } catch (e) {
+      toast.error(t(messageKeyOf(e)));
+    } finally {
+      markPending(item.id, false);
+    }
   };
 
-  const remove = async (item: FullTemplate) => {
+  const remove = async (item: OrgTemplateLive) => {
     const ok = await confirm({ title: t('scr.admin-templates.delete.title', { name: item.name }), message: t('scr.admin-templates.delete.body'), danger: true, confirmLabel: t('scr.ga.delete') });
     if (!ok) return;
-    setItems((prev) => prev.filter((x) => x.id !== item.id));
-    toast.success(t('scr.admin-templates.toast.deleted'));
+    markPending(item.id, true);
+    try {
+      await actions.remove(item.id);
+      toast.success(t('scr.admin-templates.toast.deleted'));
+    } catch (e) {
+      toast.error(t(messageKeyOf(e)));
+    } finally {
+      markPending(item.id, false);
+    }
   };
 
-  const duplicate = (item: FullTemplate) => {
+  /** Duplicate = a NEW template that starts from this one. Nothing is written until Save, and the server creates it ACTIVE (there is no "create disabled"). */
+  const duplicate = (item: OrgTemplateLive) => {
     let name = t('scr.admin-templates.copyName', { name: item.name });
-    for (let i = 2; items.some((x) => x.name === name); i += 1) name = t('scr.admin-templates.copyNameN', { name: item.name, n: i });
-    const id = `tpl-${String(items.length + 20)}`;
-    setItems((prev) => [...prev, { ...item, id, name, active: false, createdAt: TODAY }]);
-    toast.success(t('scr.admin-templates.toast.duplicated'));
-    setDrawer((d) => ({ open: true, session: d.session + 1, editingId: id }));
+    for (let i = 2; items.some((x) => x.name.trim() === name); i += 1) name = t('scr.admin-templates.copyNameN', { name: item.name, n: i });
+    setDrawer((d) => ({ open: true, session: d.session + 1, editingId: null, seed: { ...draftOfTemplate(item), name, active: true } }));
   };
 
-  const save = (draft: TemplateDraft, editingId: string | null) => {
+  /** Rejects with the ApiError (the drawer shows it); closes the drawer only when the server accepted. */
+  const save = async (draft: TemplateDraft, editingId: string | null) => {
     if (editingId) {
-      setItems((prev) => prev.map((x) => (x.id === editingId ? { ...x, ...draft, name: draft.name.trim(), title: draft.title.trim() } : x)));
+      await actions.update(editingId, draft);
       toast.success(t('scr.admin-templates.toast.updated'));
     } else {
-      setItems((prev) => [...prev, { ...draft, name: draft.name.trim(), title: draft.title.trim(), id: `tpl-${String(prev.length + 20)}`, createdAt: TODAY }]);
+      await actions.create(draft);
       toast.success(t('scr.admin-templates.toast.created'));
     }
     setDrawer((d) => ({ ...d, open: false }));
   };
 
-  const columns: MColumn<FullTemplate>[] = [
+  const columns: MColumn<OrgTemplateLive>[] = [
     {
       id: 'name',
       header: t('scr.admin-templates.col.name'),
@@ -133,7 +171,7 @@ function TemplatesScreen() {
       header: t('scr.admin-templates.col.active'),
       sortable: true,
       className: 'w-24',
-      cell: (x) => <Switch aria-label={t('scr.admin-templates.toggleLabel', { name: x.name })} checked={x.active} onCheckedChange={(v) => toggle(x, v)} />,
+      cell: (x) => <Switch aria-label={t('scr.admin-templates.toggleLabel', { name: x.name })} checked={x.active} disabled={pending.has(x.id)} onCheckedChange={(v) => void toggle(x, v)} />,
     },
     { id: 'created', header: t('scr.admin-templates.col.created'), sortable: true, className: 'w-44', cell: (x) => <span className="text-md tabular-nums">{fmt.date(x.createdAt)}</span> },
     {
@@ -155,7 +193,7 @@ function TemplatesScreen() {
             </IconButton>
           </Tooltip>
           <Tooltip content={t('scr.ga.delete')}>
-            <IconButton size="sm" aria-label={t('scr.admin-templates.deleteLabel', { name: x.name })} onClick={() => void remove(x)}>
+            <IconButton size="sm" aria-label={t('scr.admin-templates.deleteLabel', { name: x.name })} aria-disabled={pending.has(x.id) || undefined} onClick={() => void remove(x)}>
               <GIcon name="trash" size={16} />
             </IconButton>
           </Tooltip>
@@ -168,14 +206,14 @@ function TemplatesScreen() {
     <PageLayout
       width="wide"
       description={t('scr.admin-templates.description')}
-      meta={state === 'default' ? <span className="tabular-nums">{t('scr.admin-templates.meta', { active: n(counts.active), total: n(items.length) })}</span> : undefined}
+      meta={state === 'default' && data.status === 'ready' ? <span className="tabular-nums">{t('scr.admin-templates.meta', { active: n(counts.active), total: n(items.length) })}</span> : undefined}
       actions={
         <Button variant="primary" iconStart={<GIcon name="plus" size={16} />} onClick={openNew}>
           {t('scr.admin-templates.new')}
         </Button>
       }
     >
-      <StateGate onRetry={retry} empty={false} skeleton={<TableSkeleton rows={7} cols={6} label={t('scr.state.loading')} />}>
+      <StateGate status={data.status} error={data.error} onRetry={refresh} empty={false} skeleton={<TableSkeleton rows={7} cols={6} label={t('scr.state.loading')} />}>
         <div className="flex flex-col gap-4">
           <Banner tone="info" title={t('scr.admin-templates.visibility.title')}>
             {t('scr.admin-templates.visibility.body')}
@@ -228,14 +266,14 @@ function TemplatesScreen() {
                 sort={paged.sort}
                 onSort={paged.toggleSort}
                 isDimmed={(x) => !x.active}
-                isActive={(x) => drawer.open && drawer.editingId === x.id}
+                isActive={(x) => drawerOpen && drawer.editingId === x.id}
                 empty={<NoResults onClear={clear} />}
               />
             </>
           )}
         </div>
       </StateGate>
-      <TemplateDrawer open={drawer.open} session={drawer.session} onOpenChange={(open) => setDrawer((d) => ({ ...d, open }))} template={editing} all={items} onSave={save} />
+      <TemplateDrawer open={drawerOpen} session={drawer.session} onOpenChange={(open) => setDrawer((d) => ({ ...d, open }))} template={editing} seed={drawer.seed} all={items} onSave={save} />
     </PageLayout>
   );
 }

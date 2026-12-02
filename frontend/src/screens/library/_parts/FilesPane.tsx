@@ -1,32 +1,41 @@
+import type { LibraryFileLive } from '../../../api/domain';
 import { useI18n } from '../../../i18n';
 import { Badge, EmptyState, Pagination } from '../../../kit/data';
 import { Button, Checkbox, IconButton, KitIcon, SearchField, Select } from '../../../kit/forms';
 import { Icon } from '../../../kit/layout';
 import { Tooltip } from '../../../kit/overlays';
-import { type LibraryFile, type LibraryKind } from '../../../mocks';
 import { formatBytes } from '../../report/_parts-import/shared/format';
 import { APP_TIME_ZONE } from '../../../lib/tz';
 import { KindIcon } from '../../report/_parts-import/shared/KindIcon';
-import { KIND_KEY, PAGE_SIZE, type PaneView } from './constants';
+import { KIND_KEY, KIND_ORDER, PAGE_SIZE, type PaneView } from './constants';
 
 interface FilesPaneProps {
-  origin: LibraryFile['origin'];
-  files: readonly LibraryFile[];
-  kinds: readonly LibraryKind[];
+  origin: LibraryFileLive['origin'];
+  files: readonly LibraryFileLive[];
   view: PaneView;
   onViewChange: (patch: Partial<PaneView>) => void;
   canWrite: boolean;
-  onLoad: (f: LibraryFile) => void;
-  onDownload: (f: LibraryFile) => void;
-  onDelete: (f: LibraryFile) => void;
-  onBulkDelete: (ids: readonly string[]) => void;
+  onLoad: (f: LibraryFileLive) => void;
+  onDownload: (f: LibraryFileLive) => void;
+  onDelete: (f: LibraryFileLive) => void;
+  onBulkDelete: (files: readonly LibraryFileLive[]) => void;
+  /** Ids of the files being downloaded (their download button waits). */
+  busyIds: ReadonlySet<string>;
   /** A throttled bulk delete is running (done of total). */
   bulkRun: { done: number; total: number } | null;
 }
 
+/** `meta.reportDate` is whatever the file says: a real date is formatted, anything else is shown as written (never a crash). */
+function ReportDate({ value }: { value: string }) {
+  const { date } = useI18n();
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return <bdi dir="auto">{value}</bdi>;
+  return <time dateTime={value}>{date(parsed, { dateStyle: 'medium', timeZone: APP_TIME_ZONE })}</time>;
+}
+
 /** One table of the library (saved states or generated outputs): search, type filter, bulk select, paging, row actions. */
-export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, onLoad, onDownload, onDelete, onBulkDelete, bulkRun }: FilesPaneProps) {
-  const { t, n, lang, date } = useI18n();
+export function FilesPane({ origin, files, view, onViewChange, canWrite, onLoad, onDownload, onDelete, onBulkDelete, busyIds, bulkRun }: FilesPaneProps) {
+  const { t, n, lang } = useI18n();
   const q = view.query.trim().toLowerCase();
   const filtered = [...files]
     // The list endpoints return no date (decision 3b): the order is the server's (by file name).
@@ -38,6 +47,8 @@ export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, 
   const allOn = slice.length > 0 && selectedHere.length === slice.length;
   const selectedAll = files.filter((f) => view.selected.has(f.id));
   const isOutputs = origin === 'generated';
+  // Only the types that exist in the list (the server's `type` is the file extension, so it can be anything); one type = no filter.
+  const kindOptions = KIND_ORDER.filter((k) => files.some((f) => f.kind === k));
 
   const toggle = (id: string, on: boolean) => {
     const next = new Set(view.selected);
@@ -66,14 +77,16 @@ export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, 
             onClear={() => onViewChange({ query: '', page: 1 })}
           />
         </div>
-        <div className="w-44">
-          <Select
-            aria-label={t('scr.library.typeFilter')}
-            value={view.type}
-            onValueChange={(v) => onViewChange({ type: v, page: 1 })}
-            options={[{ value: 'all', label: t('scr.library.type.all') }, ...kinds.map((k) => ({ value: k, label: t(KIND_KEY[k]) }))]}
-          />
-        </div>
+        {kindOptions.length > 1 && (
+          <div className="w-44">
+            <Select
+              aria-label={t('scr.library.typeFilter')}
+              value={view.type}
+              onValueChange={(v) => onViewChange({ type: v, page: 1 })}
+              options={[{ value: 'all', label: t('scr.library.type.all') }, ...kindOptions.map((k) => ({ value: k, label: t(KIND_KEY[k]) }))]}
+            />
+          </div>
+        )}
         <span className="ms-auto text-sm text-muted tabular-nums">{t('scr.library.count', { shown: n(filtered.length), total: n(files.length) })}</span>
       </div>
 
@@ -82,7 +95,7 @@ export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, 
           <span className="text-md font-semibold text-heading" aria-live="polite">
             {t('scr.library.bulk.selected', { count: n(selectedAll.length) })}
           </span>
-          <Button size="sm" variant="danger" disabled={!canWrite || bulkRun !== null} loading={bulkRun !== null} iconStart={<Icon name="x" width={14} height={14} />} onClick={() => onBulkDelete(selectedAll.map((f) => f.id))}>
+          <Button size="sm" variant="danger" disabled={!canWrite || bulkRun !== null} loading={bulkRun !== null} iconStart={<Icon name="x" width={14} height={14} />} onClick={() => onBulkDelete(selectedAll)}>
             {t('scr.library.bulk.delete')}
           </Button>
           <Button size="sm" variant="ghost" disabled={bulkRun !== null} onClick={() => onViewChange({ selected: new Set() })}>
@@ -143,7 +156,7 @@ export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, 
                     </td>
                     {!isOutputs && <td className="px-2 py-2.5 align-middle text-muted">{f.corrupted ? <Badge tone="warning" icon="alert-triangle">{t('scr.library.corrupted')}</Badge> : f.client ? <bdi dir="auto">{f.client}</bdi> : '—'}</td>}
                     {!isOutputs && (
-                      <td className="px-2 py-2.5 align-middle whitespace-nowrap text-muted tabular-nums">{f.reportDate ? <time dateTime={f.reportDate}>{date(f.reportDate, { dateStyle: 'medium', timeZone: APP_TIME_ZONE })}</time> : '—'}</td>
+                      <td className="px-2 py-2.5 align-middle whitespace-nowrap text-muted tabular-nums">{f.reportDate ? <ReportDate value={f.reportDate} /> : '—'}</td>
                     )}
                     <td className="px-2 py-2.5 text-end align-middle whitespace-nowrap text-muted tabular-nums">
                       <bdi dir="ltr">{formatBytes(f.sizeBytes, lang)}</bdi>
@@ -156,7 +169,7 @@ export function FilesPane({ origin, files, kinds, view, onViewChange, canWrite, 
                           </Button>
                         )}
                         <Tooltip content={t('scr.library.download')}>
-                          <IconButton size="sm" aria-label={t('scr.library.downloadAria', { name: f.name })} onClick={() => onDownload(f)}>
+                          <IconButton size="sm" disabled={busyIds.has(f.id)} aria-label={t('scr.library.downloadAria', { name: f.name })} onClick={() => onDownload(f)}>
                             <Icon name="download" width={16} height={16} />
                           </IconButton>
                         </Tooltip>

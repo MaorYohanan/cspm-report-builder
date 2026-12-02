@@ -217,18 +217,16 @@ describe('FilterRules', () => {
     expect(within(row).getByRole('switch')).toBeChecked();
   });
 
-  it('toggles optimistically and rolls back when the server refuses (broken regex cannot be enabled)', async () => {
+  it('a broken regex can be switched off but not back on: the server (the mock hook) refuses, the switch stays off and a toast says why', async () => {
     const { user } = open('');
     const row = () => document.querySelector('[data-row-id="rule-007"]') as HTMLElement;
     const sw = () => within(row()).getByRole('switch');
     expect(sw()).toBeChecked();
     await user.click(sw()); // disable: accepted
-    expect(sw()).not.toBeChecked();
-    await user.click(sw()); // enable: flips at once...
-    expect(sw()).toBeChecked();
-    // ...and is rolled back with an error toast
-    await waitFor(() => expect(sw()).not.toBeChecked(), { timeout: 2000 });
+    await waitFor(() => expect(sw()).not.toBeChecked());
+    await user.click(sw()); // enable: refused (400 regex_unsafe)
     expect(await screen.findByText(/Enabling was refused/)).toBeInTheDocument();
+    expect(sw()).not.toBeChecked();
   });
 
   it('deleting asks for a danger confirm, and cancelling keeps the rule', async () => {
@@ -324,7 +322,7 @@ describe('Memory', () => {
     expect(screen.queryByRole('button', { name: /Remove stale|Review stale/ })).toBeNull();
   });
 
-  it('bulk removal is labelled with the selection count, always a danger confirm that focuses Cancel; only the selection goes and Undo restores it', async () => {
+  it('bulk removal is labelled with the selection count, always a danger confirm that focuses Cancel; only the selection goes, with no Undo (the API cannot restore)', async () => {
     const { user } = open();
     const a = ofKind('excepted')[0];
     const b = ofKind('temp_excepted')[0];
@@ -345,8 +343,8 @@ describe('Memory', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Remove 2 entries' }));
     await waitFor(() => expect(rows()).toBe(Math.min(MEMORY_ENTRIES.length - 2, 20)));
     expect(screen.queryByRole('checkbox', { name: `Select the entry ${memoryTitle(a)}` })).toBeNull();
-    await user.click(await screen.findByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: `Select the entry ${memoryTitle(a)}` })).toBeInTheDocument());
+    expect(await screen.findByText('2 entries removed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
   it('selecting every row and removing says how the selection splits by kind', async () => {

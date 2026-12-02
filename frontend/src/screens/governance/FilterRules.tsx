@@ -1,9 +1,14 @@
 import { useMemo, useState } from 'react';
+import { useDataMode } from '../../api/dataMode';
+import type { FilterRuleLive } from '../../api/domain';
+import { messageKeyOf } from '../../api/errorMessages';
+import { isApiError } from '../../api/errors';
+import { useFilterRules } from '../../data';
 import { useI18n, type MessageKey } from '../../i18n';
 import { Badge, Banner, Card, EmptyState } from '../../kit/data';
 import { Button, ChipGroup, IconButton, SearchField, Select, Switch } from '../../kit/forms';
 import { Tooltip, confirm, toast } from '../../kit/overlays';
-import { FILTER_RULES, RULE_TYPES, TODAY, type FilterRule, type StoredRuleType } from '../../mocks';
+import { FILTER_RULES, RULE_TYPES, type FilterRule, type StoredRuleType } from '../../mocks';
 import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
 import { RuleDrawer } from './_parts/RuleDrawer';
@@ -11,8 +16,8 @@ import { GIcon } from './_parts/common/GIcon';
 import { ManageTable, TableSkeleton, type MColumn } from './_parts/common/ManageTable';
 import { NoResults, ResultsBar, Toolbar, ViewerNote } from './_parts/common/bits';
 import { useFmt } from './_parts/common/format';
-import { useOpenParam, usePagedSorted, useRetry, useTimeouts } from './_parts/common/hooks';
-import { isLegacyPath, ruleFromDraft, ruleProblem, secondKeyOf, secondOf, type RuleDraft } from './_parts/rules';
+import { useOpenParam, usePagedSorted, useRetry } from './_parts/common/hooks';
+import { isLegacyPath, ruleProblem, secondKeyOf, secondOf, type RuleDraft } from './_parts/rules';
 
 const TYPE_ORDER: readonly StoredRuleType[] = [...RULE_TYPES, 'path'];
 const SORTERS = {
@@ -49,22 +54,28 @@ function FilterRulesScreen() {
   const { state, canWrite } = useScreenState();
   const fmt = useFmt();
   const retry = useRetry();
-  const later = useTimeouts();
   const openParam = useOpenParam();
+  const live = useDataMode() === 'live';
+  const source = useFilterRules();
+  const { actions } = source;
 
-  const [rules, setRules] = useState<readonly FilterRule[]>(() => (state === 'empty' ? [] : FILTER_RULES));
+  const rules = useMemo<readonly FilterRuleLive[]>(() => source.data ?? [], [source.data]);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [status, setStatus] = useState<string[]>([]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  // `?open=` deep links are a review-phase feature (mock mode): in live mode the rules arrive after the first render and the role after /api/me.
   const [drawer, setDrawer] = useState<{ open: boolean; session: number; editingId: string | null }>(() => {
+    if (live) return { open: false, session: 1, editingId: null };
     const target = openParam === 'new' ? { editingId: null } : openParam && FILTER_RULES.some((r) => r.id === openParam) ? { editingId: openParam } : null;
     return { open: !!target && canWrite, session: 1, editingId: target?.editingId ?? null };
   });
 
   const editing = drawer.editingId ? (rules.find((r) => r.id === drawer.editingId) ?? null) : null;
   const q = query.trim().toLowerCase();
-  const problemIds = useMemo(() => new Set(rules.filter((r) => ruleProblem(r) !== null).map((r) => r.id)), [rules]);
+  // Needs attention: a regex the scans will skip, or (live) a stored pair that is not `{title, <second>}` JSON.
+  const problemIds = useMemo(() => new Set(rules.filter((r) => ruleProblem(r) !== null || r.malformed === true).map((r) => r.id)), [rules]);
   const counts = useMemo(() => ({ active: rules.filter((r) => r.active).length, inactive: rules.filter((r) => !r.active).length, attention: problemIds.size }), [rules, problemIds]);
   const hasLegacy = useMemo(() => rules.some((r) => isLegacyPath(r.type)), [rules]);
 
@@ -92,22 +103,28 @@ function FilterRulesScreen() {
   const openNew = () => setDrawer((d) => ({ open: true, session: d.session + 1, editingId: null }));
   const openEdit = (id: string) => setDrawer((d) => ({ open: true, session: d.session + 1, editingId: id }));
 
-  /** Optimistic toggle: the switch flips at once; the (simulated) server may refuse and the row rolls back. */
-  const setActive = (ids: string[], next: boolean) => {
-    setRules((prev) => prev.map((r) => (ids.includes(r.id) ? { ...r, active: next } : r)));
-    later(() => {
-      const refused = next ? rules.filter((r) => ids.includes(r.id) && ruleProblem(r) !== null) : [];
-      if (refused.length > 0) {
-        const bad = new Set(refused.map((r) => r.id));
-        setRules((prev) => prev.map((r) => (bad.has(r.id) ? { ...r, active: false } : r)));
-        toast.error(t('scr.gov-filter-rules.toast.refused', { count: n(refused.length) }), { description: t('scr.gov-filter-rules.toast.refusedHint') });
-      }
-      const done = ids.length - refused.length;
-      if (done > 0) toast.success(next ? t('scr.gov-filter-rules.toast.enabled', { count: n(done) }) : t('scr.gov-filter-rules.toast.disabled', { count: n(done) }));
-    }, 500);
+  /** A write that failed and is not about a form field: say why (by error KIND, never the server's sentence); a vanished rule means the list is stale. */
+  const writeFailed = (e: unknown) => {
+    toast.error(t(messageKeyOf(e)));
+    if (isApiError(e) && e.kind === 'notFound') source.refetch();
+  };
+  /** Switching a rule ON was refused because its regex is invalid or unsafe (the server re-validates on every toggle). */
+  const toggleFailed = (e: unknown) => {
+    if (isApiError(e) && e.code === 'regex_unsafe') toast.error(t('scr.gov-filter-rules.toast.refused', { count: n(1) }), { description: t('scr.gov-filter-rules.toast.refusedHint') });
+    else writeFailed(e);
   };
 
-  const remove = async (rule: FilterRule) => {
+  /** Single toggle: the hook flips the switch at once (live) and rolls it back when the server refuses (an unsafe regex cannot be switched on). */
+  const setActive = async (rule: FilterRuleLive, next: boolean) => {
+    try {
+      await actions.setActive(rule.id, next);
+      toast.success(next ? t('scr.gov-filter-rules.toast.enabled', { count: n(1) }) : t('scr.gov-filter-rules.toast.disabled', { count: n(1) }));
+    } catch (e) {
+      toggleFailed(e);
+    }
+  };
+
+  const remove = async (rule: FilterRuleLive) => {
     const ok = await confirm({
       title: t('scr.gov-filter-rules.delete.title'),
       message: [t('scr.gov-filter-rules.delete.body'), rule.pattern],
@@ -115,7 +132,12 @@ function FilterRulesScreen() {
       confirmLabel: t('scr.ga.delete'),
     });
     if (!ok) return;
-    setRules((prev) => prev.filter((r) => r.id !== rule.id));
+    try {
+      await actions.remove(rule.id);
+    } catch (e) {
+      writeFailed(e);
+      return;
+    }
     setSelected((s) => {
       const next = new Set(s);
       next.delete(rule.id);
@@ -124,31 +146,58 @@ function FilterRulesScreen() {
     toast.success(t('scr.gov-filter-rules.toast.deleted'));
   };
 
-  const save = (draft: RuleDraft, editingId: string | null) => {
-    if (editingId) {
-      setRules((prev) => prev.map((r) => (r.id === editingId ? ruleFromDraft(draft, r) : r)));
-      toast.success(t('scr.gov-filter-rules.toast.updated'));
-    } else {
-      const id = `rule-${String(rules.length + 100).padStart(3, '0')}`;
-      setRules((prev) => [...prev, ruleFromDraft(draft, { id, createdAt: TODAY })]);
-      toast.success(t('scr.gov-filter-rules.toast.created'));
-    }
+  /** Create / update. Rejects: the drawer shows the field error, the duplicate banner or a toast, and stays open. */
+  const save = async (draft: RuleDraft, editingId: string | null): Promise<void> => {
+    if (editingId) await actions.update(editingId, draft);
+    else await actions.create(draft);
+    toast.success(editingId ? t('scr.gov-filter-rules.toast.updated') : t('scr.gov-filter-rules.toast.created'));
     setDrawer((d) => ({ ...d, open: false }));
   };
 
-  const enableExisting = (id: string) => {
-    setRules((prev) => prev.map((r) => (r.id === id ? { ...r, active: true } : r)));
+  /** The 409 offered the identical, disabled rule: switch it on instead of creating a second one. */
+  const enableExisting = async (id: string): Promise<void> => {
+    try {
+      await actions.setActive(id, true);
+    } catch (e) {
+      toggleFailed(e);
+      return;
+    }
     setDrawer((d) => ({ ...d, open: false }));
     toast.success(t('scr.gov-filter-rules.toast.enabledExisting'));
   };
 
-  const bulk = (next: boolean) => {
-    const ids = [...selected];
-    setActive(ids, next);
-    setSelected(new Set());
+  /**
+   * Bulk toggle through the throttled queue (one PUT at a time; the 30-writes-per-minute limit is shared app-wide). Rules already in the
+   * wanted state are skipped. Refused rules and, after a stop (429 ...), the ones not yet reached stay selected so the user can try again.
+   */
+  const bulk = async (next: boolean) => {
+    if (bulkBusy) return;
+    const ids = rules.filter((r) => selected.has(r.id) && r.active !== next).map((r) => r.id);
+    if (ids.length === 0) {
+      setSelected(new Set());
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const out = await actions.setActiveMany(ids, next);
+      if (out.done.length > 0) toast.success(next ? t('scr.gov-filter-rules.toast.enabled', { count: n(out.done.length) }) : t('scr.gov-filter-rules.toast.disabled', { count: n(out.done.length) }));
+      const refused = out.failed.filter((f) => f.error !== out.stopped);
+      if (refused.length > 0) toast.error(t('scr.gov-filter-rules.live.bulk.failed', { count: n(refused.length) }), { description: t(messageKeyOf(refused[0]?.error)) });
+      if (out.stopped) {
+        const reason = t(messageKeyOf(out.stopped));
+        toast.error(t('scr.gov-filter-rules.live.bulk.stopped', { done: n(out.done.length), total: n(ids.length) }), {
+          description: out.stopped.kind === 'rateLimit' ? `${reason} ${t('scr.gov-filter-rules.live.bulk.stoppedHint')}` : reason,
+        });
+      }
+      setSelected(new Set([...out.failed.map((f) => f.item), ...out.remaining]));
+    } catch (e) {
+      writeFailed(e);
+    } finally {
+      setBulkBusy(false);
+    }
   };
 
-  const columns: MColumn<FilterRule>[] = [
+  const columns: MColumn<FilterRuleLive>[] = [
     {
       id: 'type',
       header: t('scr.gov-filter-rules.col.type'),
@@ -167,7 +216,7 @@ function FilterRulesScreen() {
       sortable: true,
       className: 'max-w-0 min-w-64',
       cell: (r) => {
-        const second = secondKeyOf(r.type);
+        const second = r.malformed ? null : secondKeyOf(r.type);
         const problem = ruleProblem(r);
         return (
           <div className="flex min-w-0 flex-col gap-1.5">
@@ -188,6 +237,14 @@ function FilterRulesScreen() {
                 </Badge>
               </span>
             )}
+            {r.malformed && (
+              <span className="flex flex-col items-start gap-1" data-testid="rule-malformed">
+                <Badge tone="danger" icon="alert-triangle">
+                  {t('scr.gov-filter-rules.live.malformed')}
+                </Badge>
+                <span className="text-xs text-muted">{t('scr.gov-filter-rules.live.malformedHint')}</span>
+              </span>
+            )}
           </div>
         );
       },
@@ -203,7 +260,7 @@ function FilterRulesScreen() {
           aria-label={t('scr.gov-filter-rules.toggleLabel', { pattern: r.pattern })}
           checked={r.active}
           disabled={!canWrite}
-          onCheckedChange={(v) => setActive([r.id], v)}
+          onCheckedChange={(v) => void setActive(r, v)}
         />
       ),
     },
@@ -215,7 +272,7 @@ function FilterRulesScreen() {
             srOnlyHeader: true,
             align: 'end' as const,
             className: 'w-24',
-            cell: (r: FilterRule) => (
+            cell: (r: FilterRuleLive) => (
               <span className="flex justify-end gap-1">
                 <Tooltip content={t('scr.ga.edit')}>
                   <IconButton size="sm" aria-label={t('scr.gov-filter-rules.editLabel', { pattern: r.pattern })} onClick={() => openEdit(r.id)}>
@@ -260,7 +317,16 @@ function FilterRulesScreen() {
         ) : undefined
       }
     >
-      <StateGate onRetry={retry} empty={false} skeleton={<TableSkeleton rows={7} cols={6} label={t('scr.state.loading')} />}>
+      <StateGate
+        status={source.status}
+        error={source.error}
+        onRetry={() => {
+          retry();
+          source.refetch();
+        }}
+        empty={false}
+        skeleton={<TableSkeleton rows={7} cols={6} label={t('scr.state.loading')} />}
+      >
         <div className="flex flex-col gap-4">
           {!canWrite && state !== 'readonly' && <ViewerNote />}
           <Banner tone="info" title={t('scr.gov-filter-rules.how.title')}>
@@ -317,13 +383,13 @@ function FilterRulesScreen() {
               {canWrite && selected.size > 0 ? (
                 <div role="region" aria-label={t('scr.gov-filter-rules.bulk.label')} className="flex flex-wrap items-center gap-3 rounded-md border border-accent bg-accent-tint px-4 py-2">
                   <span className="text-md font-semibold text-heading tabular-nums">{t('scr.gov-filter-rules.bulk.selected', { count: n(selected.size) })}</span>
-                  <Button size="sm" variant="secondary" onClick={() => bulk(true)}>
+                  <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void bulk(true)}>
                     {t('scr.gov-filter-rules.bulk.enable')}
                   </Button>
-                  <Button size="sm" variant="secondary" onClick={() => bulk(false)}>
+                  <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void bulk(false)}>
                     {t('scr.gov-filter-rules.bulk.disable')}
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                  <Button size="sm" variant="ghost" disabled={bulkBusy} onClick={() => setSelected(new Set())}>
                     {t('scr.gov-filter-rules.bulk.clear')}
                   </Button>
                 </div>

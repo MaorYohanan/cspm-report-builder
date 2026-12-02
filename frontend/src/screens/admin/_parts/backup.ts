@@ -1,6 +1,6 @@
 import type { MessageKey } from '../../../i18n';
 import { AUDIT_EVENTS, type AuditEvent } from '../../../mocks';
-import { MB, RESTORE_LIMITS } from '../../../mocks/ext-governance-admin';
+import { MB } from '../../../mocks/ext-governance-admin';
 
 export const CONFIRM_WORD = 'RESTORE';
 
@@ -25,17 +25,29 @@ export function lastBackupEvent(events: readonly AuditEvent[] = AUDIT_EVENTS): A
 export const BACKUP_EXCLUDED = ['states', 'outputs', 'audit'] as const;
 
 /* ------------------------------------------------------------------ restore */
+/** MOCK only: the reasons the mock server derives from a sample file name (the real server sends one sentence, see `restoreOutcome`). */
 export type RejectReason = 'traversal' | 'missing' | 'size' | 'symlink' | 'tooMany' | 'notZip' | 'corrupt';
 export type Reject = { reason: RejectReason; detail?: string };
 
 /**
- * What the browser can know before the upload: the `.zip` extension (legacy `restoreFromBackup`) and the 50 MB request cap
- * (a bigger file never reaches validation: Flask answers 413). Everything else is decided by the server on upload.
+ * What the API can say about a restore that did not succeed. The server sends one sentence per failure and no code, so only these
+ * outcomes are known (the per-reason list of the mock screen cannot exist live):
+ *  - `rejected`: 400, refused before anything changed (the data is as it was)
+ *  - `refused`:  413 / 401 / 403 / 429, stopped before the restore ran (nothing changed)
+ *  - `failed`:   500, failed on the server: the data may or may not have been touched (never claim a rollback)
+ *  - `partial`:  500, the data WAS restored but the follow-up (sequence reset) failed
+ *  - `unknown`:  no answer (network) or anything else: the outcome is not known
+ * What the browser can know BEFORE the upload (extension, empty, size cap) is `checkBackupFile` in `src/data/backup.ts`.
  */
-export function clientCheck(name: string, size: number): { ok: true } | { ok: false; reason: 'notZip' | 'uploadTooBig' } {
-  if (!name.toLowerCase().endsWith('.zip')) return { ok: false, reason: 'notZip' };
-  if (size > RESTORE_LIMITS.maxUploadBytes) return { ok: false, reason: 'uploadTooBig' };
-  return { ok: true };
+export type RestoreOutcome = 'rejected' | 'refused' | 'failed' | 'partial' | 'unknown';
+
+export function restoreOutcome(e: unknown): RestoreOutcome {
+  const err = e as { code?: string; kind?: string } | null;
+  if (err?.code === 'restore_invalid') return 'rejected';
+  if (err?.code === 'restore_partial') return 'partial';
+  if (err?.code === 'restore_failed') return 'failed';
+  if (err?.kind === 'tooLarge' || err?.kind === 'forbidden' || err?.kind === 'unauthorized' || err?.kind === 'rateLimit') return 'refused';
+  return 'unknown';
 }
 
 export type ServerVerdict = { ok: true; willFail: boolean } | { ok: false; reasons: Reject[] };

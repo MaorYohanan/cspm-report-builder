@@ -1,12 +1,15 @@
 import { useMemo, useRef, useState } from 'react';
+import { useDataMode } from '../../../api/dataMode';
+import { messageKeyOf } from '../../../api/errorMessages';
+import { duplicateRuleId, ruleFieldErrors, type RuleFieldErrors } from '../../../data';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { Banner, IdPill } from '../../../kit/data';
 import { Button, Field, Input, SegmentedControl, Select, Switch } from '../../../kit/forms';
-import { Drawer, confirm } from '../../../kit/overlays';
+import { Drawer, confirm, toast } from '../../../kit/overlays';
 import { FINDINGS, RULE_OPERATORS, RULE_TYPES, WIZ_QUERY_TYPES, type FilterRule, type RuleOperator, type StoredRuleType } from '../../../mocks';
 import { GIcon } from './common/GIcon';
 import { Mono } from './common/bits';
-import { EMPTY_DRAFT, draftOf, findDuplicate, hasErrors, isLegacyPath, isPair, previewRule, secondKeyOf, validateDraft, type DraftErrors, type RuleDraft } from './rules';
+import { EMPTY_DRAFT, draftOf, hasErrors, isLegacyPath, isPair, previewRule, secondKeyOf, validateDraft, type DraftErrors, type RuleDraft } from './rules';
 
 export interface RuleDrawerProps {
   open: boolean;
@@ -16,21 +19,24 @@ export interface RuleDrawerProps {
   /** The rule being edited, or null for a new rule. */
   rule: FilterRule | null;
   rules: readonly FilterRule[];
-  onSave: (draft: RuleDraft, editingId: string | null) => void;
-  /** Duplicate flow: enable the existing disabled rule instead of creating a second one. */
-  onEnableExisting: (id: string) => void;
+  /** Saves the draft. REJECTS with the write's ApiError: the drawer shows a field error / the duplicate banner / a toast and stays open. */
+  onSave: (draft: RuleDraft, editingId: string | null) => Promise<void>;
+  /** Duplicate flow: enable the existing disabled rule instead of creating a second one. Handles its own errors (toast) and never rejects. */
+  onEnableExisting: (id: string) => Promise<void>;
 }
-
-const SAVE_MS = 350;
 
 export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, onEnableExisting }: RuleDrawerProps) {
   const { t, n } = useI18n();
+  const live = useDataMode() === 'live';
   const initial = useMemo<RuleDraft>(() => (rule ? draftOf(rule) : EMPTY_DRAFT), [rule]);
   const [draft, setDraft] = useState<RuleDraft>(initial);
   const [seen, setSeen] = useState(session);
   const [touched, setTouched] = useState({ pattern: false, second: false });
   const [conflict, setConflict] = useState<FilterRule | null>(null);
+  /** The server's verdict on the last submit, per form field; cleared as soon as the draft changes. */
+  const [serverErrors, setServerErrors] = useState<RuleFieldErrors>({});
   const [saving, setSaving] = useState(false);
+  const [enabling, setEnabling] = useState(false);
   const patternRef = useRef<HTMLInputElement>(null);
   const secondRef = useRef<HTMLInputElement>(null);
 
@@ -39,7 +45,9 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
     setDraft(initial);
     setTouched({ pattern: false, second: false });
     setConflict(null);
+    setServerErrors({});
     setSaving(false);
+    setEnabling(false);
   }
 
   const errors = validateDraft(draft);
@@ -53,6 +61,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
   const patch = (p: Partial<RuleDraft>) => {
     setDraft((d) => ({ ...d, ...p }));
     setConflict(null);
+    setServerErrors({});
   };
 
   const requestClose = async (next: boolean) => {
@@ -61,22 +70,47 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
     if (discard) onOpenChange(false);
   };
 
-  const submit = () => {
+  /** The server said no: a duplicate (offer the existing rule), a field problem (under the field), or something else (toast; the drawer stays open). */
+  const rejected = (e: unknown) => {
+    const existing = rules.find((r) => r.id === duplicateRuleId(e));
+    if (existing) {
+      setConflict(existing);
+      return;
+    }
+    const fields = ruleFieldErrors(e, pair);
+    if (fields) {
+      setServerErrors(fields);
+      (fields.pattern || fields.type || fields.operator ? patternRef : secondRef).current?.focus();
+      return;
+    }
+    toast.error(t(messageKeyOf(e)));
+  };
+
+  const submit = async () => {
+    if (saving) return;
     setTouched({ pattern: true, second: true });
     if (hasErrors(errors)) {
       (errors.pattern ? patternRef : secondRef).current?.focus();
       return;
     }
     setSaving(true);
-    window.setTimeout(() => {
+    setServerErrors({});
+    try {
+      await onSave(draft, rule?.id ?? null);
+    } catch (e) {
+      rejected(e);
+    } finally {
       setSaving(false);
-      const dup = findDuplicate(rules, draft, rule?.id);
-      if (dup) {
-        setConflict(dup); // the server's 409
-        return;
-      }
-      onSave(draft, rule?.id ?? null);
-    }, SAVE_MS);
+    }
+  };
+
+  const enableExisting = async (id: string) => {
+    setEnabling(true);
+    try {
+      await onEnableExisting(id);
+    } finally {
+      setEnabling(false);
+    }
   };
 
   const errText = (problem: DraftErrors['pattern'], shown: boolean) => (problem && shown ? t(`scr.gov-filter-rules.err.${problem}` as MessageKey) : undefined);
@@ -88,7 +122,8 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
     return { title: 'Default network exists', category: 'EOLM', path: 'docs/', resource: 'bastion-', namespace: 'kube-' }[kind];
   };
 
-  const preview = useMemo(() => (hasErrors(errors) || !draft.pattern.trim() || (pair && !draft.second.trim()) ? null : previewRule(draft, FINDINGS)), [draft, errors, pair]);
+  // The preview runs over the DEMO findings (the report workspace is not read here): live data must not claim a match count from them.
+  const preview = useMemo(() => (live || hasErrors(errors) || !draft.pattern.trim() || (pair && !draft.second.trim()) ? null : previewRule(draft, FINDINGS)), [live, draft, errors, pair]);
 
   return (
     <Drawer
@@ -99,7 +134,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
       description={t('scr.gov-filter-rules.drawer.description')}
       footer={
         <>
-          <Button variant="primary" loading={saving} onClick={submit}>
+          <Button variant="primary" loading={saving} onClick={() => void submit()}>
             {rule ? t('scr.ga.save') : t('scr.gov-filter-rules.drawer.create')}
           </Button>
           <Button variant="ghost" onClick={() => void requestClose(false)}>
@@ -113,7 +148,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          void submit();
         }}
       >
         {conflict && (
@@ -122,7 +157,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
             title={t('scr.gov-filter-rules.dup.title')}
             action={
               conflict.active ? undefined : (
-                <Button size="sm" variant="secondary" onClick={() => onEnableExisting(conflict.id)}>
+                <Button size="sm" variant="secondary" loading={enabling} onClick={() => void enableExisting(conflict.id)}>
                   {t('scr.gov-filter-rules.dup.enable')}
                 </Button>
               )
@@ -136,7 +171,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
         )}
 
         <section className="flex flex-col gap-4" aria-label={t('scr.gov-filter-rules.drawer.matchSection')}>
-          <Field label={t('scr.gov-filter-rules.drawer.type')} hint={t(`scr.gov-filter-rules.typeHint.${draft.type}` as MessageKey)}>
+          <Field label={t('scr.gov-filter-rules.drawer.type')} hint={t(`scr.gov-filter-rules.typeHint.${draft.type}` as MessageKey)} error={serverErrors.type ? t(serverErrors.type) : undefined}>
             <Select
               value={draft.type}
               onValueChange={(v) => patch({ type: v as StoredRuleType })}
@@ -144,7 +179,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
             />
           </Field>
 
-          <Field label={t('scr.gov-filter-rules.drawer.operator')} hint={t(`scr.gov-filter-rules.opHint.${draft.operator}` as MessageKey)}>
+          <Field label={t('scr.gov-filter-rules.drawer.operator')} hint={t(`scr.gov-filter-rules.opHint.${draft.operator}` as MessageKey)} error={serverErrors.operator ? t(serverErrors.operator) : undefined}>
             <SegmentedControl
               aria-label={t('scr.gov-filter-rules.drawer.operator')}
               value={draft.operator}
@@ -154,7 +189,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
             />
           </Field>
 
-          <Field label={patternLabel} required error={errText(errors.pattern, touched.pattern)} hint={draft.operator === 'regex' ? t('scr.gov-filter-rules.drawer.regexHint') : undefined}>
+          <Field label={patternLabel} required error={errText(errors.pattern, touched.pattern) ?? (serverErrors.pattern ? t(serverErrors.pattern) : undefined)} hint={draft.operator === 'regex' ? t('scr.gov-filter-rules.drawer.regexHint') : undefined}>
             <Input
               ref={patternRef}
               dir="ltr"
@@ -173,7 +208,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
             <Field
               label={secondLabel}
               required
-              error={errText(errors.second, touched.second)}
+              error={errText(errors.second, touched.second) ?? (serverErrors.second ? t(serverErrors.second) : undefined)}
               hint={secondKey === 'path' ? t('scr.gov-filter-rules.drawer.pathHint', { count: n(pathTypes), total: n(WIZ_QUERY_TYPES.length) }) : t('scr.gov-filter-rules.drawer.pairHint')}
             >
               <Input
@@ -192,7 +227,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
           )}
         </section>
 
-        <PreviewCard preview={preview} pending={(errors.pattern && errors.pattern !== 'empty') || (errors.second && errors.second !== 'empty') ? 'invalid' : 'empty'} />
+        {!live && <PreviewCard preview={preview} pending={(errors.pattern && errors.pattern !== 'empty') || (errors.second && errors.second !== 'empty') ? 'invalid' : 'empty'} />}
 
         <section className="flex flex-col gap-4" aria-label={t('scr.gov-filter-rules.drawer.optionsSection')}>
           <Switch label={t('scr.gov-filter-rules.drawer.active')} description={t('scr.gov-filter-rules.drawer.activeHint')} checked={draft.active} onCheckedChange={(v) => patch({ active: v })} />

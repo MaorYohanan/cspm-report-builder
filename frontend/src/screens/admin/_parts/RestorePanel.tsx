@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react';
+import { messageKeyOf } from '../../../api/errorMessages';
+import { checkBackupFile, useBackup, BACKUP_UPLOAD_MAX_BYTES } from '../../../data';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { Badge, Banner } from '../../../kit/data';
 import { Button, FileDropZone, Input, Field } from '../../../kit/forms';
@@ -9,16 +11,15 @@ import { MB, RESTORE_LIMITS } from '../../../mocks/ext-governance-admin';
 import { GIcon } from '../../governance/_parts/common/GIcon';
 import { Mono } from '../../governance/_parts/common/bits';
 import { useFmt } from '../../governance/_parts/common/format';
-import { useTimeouts } from '../../governance/_parts/common/hooks';
-import { CONFIRM_WORD, SAMPLE_FILES, clientCheck, confirmMatches, serverVerdict, type Reject } from './backup';
+import { CONFIRM_WORD, SAMPLE_FILES, confirmMatches, restoreOutcome } from './backup';
 
 /**
  * Restore is ONE blocking request (`POST /api/admin/restore`, a multipart upload answered after the whole transaction), so
- * there are no steps, no percentages and no per-table counts: a spinner while it runs, then success, a rejection (nothing
- * changed) or a failure (rolled back).
+ * there are no steps, no percentages and no per-table counts: a spinner while it runs, then success or what the API can say
+ * about the failure (`restoreOutcome`: the server sends one sentence and no code, so there is no per-reason list). The server does
+ * NOT promise a rollback on failure, so the copy never claims one.
  */
-type Phase = 'idle' | 'restoring' | 'done' | 'rejected' | 'failed';
-const REQUEST_MS = 1800;
+type Result = { kind: 'done' } | { kind: 'error'; error: unknown };
 
 /** A File with a given size (the demo samples are empty files that claim a size). */
 function sampleFile(name: string, size: number): File {
@@ -30,45 +31,47 @@ function sampleFile(name: string, size: number): File {
 export function RestorePanel() {
   const { t, n } = useI18n();
   const fmt = useFmt();
-  const later = useTimeouts();
+  const { actions, restoring: busy } = useBackup();
   const [files, setFiles] = useState<File[]>([]);
-  const [phase, setPhase] = useState<Phase>('idle');
-  const [reasons, setReasons] = useState<Reject[]>([]);
+  const [result, setResult] = useState<Result | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const file = files[0];
-  const clientProblem = file ? clientCheck(file.name, file.size) : null;
-  const ready = !!file && clientProblem?.ok === true && (phase === 'idle' || phase === 'rejected' || phase === 'failed');
-  const busy = phase === 'restoring';
+  const problem = file ? checkBackupFile(file) : null;
+  const outcome = result?.kind === 'error' ? restoreOutcome(result.error) : null;
+  // After a failure whose effect is not known (or after a success) the screen asks for a new file before another restore is possible.
+  const ready = !!file && problem === null && !busy && (result === null || outcome === 'rejected' || outcome === 'refused');
   const uploadMb = n(RESTORE_LIMITS.maxUploadBytes / MB);
   const limits = { upload: uploadMb, max: n(RESTORE_LIMITS.maxBytes / MB), files: n(RESTORE_LIMITS.maxFiles) };
 
   const reset = () => {
     setFiles([]);
-    setReasons([]);
-    setPhase('idle');
+    setResult(null);
   };
 
   const onFiles = (next: File[]) => {
     setFiles(next);
-    setReasons([]);
-    setPhase('idle');
+    setResult(null);
   };
 
-  const startRestore = () => {
-    if (!file) return;
+  const startRestore = async () => {
+    if (!file || busy) return;
     setConfirmOpen(false);
-    setPhase('restoring');
-    later(() => {
-      const verdict = serverVerdict(file.name);
-      if (!verdict.ok) {
-        setReasons(verdict.reasons);
-        setPhase('rejected');
-      } else setPhase(verdict.willFail ? 'failed' : 'done');
-    }, REQUEST_MS);
+    setResult(null);
+    try {
+      await actions.restore(file);
+      setFiles([]);
+      setResult({ kind: 'done' });
+    } catch (e) {
+      setResult({ kind: 'error', error: e });
+    }
   };
 
-  const reasonText = (r: Reject) => t(`scr.admin-backup.reject.${r.reason}` as MessageKey, { detail: r.detail ?? '', max: limits.max, files: limits.files });
+  const reload = (
+    <Button size="sm" variant="secondary" onClick={() => window.location.reload()}>
+      {t('scr.admin-backup.done.reload')}
+    </Button>
+  );
 
   return (
     <section aria-labelledby="restore-title" className="flex flex-col gap-5 rounded-lg border border-danger-border bg-surface p-5 shadow-1">
@@ -100,7 +103,7 @@ export function RestorePanel() {
 
       <div className="flex flex-col gap-3">
         <h3 className="text-md font-semibold text-heading">{t('scr.admin-backup.restore.step1')}</h3>
-        <FileDropZone value={files} onChange={onFiles} accept={['.zip']} maxSize={RESTORE_LIMITS.maxUploadBytes} disabled={busy} hint={t('scr.admin-backup.restore.dropHint', { upload: uploadMb })} />
+        <FileDropZone value={files} onChange={onFiles} accept={['.zip']} maxSize={BACKUP_UPLOAD_MAX_BYTES} disabled={busy} hint={t('scr.admin-backup.restore.dropHint', { upload: uploadMb })} />
         {DEMO_TOOLS && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
             <span>{t('scr.admin-backup.restore.samples')}</span>
@@ -113,7 +116,13 @@ export function RestorePanel() {
         )}
       </div>
 
-      {file && clientProblem?.ok === true && (phase === 'idle' || busy) && (
+      {file && problem && (
+        <Banner tone="danger" title={t('scr.admin-backup.restore.rejectedHere')}>
+          <span className="text-sm">{t(`scr.admin-backup.restore.problem.${problem}` as MessageKey, { upload: uploadMb })}</span>
+        </Banner>
+      )}
+
+      {file && problem === null && (result === null || busy) && (
         <Banner tone="info" title={t('scr.admin-backup.restore.chosen')}>
           <span className="text-sm">
             <Mono wrap>{file.name}</Mono> · {fmt.bytes(file.size)}. {t('scr.admin-backup.restore.serverChecks', limits)}
@@ -121,14 +130,16 @@ export function RestorePanel() {
         </Banner>
       )}
 
-      {phase === 'rejected' && (
+      {result?.kind === 'error' && outcome === 'rejected' && (
         <Banner tone="danger" title={t('scr.admin-backup.restore.rejected')}>
-          <ul className="mt-1 list-disc ps-5 text-sm" data-testid="reject-reasons">
-            {reasons.map((r) => (
-              <li key={r.reason}>{reasonText(r)}</li>
-            ))}
-          </ul>
-          <p className="mt-1.5 text-sm">{t('scr.admin-backup.restore.nothingChanged')}</p>
+          <span className="text-sm">{t(messageKeyOf(result.error))}</span>
+        </Banner>
+      )}
+      {result?.kind === 'error' && outcome === 'refused' && (
+        <Banner tone="danger" title={t('scr.admin-backup.restore.refused')}>
+          <span className="text-sm">
+            {t(messageKeyOf(result.error))} {t('scr.admin-backup.restore.nothingChanged')}
+          </span>
         </Banner>
       )}
 
@@ -139,30 +150,37 @@ export function RestorePanel() {
         </p>
       )}
 
-      {phase === 'done' && (
-        <Banner
-          tone="success"
-          title={t('scr.admin-backup.done.title')}
-          action={
-            <Button size="sm" variant="secondary" onClick={() => window.location.reload()}>
-              {t('scr.admin-backup.done.reload')}
-            </Button>
-          }
-        >
+      {result?.kind === 'done' && (
+        <Banner tone="success" title={t('scr.admin-backup.done.title')} action={reload}>
           <span className="text-sm">{t('scr.admin-backup.done.body')}</span>
         </Banner>
       )}
-      {phase === 'failed' && (
+      {result?.kind === 'error' && outcome === 'partial' && (
+        <Banner tone="warning" title={t('scr.admin-backup.partial.title')} action={reload}>
+          <span className="text-sm">{t(messageKeyOf(result.error))}</span>
+        </Banner>
+      )}
+      {result?.kind === 'error' && outcome === 'failed' && (
         <Banner
           tone="danger"
           title={t('scr.admin-backup.failed.title')}
           action={
-            <Button size="sm" variant="secondary" onClick={reset}>
-              {t('scr.admin-backup.failed.retry')}
-            </Button>
+            <span className="flex flex-wrap gap-2">
+              {reload}
+              <Button size="sm" variant="ghost" onClick={reset}>
+                {t('scr.admin-backup.failed.retry')}
+              </Button>
+            </span>
           }
         >
-          <span className="text-sm">{t('scr.admin-backup.failed.body')}</span>
+          <span className="text-sm">{t(messageKeyOf(result.error))}</span>
+        </Banner>
+      )}
+      {result?.kind === 'error' && outcome === 'unknown' && (
+        <Banner tone="warning" title={t('scr.admin-backup.unknown.title')} action={reload}>
+          <span className="text-sm">
+            {t(messageKeyOf(result.error))} {t('scr.admin-backup.unknown.body')}
+          </span>
         </Banner>
       )}
 
@@ -170,13 +188,13 @@ export function RestorePanel() {
         <Button variant="danger" disabled={!ready} iconStart={<GIcon name="upload" size={16} />} onClick={() => setConfirmOpen(true)}>
           {t('scr.admin-backup.restore.action')}
         </Button>
-        {!ready && !busy && phase !== 'done' && <span className="text-sm text-muted">{t('scr.admin-backup.restore.needFile')}</span>}
+        {!ready && !busy && result === null && <span className="text-sm text-muted">{t('scr.admin-backup.restore.needFile')}</span>}
         <Button variant="ghost" onClick={() => document.getElementById('backup-download')?.focus()} className="ms-auto">
           {t('scr.admin-backup.restore.backupFirst')}
         </Button>
       </div>
 
-      <ConfirmRestore open={confirmOpen} onOpenChange={setConfirmOpen} fileName={file?.name ?? ''} onConfirm={startRestore} />
+      <ConfirmRestore open={confirmOpen} onOpenChange={setConfirmOpen} fileName={file?.name ?? ''} onConfirm={() => void startRestore()} />
     </section>
   );
 }
@@ -225,6 +243,9 @@ function ConfirmRestore({ open, onOpenChange, fileName, onConfirm }: { open: boo
         <p className="text-md text-ink">
           {t('scr.admin-backup.confirm.body')} <Mono>{fileName}</Mono>
         </p>
+        <Banner tone="warning">
+          <span className="text-sm">{t('scr.admin-backup.confirm.account')}</span>
+        </Banner>
         <Field label={t('scr.admin-backup.confirm.label', { word: CONFIRM_WORD })} hint={t('scr.admin-backup.confirm.hint')}>
           <Input
             ref={inputRef}

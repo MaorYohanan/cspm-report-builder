@@ -55,20 +55,39 @@ export interface BackupData {
 }
 
 /* ------------------------------------------------------------------ mock implementation */
+/** How long the mock "request" runs, so the design review can see the busy state (both calls are ONE blocking request). Tests set it to 0. */
+export const backupMockTiming = { downloadMs: 1500, restoreMs: 1800 };
+const wait = (ms: number): Promise<void> => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve());
+
 function useMockBackup(): BackupData {
+  const [downloading, setDownloading] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const actions = useMemo<BackupActions>(
     () => ({
-      download: () => Promise.resolve({ filename: backupFileName(), size: 0, blob: new Blob([], { type: 'application/zip' }) }),
-      restore: (file) => {
-        const verdict = serverVerdict(file.name);
-        if (!verdict.ok) return Promise.reject(new ApiError({ status: 400, kind: 'validation', message: 'restore_invalid', code: 'restore_invalid' }));
-        if (verdict.willFail) return Promise.reject(new ApiError({ status: 500, kind: 'server', message: 'restore_failed', code: 'restore_failed' }));
-        return Promise.resolve();
+      download: async () => {
+        setDownloading(true);
+        try {
+          await wait(backupMockTiming.downloadMs);
+          return { filename: backupFileName(), size: 0, blob: new Blob([], { type: 'application/zip' }) };
+        } finally {
+          setDownloading(false);
+        }
+      },
+      restore: async (file) => {
+        setRestoring(true);
+        try {
+          await wait(backupMockTiming.restoreMs);
+          const verdict = serverVerdict(file.name);
+          if (!verdict.ok) throw new ApiError({ status: 400, kind: 'validation', message: 'restore_invalid', code: 'restore_invalid' });
+          if (verdict.willFail) throw new ApiError({ status: 500, kind: 'server', message: 'restore_failed', code: 'restore_failed' });
+        } finally {
+          setRestoring(false);
+        }
       },
     }),
     [],
   );
-  return { downloading: false, restoring: false, actions };
+  return { downloading, restoring, actions };
 }
 
 /* ------------------------------------------------------------------ live implementation */

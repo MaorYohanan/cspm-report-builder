@@ -37,7 +37,13 @@ export const LIVE_WIRED: ReadonlySet<string> = new Set<string>([
   'product-memory',
   'product-settings',
   'gov-exceptions',
+  'gov-filter-rules',
+  'gov-memory',
   'admin-audit',
+  'admin-users',
+  'admin-templates',
+  'admin-backup',
+  'library',
 ]);
 
 const PARAM_RE = /:(\w+)/g;
