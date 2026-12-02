@@ -25,8 +25,13 @@ React + TS + Vite (spike GO); flat 6-item sidebar IA (Overview, Current report, 
 7. Docs not yet updated: `docs/architecture.md` (new `frontend/` project, blueprints unchanged), `CLAUDE.md` conventions ("no build step" no longer true for the new UI), `PRODUCTION_DEPLOY.md` (Docker needs a Node build stage; keep the corporate-CA handling), `docs/INDEX.md`, Findings `parity.md` (still describes the old controls).
 8. Stale local dev servers: ended by the user 2026-12-01 (resolved).
 
-## Status 2026-12-02
-Phase 0 done, parity audit done, decisions taken, correction pass done, wiring spec written, Phase 3 (read-mostly screens live) done and verified locally on feature/ui-upgrade (never pushed). NEXT: Phase 4 (Governance + Admin + Library live: filter rules, memory manager, users, templates, backup/restore) and the user's OK for `app.py` serving `/app/` + Docker Node stage. The checklist below is historical.
+## Status 2026-12-02 (end of day)
+Done and user-approved: Phase 0, 1, 2 (+ mock-correction pass), Phase 3 (read-mostly screens live: Overview, scans, Products pages, Exceptions, Audit log; run with `cd frontend && npm run dev:live`). Everything is committed LOCALLY on `feature/ui-upgrade` (never pushed, main untouched). Key docs: `decisions-2026-12-01.md`, `parity-master.md`, `phase3-wiring-spec.md`, `frontend/src/data/README.md` (live-data pattern).
+NEXT, in this order:
+1. NEW SESSION: **UI-FINDINGS-EXPAND**, plan `.plan/ui-upgrade/findings-expand.md` (taller Expand that hides the filters and the banner above; choose details-only or whole workspace). Ready-to-paste prompt is at the end of that file.
+2. Phase 4: Governance + Admin + Library live (filter rules, memory manager, users, templates, backup/restore, library). Needs no backend change; B17/B12 leftovers noted in the Phase 2 parity notes.
+3. Asks still open for the user: OK to change `app.py` to serve `/app/` and add a Docker Node stage (not done); cleanup of legacy files that still contain product-specific names (`scripts/seed_exclude_rules.py`, a comment in `backend/services/wiz_service.py`).
+The checklist below is historical.
 
 ## Proposed next steps (in order)
 A. Finish Phase 0 (item 2: DB backup, tag, the two backend fixes) with the user's approvals; git is already settled (item 1).
