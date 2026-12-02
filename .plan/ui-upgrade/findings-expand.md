@@ -1,6 +1,6 @@
 # Findings workspace: taller "Expand" with a choice of what grows (user request 2026-12-02)
 
-Status: ⏳ pending. To be done in a NEW session, BEFORE Phase 4. Branch: `feature/ui-upgrade` (sub-branch optional). First action of that session: set this task to `🔄 in progress` in `memory/roadmap-status.md`.
+Status: ✅ done 2026-12-02 (also hides the step strip; details: memory/roadmap-status.md). Was: pending, to be done BEFORE Phase 4. Branch: `feature/ui-upgrade` (sub-branch optional). First action of that session: set this task to `🔄 in progress` in `memory/roadmap-status.md`.
 
 ## The request (user, 2026-12-02, after reviewing Phase 3)
 > "full size of the findings section in the current report ... there is an expand but it's not enough. I want the expand to be bigger in the height so it will hide the filters and the banner above. Another thing: I want to choose whether to increase the finding details only (right side of the table) or the whole table, so I can see the findings list and the specific finding (both sides of the table)."

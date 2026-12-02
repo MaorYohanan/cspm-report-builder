@@ -577,5 +577,20 @@
   "scr.report-review.options.on": "פעיל",
   "scr.report-review.options.off": "כבוי",
   "scr.report-review.options.enNote": "בדוח באנגלית חלק מכותרות הפרקים ב-PDF נשארות בעברית.",
-  "scr.report-details.field.languageChange": "שינוי בייצוא"
+  "scr.report-details.field.languageChange": "שינוי בייצוא",
+  "scr.report-findings.expand.menu": "הרחבת סביבת העבודה",
+  "scr.report-findings.expand.details": "הרחבת הפרטים בלבד",
+  "scr.report-findings.expand.detailsHint": "הרשימה מוסתרת והממצא תופס את כל הרוחב",
+  "scr.report-findings.expand.workspace": "הרחבת הרשימה והפרטים",
+  "scr.report-findings.expand.workspaceHint": "שני הצדדים נשארים, בגובה מלא",
+  "scr.report-findings.expand.restore": "חזרה לתצוגה הרגילה",
+  "scr.report-findings.expand.bar": "תצוגה מורחבת",
+  "scr.report-findings.expand.mode": "מה מורחב",
+  "scr.report-findings.expand.modeDetails": "פרטים בלבד",
+  "scr.report-findings.expand.modeWorkspace": "רשימה ופרטים",
+  "scr.report-findings.expand.count": "ממצא {current} מתוך {total}",
+  "scr.report-findings.expand.filters_one": "סינון אחד פעיל, לחיצה תציג את הסינונים",
+  "scr.report-findings.expand.filters_two": "{count} סינונים פעילים, לחיצה תציג את הסינונים",
+  "scr.report-findings.expand.filters_other": "{count} סינונים פעילים, לחיצה תציג את הסינונים",
+  "scr.report-findings.expand.esc": "לחזרה"
 }

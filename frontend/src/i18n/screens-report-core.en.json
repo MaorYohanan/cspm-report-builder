@@ -577,5 +577,20 @@
   "scr.report-review.options.on": "On",
   "scr.report-review.options.off": "Off",
   "scr.report-review.options.enNote": "In an English report some section titles of the PDF stay in Hebrew.",
-  "scr.report-details.field.languageChange": "Change in Export"
+  "scr.report-details.field.languageChange": "Change in Export",
+  "scr.report-findings.expand.menu": "Expand the workspace",
+  "scr.report-findings.expand.details": "Expand details only",
+  "scr.report-findings.expand.detailsHint": "Hides the list: the finding fills the whole width",
+  "scr.report-findings.expand.workspace": "Expand list and details",
+  "scr.report-findings.expand.workspaceHint": "Keeps both sides, at the full height",
+  "scr.report-findings.expand.restore": "Back to the normal view",
+  "scr.report-findings.expand.bar": "Expanded view",
+  "scr.report-findings.expand.mode": "What is expanded",
+  "scr.report-findings.expand.modeDetails": "Details only",
+  "scr.report-findings.expand.modeWorkspace": "List and details",
+  "scr.report-findings.expand.count": "{current} of {total} findings",
+  "scr.report-findings.expand.filters_one": "1 filter active, click to show the filters",
+  "scr.report-findings.expand.filters_two": "{count} filters active, click to show the filters",
+  "scr.report-findings.expand.filters_other": "{count} filters active, click to show the filters",
+  "scr.report-findings.expand.esc": "to go back"
 }

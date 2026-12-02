@@ -28,6 +28,8 @@ import { BulkBar } from './BulkBar';
 import { overlayOpen } from './dom';
 import { DetailPane, type DetailActions } from './DetailPane';
 import { FilterRuleDialog, ReasonDialog } from './Dialogs';
+import { ExpandBar } from './ExpandBar';
+import { useExpandMode } from './expandMode';
 import { DuplicatesDialog } from './DuplicatesDialog';
 import { FindingsHints } from './FindingsHints';
 import { ActiveFilters, FindingsToolbar } from './FindingsToolbar';
@@ -153,7 +155,7 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [activeId, setActiveId] = useState<string | null>(search.get('finding'));
   const [tab, setTab] = useState('description');
-  const [focusMode, setFocusMode] = useState(false);
+  const expandCtl = useExpandMode();
   const [dismissOpen, setDismissOpen] = useState(false);
   const [reason, setReason] = useState<{ kind: ExceptionKind; ids: string[] } | null>(null);
   const [ruleFor, setRuleFor] = useState<string | null>(null);
@@ -200,6 +202,8 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
   const memoryLine = (message: string, notes: ReadonlyArray<MemoryNote | null>) => withMemory(message, notes, t, tp);
   const byId = (id: string) => list.find((f) => f.id === id);
   const focusDetail = () => window.setTimeout(() => document.getElementById('finding-title')?.focus(), 30);
+  /** After the view changes the control that was used is gone: put focus on its counterpart (the way back / the way in). */
+  const focusExpandControl = (entering: boolean) => window.setTimeout(() => document.querySelector<HTMLElement>(entering ? '[data-testid="expand-restore-icon"]' : '[data-testid="expand-menu"]')?.focus(), 30);
   const setFilter = (next: Filters) => {
     setFilters(next);
     setPage(1);
@@ -407,7 +411,14 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
       patchActive(f.id, { description: mockImprove(f.description), impact: mockImprove(f.impact), aiEnriched: true });
       withUndo(t('scr.report-findings.toast.aiImproved'), snapshot);
     },
-    onToggleFocus: () => setFocusMode((v) => !v),
+    onExpand: (kind) => {
+      expandCtl.expand(kind);
+      focusExpandControl(true);
+    },
+    onRestoreView: () => {
+      expandCtl.restore();
+      focusExpandControl(false);
+    },
     onDelete: () => void deleteIds([f.id], t('scr.report-findings.delete.title'), t('scr.report-findings.delete.body', { id: f.id })),
     onRestore: () => restoreIds([f.id]),
     onUpdateReason: (text) => ws.patch([f.id], { exception: f.exception ? { ...f.exception, reason: text } : f.exception, history: [{ id: `${f.id}-h${f.history.length}`, at: NOW, by: CURRENT_USER, kind: f.exception?.kind ?? 'exclude', reason: text }, ...f.history] }),
@@ -530,6 +541,32 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
   const editorFinding = editor?.findingId ? list.find((f) => f.id === editor.findingId) : undefined;
   const filtersOn = activeFilterCount(filters) > 0;
 
+  const showToolbar = state === 'default' || state === 'readonly';
+  // Expanded only while there is a workspace to expand (not while loading / failed / empty): the stored choice survives those.
+  const expandable = showToolbar && list.length > 0;
+  const expanded = expandable ? expandCtl.mode : 'off';
+  const hiddenFilterCount = activeFilterCount(filters);
+
+  /* F toggles the expanded view (re-entering the last used mode), Esc restores it. Neither fires under a dialog, menu or while typing. */
+  const { toggle: toggleExpand, restore: restoreExpand } = expandCtl;
+  useEffect(() => {
+    if (!expandable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target) || overlayOpen()) return;
+      if (e.code === 'KeyF' && !e.shiftKey) {
+        e.preventDefault();
+        toggleExpand();
+        focusExpandControl(expanded === 'off');
+      } else if (e.key === 'Escape' && expanded !== 'off') {
+        e.preventDefault();
+        restoreExpand();
+        focusExpandControl(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [expandable, expanded, toggleExpand, restoreExpand]);
+
   const master = (
     <div className="flex h-full min-h-0 flex-col" data-testid="master-pane">
       <ListHeader
@@ -594,19 +631,18 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
   );
 
   const detail = active ? (
-    <DetailPane finding={active} position={position} total={displayRows.length} canWrite={canWrite} focusMode={focusMode} tab={tab} onTabChange={setTab} dismissOpen={dismissOpen} onDismissOpenChange={setDismissOpen} actions={actions(active)} />
+    <DetailPane finding={active} position={position} total={displayRows.length} canWrite={canWrite} expand={expanded} tab={tab} onTabChange={setTab} dismissOpen={dismissOpen} onDismissOpenChange={setDismissOpen} actions={actions(active)} />
   ) : (
     <div className="grid h-full place-items-center p-8">
       <EmptyState icon="inbox" title={t('findings.noSelection')} />
     </div>
   );
 
-  const showToolbar = state === 'default' || state === 'readonly';
-
   return (
     <ReportLayout
       current="findings"
       fill
+      compact={expanded !== 'off'}
       barCenter={<FindingsHints />}
       description={t('scr.report-findings.description')}
       railSections={railSections}
@@ -636,8 +672,21 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
         onRetry={() => void navigate(0)}
         emptySlot={<EmptyFindings canWrite={canWrite} onAdd={() => setEditor({ mode: 'add' })} />}
       >
-        <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-hairline bg-surface shadow-1" data-testid="findings-card">
-          {focusMode ? (
+        {expanded !== 'off' && (
+          <ExpandBar
+            mode={expanded}
+            onMode={expandCtl.expand}
+            onRestore={() => {
+              expandCtl.restore();
+              focusExpandControl(false);
+            }}
+            position={position}
+            total={displayRows.length}
+            filterCount={hiddenFilterCount}
+          />
+        )}
+        <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-hairline bg-surface shadow-1" data-testid="findings-card" data-expand={expanded}>
+          {expanded === 'details' ? (
             <div className="h-full overflow-auto">{detail}</div>
           ) : (
             <MasterDetail id="findings" defaultWidth={520} minMaster={380} maxMaster={760} minDetail={400} master={master} detail={detail} />

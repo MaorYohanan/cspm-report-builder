@@ -61,6 +61,8 @@ export interface PageLayoutProps {
   strip?: ReactNode;
   /** Sticky band at the bottom of the content area, aligned like `strip` (ReportLayout: the Back / Next bar). It is in flow, so content never hides under it. */
   bottom?: ReactNode;
+  /** Hide the "demo data" chip (an expanded workspace gives every pixel to the content). The unreachable-server banner always stays. */
+  hideDemoChip?: boolean;
   /** Extra classes of the scrolling main element (e.g. scroll padding for a sticky bottom bar). */
   mainClassName?: string;
   /** Slot at the inline-end of the content (a <PreviewRail>). */
@@ -95,7 +97,7 @@ function useNavItems(hrefFor: HrefFn): SidebarItem[] {
  * breadcrumb, search/palette, save status, notifications), a PageHeader (title / description / actions) and padded,
  * width-capped content. Screens only fill `children`.
  */
-export function PageLayout({ title, description, meta, actions, width = 'default', fill = false, header = true, topbar, above, strip, bottom, mainClassName, rail, className, children }: PageLayoutProps) {
+export function PageLayout({ title, description, meta, actions, width = 'default', fill = false, header = true, topbar, above, strip, bottom, hideDemoChip = false, mainClassName, rail, className, children }: PageLayoutProps) {
   const { t, lang } = useI18n();
   const { navigate } = useKeepParams();
   const { pathname, search } = useLocation();
@@ -211,7 +213,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
           <div className={cx('flex min-w-0 flex-1 flex-col', fill && 'min-h-0')}>
             <div className={cx('mx-auto flex w-full flex-col gap-6 px-8 py-6', MAX_W[width], fill && 'min-h-0 flex-1', className)}>
               <BackendUnreachableBanner />
-              {showDemoChip && <DemoDataChip />}
+              {showDemoChip && !hideDemoChip && <DemoDataChip />}
               {header && <PageHeader title={title ?? screenTitle} {...(description ? { subtitle: description } : {})} {...(meta ? { meta } : {})} {...(headerActions ? { actions: headerActions } : {})} />}
               {sectionTabs && section && <SectionTabs tabs={sectionTabs} activeId={screen?.id} label={t(section.label)} className="-mt-2" />}
               {children}

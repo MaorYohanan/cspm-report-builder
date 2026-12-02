@@ -16,7 +16,7 @@ import { useReportSteps } from './useReportSteps';
 
 export type { RailSectionSpec } from './ReportCard';
 
-export interface ReportLayoutProps extends Omit<PageLayoutProps, 'above' | 'strip' | 'bottom' | 'width' | 'rail' | 'header' | 'meta' | 'className'> {
+export interface ReportLayoutProps extends Omit<PageLayoutProps, 'above' | 'strip' | 'bottom' | 'width' | 'rail' | 'header' | 'meta' | 'className' | 'hideDemoChip'> {
   /** The step of the page being shown (marks aria-current and the accent underline). */
   current: ReportStepId;
   /**
@@ -34,6 +34,12 @@ export interface ReportLayoutProps extends Omit<PageLayoutProps, 'above' | 'stri
   headerBelow?: ReactNode;
   /** The step-specific blocks at the bottom of the report card (the screen decides what it shows). */
   railSections?: readonly RailSectionSpec[];
+  /**
+   * Expanded workspace (Findings): the step header (eyebrow, goal, actions / filters), `headerBelow` and the step strip are
+   * not drawn, the paddings shrink and the body gets the freed height. The page keeps an sr-only h1; the shell (the topbar's
+   * step menu and Alt+1..4 still switch steps), the Back / Next bar and the report rail stay.
+   */
+  compact?: boolean;
 }
 
 /** Scrolls to the "save as a product version" card of the Export step and moves focus into it. */
@@ -100,7 +106,7 @@ function StepTransition({ className, children }: { className?: string; children:
  * Back / Next bar. Strip, step menu, bar, rail and Overview card all read the same readiness model. Screens only provide
  * `current`, their actions, their step-specific rail sections and content.
  */
-export function ReportLayout({ current, topbar, bar = 'steps', barCenter, fill = false, title, description, actions, headerBelow, railSections, children, ...page }: ReportLayoutProps) {
+export function ReportLayout({ current, topbar, bar = 'steps', barCenter, fill = false, compact = false, title, description, actions, headerBelow, railSections, children, ...page }: ReportLayoutProps) {
   const { t, lang, n } = useI18n();
   const { pathname, hash } = useLocation();
   const { canWrite } = useScreenState();
@@ -178,7 +184,8 @@ export function ReportLayout({ current, topbar, bar = 'steps', barCenter, fill =
       width="wide"
       fill={fill}
       header={false}
-      className="gap-5! py-5!"
+      hideDemoChip={compact}
+      className={compact ? 'gap-2! py-2!' : 'gap-5! py-5!'}
       mainClassName="scroll-pb-24"
       topbar={{
         hideTitle: true,
@@ -186,20 +193,26 @@ export function ReportLayout({ current, topbar, bar = 'steps', barCenter, fill =
         ...(bar === 'steps' ? { currentCrumb: <StepMenu steps={list} currentId={current} label={t('scr.nav.stepMenu.label')} /> } : {}),
         ...topbar,
       }}
-      strip={<ReportStepper bare steps={list} label={t('steps.label')} />}
+      {...(compact ? {} : { strip: <ReportStepper bare steps={list} label={t('steps.label')} /> })}
       bottom={<ReportStepBar label={t('scr.nav.bar.label')} {...(back ? { back } : {})} {...(next ? { next } : {})} {...(barCenter ? { center: barCenter } : {})} />}
     >
-      <StepHeader
-        index={at + 1}
-        total={ORDER.length}
-        {...(side ? { eyebrow: t('scr.nav.header.sideEyebrow', { n: n(at + 1), total: n(ORDER.length), step: stepLabel }) } : {})}
-        title={pageTitle}
-        {...(description ? { goal: description } : {})}
-        {...(chip ? { status: chip } : {})}
-        {...(headerActions ? { actions: headerActions } : {})}
-        dense={fill}
-      />
-      {headerBelow}
+      {compact ? (
+        <h1 className="sr-only">{pageTitle}</h1>
+      ) : (
+        <>
+          <StepHeader
+            index={at + 1}
+            total={ORDER.length}
+            {...(side ? { eyebrow: t('scr.nav.header.sideEyebrow', { n: n(at + 1), total: n(ORDER.length), step: stepLabel }) } : {})}
+            title={pageTitle}
+            {...(description ? { goal: description } : {})}
+            {...(chip ? { status: chip } : {})}
+            {...(headerActions ? { actions: headerActions } : {})}
+            dense={fill}
+          />
+          {headerBelow}
+        </>
+      )}
       <div className={cx('flex gap-6', fill ? 'min-h-0 flex-1 items-stretch' : 'items-start')} data-testid="report-body">
         <StepTransition className={cx('min-w-0 flex-1', fill && 'flex min-h-0 flex-col')}>{children}</StepTransition>
         <ReportCard step={current} fill={fill} {...(railSections ? { sections: railSections } : {})} />

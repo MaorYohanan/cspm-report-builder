@@ -67,6 +67,7 @@ export const SHORTCUTS: readonly ShortcutItem[] = [
   { id: 'sc-edit', scope: 'findings', keys: ['E'], label: l('עריכת הממצא', 'Edit the finding') },
   { id: 'sc-dismiss', scope: 'findings', keys: ['D'], label: l('הוצאת הממצא (החרגה, הכרה או זמני)', 'Dismiss the finding (exclude, acknowledge or temporary)') },
   { id: 'sc-search', scope: 'findings', keys: ['/'], label: l('מעבר לשדה החיפוש', 'Focus the search field') },
+  { id: 'sc-expand', scope: 'findings', keys: ['F'], label: l('הרחבה או שחזור של סביבת העבודה (Esc לחזרה)', 'Expand or restore the workspace (Esc to go back)') },
   { id: 'sc-select-all', scope: 'findings', keys: ['Ctrl', 'A'], label: l('בחירת כל הממצאים המסוננים', 'Select all filtered findings') },
   { id: 'sc-paste', scope: 'findings', keys: ['Ctrl', 'V'], label: l('הדבקת תמונת הוכחה מהלוח', 'Paste an evidence image from the clipboard') },
   { id: 'sc-tabs', scope: 'findings', keys: ['←', '→'], label: l('מעבר בין לשוניות פרטי הממצא', 'Move between the finding detail tabs') },

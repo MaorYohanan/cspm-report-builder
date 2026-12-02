@@ -11,6 +11,7 @@ import { Avatar } from './common';
 import { EvidenceTab, ExceptionTab, NotesTab, ReadingText, RecommendationsTab, StandardsTab, TechnicalTab } from './DetailTabs';
 import { blockedKinds } from './formModel';
 import { LIcon } from './icons';
+import type { ExpandMode } from './expandMode';
 import { KIND_LABEL, type WorkFinding } from './model';
 import { APP_TIME_ZONE } from '../../../lib/tz';
 
@@ -25,7 +26,10 @@ export interface DetailActions {
   onDuplicate: () => void;
   onCopy: () => void;
   onAiImprove: () => void;
-  onToggleFocus: () => void;
+  /** Enter an expanded view (details only / list + details). */
+  onExpand: (kind: 'details' | 'workspace') => void;
+  /** Leave the expanded view. */
+  onRestoreView: () => void;
   onDelete: () => void;
   onRestore: () => void;
   onUpdateReason: (reason: string) => void;
@@ -42,7 +46,8 @@ export interface DetailPaneProps {
   position: number;
   total: number;
   canWrite: boolean;
-  focusMode: boolean;
+  /** Expanded view in effect (the control becomes the way back). */
+  expand: ExpandMode;
   tab: string;
   onTabChange: (tab: string) => void;
   dismissOpen: boolean;
@@ -60,7 +65,7 @@ function MetaItem({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** Detail pane: header with id/severity/state, long title, actions, metadata strip, banners and the eight tabs. */
-export function DetailPane({ finding: f, position, total, canWrite, focusMode, tab, onTabChange, dismissOpen, onDismissOpenChange, actions: a }: DetailPaneProps) {
+export function DetailPane({ finding: f, position, total, canWrite, expand, tab, onTabChange, dismissOpen, onDismissOpenChange, actions: a }: DetailPaneProps) {
   const { t, n, lang, date } = useI18n();
   const [checks, setChecks] = useState<Record<string, boolean[]>>({});
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -136,11 +141,27 @@ export function DetailPane({ finding: f, position, total, canWrite, focusMode, t
                 <Icon name="arrow-down" width={16} height={16} />
               </IconButton>
             </Tooltip>
-            <Tooltip content={focusMode ? t('scr.report-findings.detail.collapse') : t('scr.report-findings.detail.expand')}>
-              <IconButton size="sm" aria-label={focusMode ? t('scr.report-findings.detail.collapse') : t('scr.report-findings.detail.expand')} aria-pressed={focusMode} onClick={a.onToggleFocus}>
-                <LIcon name={focusMode ? 'shrink' : 'expand'} size={16} />
-              </IconButton>
-            </Tooltip>
+            {expand === 'off' ? (
+              <DropdownMenu
+                align="end"
+                aria-label={t('scr.report-findings.expand.menu')}
+                items={[
+                  { id: 'expand-details', label: t('scr.report-findings.expand.details'), description: t('scr.report-findings.expand.detailsHint'), icon: <LIcon name="expand" size={16} />, onSelect: () => a.onExpand('details') },
+                  { id: 'expand-workspace', label: t('scr.report-findings.expand.workspace'), description: t('scr.report-findings.expand.workspaceHint'), icon: <LIcon name="expand" size={16} />, onSelect: () => a.onExpand('workspace') },
+                ]}
+                trigger={
+                  <IconButton size="sm" aria-label={t('scr.report-findings.expand.menu')} aria-keyshortcuts="F" data-testid="expand-menu">
+                    <LIcon name="expand" size={16} />
+                  </IconButton>
+                }
+              />
+            ) : (
+              <Tooltip content={`${t('scr.report-findings.expand.restore')} (Esc)`}>
+                <IconButton size="sm" aria-label={t('scr.report-findings.expand.restore')} aria-pressed onClick={a.onRestoreView} aria-keyshortcuts="Escape" data-testid="expand-restore-icon">
+                  <LIcon name="shrink" size={16} />
+                </IconButton>
+              </Tooltip>
+            )}
           </div>
         </div>
 
