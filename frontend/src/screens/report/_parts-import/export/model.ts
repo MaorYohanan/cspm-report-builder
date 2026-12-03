@@ -1,4 +1,5 @@
-import { LIBRARY_FILES, REPORT, SEVERITY_RANK, countByState, type Finding, type LibraryKind } from '../../../../mocks';
+import { LIBRARY_FILES, SEVERITY_RANK, countByState, type Finding, type LibraryKind } from '../../../../mocks';
+import type { ReportFacts } from '../../../_lib/useReportFacts';
 
 export type PdfLang = 'he' | 'en';
 
@@ -29,7 +30,10 @@ export function estimatePdf(opts: PdfOptions, report: readonly Finding[]): { pag
   return { pages, sizeBytes: pages * 168_000, findings };
 }
 
-export const pdfName = (lang: PdfLang): string => `${REPORT.productId}-${REPORT.version}${REPORT.status === 'draft' ? '-draft' : ''}-report-${lang}.pdf`;
+/** File-name stem of every output of the report: `<product>-<version>` (`cspm` stands in while no product is chosen). */
+export const reportStem = (r: Pick<ReportFacts, 'productId' | 'version'>): string => `${r.productId || 'cspm'}-${r.version}`;
+
+export const pdfName = (lang: PdfLang, r: Pick<ReportFacts, 'productId' | 'version' | 'status'>): string => `${reportStem(r)}${r.status === 'draft' ? '-draft' : ''}-report-${lang}.pdf`;
 
 /**
  * The Golden 5 chapter exactly as the builder picks it (`buildGolden5Html` in export.js): the first five NON-excepted findings
@@ -49,8 +53,10 @@ export function golden5Preview(report: readonly Finding[]): Array<{ id: string; 
  * Outputs of the current product in the history card. The server only stores the PDF in `output/` (ZIP, HTML, XLSX, CSV and
  * JSON are streamed to the browser and never kept), and the list endpoint has no date, so the seed is matched by file-name prefix.
  */
-export function seedHistory(): ExportEntry[] {
-  return LIBRARY_FILES.filter((f) => f.origin === 'generated' && f.kind === 'pdf' && f.name.startsWith(`${REPORT.productId}-`)).map((f) => ({ id: f.id, name: f.name, kind: f.kind, sizeBytes: f.sizeBytes }));
+export function seedHistory(r: Pick<ReportFacts, 'live' | 'productId'>): ExportEntry[] {
+  // The live app lists the server's outputs in Phase 7; until then the history starts empty (never the fixture files).
+  if (r.live) return [];
+  return LIBRARY_FILES.filter((f) => f.origin === 'generated' && f.kind === 'pdf' && f.name.startsWith(`${r.productId}-`)).map((f) => ({ id: f.id, name: f.name, kind: f.kind, sizeBytes: f.sizeBytes }));
 }
 
 export type PreviewPage = 'cover' | 'summary' | 'findings';

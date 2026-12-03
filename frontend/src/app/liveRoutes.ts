@@ -51,6 +51,9 @@ export const LIVE_WIRED: ReadonlySet<string> = new Set<string>([
   'admin-templates',
   'admin-backup',
   'library',
+  'report-details',
+  'report-findings',
+  'report-finding-edit',
 ]);
 
 const PARAM_RE = /:(\w+)/g;

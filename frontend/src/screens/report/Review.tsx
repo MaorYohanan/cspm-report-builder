@@ -2,8 +2,12 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useI18n } from '../../i18n';
 import { Skeleton } from '../../kit/data';
+import { Checkbox } from '../../kit/forms';
 import { ReportLayout } from '../_layouts';
 import { REVIEW_ANCHORS, StateGate, useReportFindings, useReportStore, useScreenState } from '../_lib';
+import { useReportActions, useReportDoc } from '../../data/report/hooks';
+import { useReportFacts } from '../_lib/useReportFacts';
+import { useBaselineRows } from './_parts/useBaselineRows';
 import { BaselineCard, GoldenCard, OptionsCard, RiskCard, SummaryCard, TopicsCard } from './_parts/ReviewParts';
 import { ReviewOutline } from './_parts/ReviewRail';
 import { baselineVersions } from './_parts/reviewModel';
@@ -44,11 +48,28 @@ export function Review() {
   const [search] = useSearchParams();
   const { canWrite, isEmpty } = useScreenState();
   const findings = useReportFindings(isEmpty);
-  const approved = useReportStore((s) => s.summaryApproved);
-  const setApproved = useReportStore((s) => s.setSummaryApproved);
-  const setBaselineChosen = useReportStore((s) => s.setBaselineChosen);
-  const [baseline, setBaseline] = useState(() => (useReportStore.getState().baselineChosen ? (baselineVersions().at(-1) ?? 'none') : 'none'));
-  useEffect(() => setBaselineChosen(baseline !== 'none'), [baseline, setBaselineChosen]);
+  const live = useReportFacts().live;
+  const rows = useBaselineRows();
+  const actions = useReportActions();
+  // The Review flags live in the flow store (mock) or in the working report's sidecar (live): summary approved, baseline chosen.
+  const mockApproved = useReportStore((s) => s.summaryApproved);
+  const setMockApproved = useReportStore((s) => s.setSummaryApproved);
+  const setMockBaselineChosen = useReportStore((s) => s.setBaselineChosen);
+  const docApproved = useReportDoc((s) => s.ctx.summaryApproved);
+  const docBaselineChosen = useReportDoc((s) => s.ctx.baselineChosen);
+  const docTempReviewed = useReportDoc((s) => s.ctx.tempReviewed);
+  const hasTemporary = findings.some((f) => f.state === 'temporary');
+  const approved = live ? docApproved : mockApproved;
+  const setApproved = (v: boolean) => (live ? actions.setCtx({ summaryApproved: v }) : setMockApproved(v));
+  const [baseline, setBaseline] = useState(() => {
+    const chosen = live ? docBaselineChosen : useReportStore.getState().baselineChosen;
+    return chosen ? (baselineVersions(rows).at(-1) ?? 'none') : 'none';
+  });
+  useEffect(() => {
+    if (live) {
+      if (docBaselineChosen !== (baseline !== 'none')) actions.setCtx({ baselineChosen: baseline !== 'none' });
+    } else setMockBaselineChosen(baseline !== 'none');
+  }, [live, baseline, docBaselineChosen, actions, setMockBaselineChosen]);
   const trend = search.get('trend');
 
   return (
@@ -63,6 +84,12 @@ export function Review() {
           </Anchor>
           <GoldenCard />
           <OptionsCard />
+          {live && hasTemporary && (
+            <div data-testid="temp-reviewed" className="rounded-lg border border-hairline bg-surface p-5">
+              <Checkbox checked={docTempReviewed} disabled={!canWrite} onCheckedChange={(v) => actions.setCtx({ tempReviewed: v === true })} label={t('scr.report-live-a.review.tempChecked')} />
+              <p className="mt-1 ps-7 text-sm text-muted">{t('scr.report-live-a.review.tempCheckedHint')}</p>
+            </div>
+          )}
           <Anchor id={REVIEW_ANCHORS.baseline}>
             <BaselineCard canWrite={canWrite} baseline={baseline} onBaselineChange={setBaseline} forceTrend={trend === 'fail' ? 'fail' : trend === 'loading' ? 'loading' : null} />
           </Anchor>

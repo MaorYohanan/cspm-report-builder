@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DocFinding } from '../../lib/report/doc';
+import { EMPTY_CTX, type DocFinding } from '../../lib/report/doc';
 import { STORAGE_KEYS, type LegacySnapshot } from '../../lib/report/legacy';
 import type { StorageLike } from '../../lib/report/persistence';
 import { createReportDocStore, type ReportDocStore } from './store';
@@ -386,7 +386,7 @@ describe('replace and extend paths', () => {
     state().newReport();
     expect(state().findings).toEqual([]);
     expect(state().meta).toMatchObject({ client: '', orgName: 'Org A', reportDate: '03/12/2026' });
-    expect(state().ctx).toEqual({ productId: null, loaded: null, riskAuto: false, unmatchedMemory: null });
+    expect(state().ctx).toEqual(EMPTY_CTX);
     expect(storage.data.get(STORAGE_KEYS.backupPrev)).toBe(before);
     expect(stored(storage).findings).toEqual([]);
     expect(state().origin).toBe('blank');

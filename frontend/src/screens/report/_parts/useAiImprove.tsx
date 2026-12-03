@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { SUGGEST_FIELD_EXCEPTION_REASON } from '../../../api/endpoints';
+import { aiErrorMessageKey } from '../../../data/ai';
+import { aiBudget } from '../../../data/aiEnrich';
+import { SUGGEST_MAX_CHARS, useReportPorts } from '../../../data/report/ports';
 import { useI18n } from '../../../i18n';
 import { Button } from '../../../kit/forms';
 import { LoadingSpinner } from '../../../kit/data';
 import { toast } from '../../../kit/overlays';
 import { useAiSettings } from '../../../lib/aiSettings';
-import { mockImprove } from '../../../mocks/ext-report-core';
 import { LIcon } from './icons';
 
 export interface AiImprove {
@@ -15,38 +18,64 @@ export interface AiImprove {
 }
 
 /**
- * "Improve wording with AI" for one field: idle -> working -> suggestion with Accept / Discard. Deterministic mock (no network).
- * The caller applies the accepted text; discarding leaves the field untouched.
- * Gating is real (parity gap A5): when the server has no AI (`useAiSettings().aiEnabled` false, `/api/health` ai_enabled)
- * the button is disabled with a hint, and a call that still reaches the (501) endpoint gets the "not configured" copy.
+ * "Improve wording with AI" for one field: idle -> working -> suggestion with Accept / Discard. `POST /api/suggest {text, field, model}`
+ * through the AI port (mock mode answers from the deterministic mock port, no network). The caller applies the accepted text; discarding
+ * leaves the field untouched. `field` is the prompt hint (the form passes the field label; `kind: 'reason'` sends `exception_reason`).
+ * Gating is real (parity gap A5): when the server has no AI (`useAiSettings().aiEnabled` false, `/api/health` ai_enabled) the button is
+ * disabled with a hint, and a call that still reaches the (501) endpoint gets the "not configured" copy. Failures show ONE toast
+ * (429 / 502 / 400 wording, `aiErrorMessageKey`); leaving the field aborts the request in flight.
  */
-export function useAiImprove(value: string, onAccept: (text: string) => void, { kind = 'text', disabled = false }: { kind?: 'text' | 'reason'; disabled?: boolean } = {}): AiImprove {
+export function useAiImprove(value: string, onAccept: (text: string) => void, { kind = 'text', disabled = false, field }: { kind?: 'text' | 'reason'; disabled?: boolean; field?: string } = {}): AiImprove {
   const { t } = useI18n();
+  const { ai } = useReportPorts();
   const aiEnabled = useAiSettings((st) => st.aiEnabled);
   const [phase, setPhase] = useState<'idle' | 'working' | 'ready'>('idle');
   const [suggestion, setSuggestion] = useState('');
-  const timer = useRef<number | undefined>(undefined);
-  const cancel = useCallback(() => window.clearTimeout(timer.current), []);
-  useEffect(() => cancel, [cancel]);
+  const ctl = useRef<AbortController | null>(null);
+  useEffect(() => () => ctl.current?.abort(), []);
 
-  const run = () => {
-    if (!useAiSettings.getState().aiEnabled) {
+  const run = async () => {
+    const { aiEnabled: on, model } = useAiSettings.getState();
+    if (!on) {
       toast.error(t('scr.report.ai.err501'));
       return;
     }
+    const text = value.trim();
+    if (!text || phase === 'working') return;
+    if (text.length > SUGGEST_MAX_CHARS) {
+      toast.error(t('scr.report.ai.live.err.tooLong', { max: String(SUGGEST_MAX_CHARS) }));
+      return;
+    }
+    ctl.current?.abort();
+    const mine = new AbortController();
+    ctl.current = mine;
     setPhase('working');
-    cancel();
-    timer.current = window.setTimeout(() => {
-      setSuggestion(mockImprove(value, kind));
+    aiBudget.record();
+    try {
+      const improved = (await ai.improve({ text, field: kind === 'reason' ? SUGGEST_FIELD_EXCEPTION_REASON : (field ?? 'text'), ...(model ? { model } : {}) }, mine.signal)).trim();
+      if (mine.signal.aborted) return;
+      if (!improved) {
+        setPhase('idle');
+        toast.error(t('scr.report.ai.live.err.upstream'));
+        return;
+      }
+      setSuggestion(improved);
       setPhase('ready');
-    }, 900);
+    } catch (e) {
+      if (mine.signal.aborted) return;
+      setPhase('idle');
+      const key = aiErrorMessageKey(e);
+      if (key) toast.error(t(key));
+    } finally {
+      if (ctl.current === mine) ctl.current = null;
+    }
   };
 
   const button = (
     <Button
       size="sm"
       variant="ghost"
-      onClick={run}
+      onClick={() => void run()}
       disabled={disabled || !aiEnabled || !value.trim() || phase === 'working'}
       loading={phase === 'working'}
       iconStart={phase === 'working' ? undefined : <LIcon name="sparkle" size={14} />}

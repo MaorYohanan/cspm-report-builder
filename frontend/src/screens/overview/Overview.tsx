@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { useDataMode } from '../../api/dataMode';
 import { useHrefFor } from '../../app/hrefFor';
 import { usePipeline } from '../../data';
+import { liveReportDoc } from '../../data/report/instances';
 import { useI18n } from '../../i18n';
 import { Badge, Skeleton } from '../../kit/data';
 import { Button } from '../../kit/forms';
@@ -88,7 +89,10 @@ export function Overview() {
 
   const newReport = async () => {
     const ok = await confirm({ title: t('scr.overview.newReport.title'), message: t('scr.overview.newReport.message'), confirmLabel: t('scr.overview.newReport.confirm') });
-    if (ok) void navigate(hrefFor('report-details'));
+    if (!ok) return;
+    // Live: "new report" really starts one (backed up first); mock: only the walk to the Details step.
+    if (live) liveReportDoc.getState().newReport({ withDefaults: true });
+    void navigate(hrefFor('report-details'));
   };
 
   const overdue = counts.overdue;
@@ -134,7 +138,11 @@ export function Overview() {
       >
         <div className="flex flex-col gap-6">
           {live ? (
-            <PipelineKpis counts={counts} />
+            <>
+              {/* The report in progress is the working report of this browser; the card draws nothing while it is blank. */}
+              <ContinueCard canWrite={canWrite} onNewReport={() => void newReport()} />
+              <PipelineKpis counts={counts} />
+            </>
           ) : (
             <>
               <ContinueCard canWrite={canWrite} onNewReport={() => void newReport()} />

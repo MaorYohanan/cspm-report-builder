@@ -1,5 +1,6 @@
 import type { DocCtx } from './doc';
 import { STORAGE_KEYS, SNAPSHOT_VERSION, type LegacySnapshot } from './legacy';
+import { sanitizePending } from './memorySync';
 import { formDraftHasContent, normalizeSnapshot, type NormalizeWarning } from './normalize';
 import { fnv1a } from './snapshot';
 
@@ -221,7 +222,18 @@ export function readCtx(storage: StorageLike, autosaveRaw: string): DocCtx | nul
   const c = parsed.ctx as Partial<DocCtx>;
   const loaded = c.loaded && typeof c.loaded.version === 'string' ? { version: c.loaded.version, status: c.loaded.status === 'draft' || c.loaded.status === 'published' ? c.loaded.status : null } : null;
   const um = c.unmatchedMemory && Array.isArray(c.unmatchedMemory.entries) ? { entries: c.unmatchedMemory.entries, scope: c.unmatchedMemory.scope ?? null } : null;
-  return { productId: typeof c.productId === 'string' && c.productId ? c.productId : null, loaded, riskAuto: c.riskAuto === true, unmatchedMemory: um };
+  return {
+    productId: typeof c.productId === 'string' && c.productId ? c.productId : null,
+    loaded,
+    riskAuto: c.riskAuto === true,
+    unmatchedMemory: um,
+    savedAt: typeof c.savedAt === 'number' && Number.isFinite(c.savedAt) ? c.savedAt : null,
+    summaryApproved: c.summaryApproved === true,
+    baselineChosen: c.baselineChosen === true,
+    tempReviewed: c.tempReviewed === true,
+    duplicatePairs: typeof c.duplicatePairs === 'number' && Number.isFinite(c.duplicatePairs) ? c.duplicatePairs : null,
+    pendingMemory: sanitizePending(c.pendingMemory),
+  };
 }
 
 /* ------------------------------------------------------------------ other tabs */

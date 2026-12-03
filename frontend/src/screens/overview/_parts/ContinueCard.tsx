@@ -2,9 +2,9 @@ import { useI18n } from '../../../i18n';
 import { useHrefFor } from '../../../app/hrefFor';
 import { Icon, AppLink, type IconName } from '../../../kit/layout';
 import { cx } from '../../../kit/shared/cx';
-import { REPORT } from '../../../mocks';
 import { useReportSteps } from '../../_layouts';
 import { useReportSummary } from '../../_lib';
+import { useReportFacts } from '../../_lib/useReportFacts';
 import { APP_TIME_ZONE } from '../../../lib/tz';
 
 /** Mini stepper bar colours on the navy "chrome" surface (sidebar tokens double as the inverse surface of the theme). */
@@ -18,10 +18,15 @@ export function ContinueCard({ canWrite, onNewReport }: { canWrite: boolean; onN
   // The same step model as the strip, the step menu and the Back / Next bar: labels, states and notes can never disagree.
   const steps = useReportSteps(undefined);
   const summary = useReportSummary();
+  const facts = useReportFacts();
+  // Live: nothing in progress to continue while the working report is blank (no findings, no client).
+  if (facts.live && summary.total === 0 && !facts.client.trim()) return null;
   const next = steps.find((s) => s.state !== 'done' && s.state !== 'disabled') ?? steps[1];
   const nextStep = next?.id;
-  const saved = date(REPORT.savedAt, { timeStyle: 'short', timeZone: APP_TIME_ZONE });
-  const savedDay = date(REPORT.savedAt, { dateStyle: 'medium', timeZone: APP_TIME_ZONE });
+  // The mock world lives in Israel time (a fixed sample); the live report's time is the browser's own.
+  const zone = facts.live ? {} : { timeZone: APP_TIME_ZONE };
+  const saved = facts.savedAt !== null ? date(facts.savedAt, { timeStyle: 'short', ...zone }) : null;
+  const savedDay = facts.savedAt !== null ? date(facts.savedAt, { dateStyle: 'medium', ...zone }) : null;
   return (
     <section aria-labelledby="ov-continue-h" className="chrome grid gap-x-8 gap-y-5 rounded-xl border border-sidebar-border bg-sidebar p-6 text-sidebar-text shadow-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_auto] lg:items-center">
       <div className="min-w-0">
@@ -30,13 +35,13 @@ export function ContinueCard({ canWrite, onNewReport }: { canWrite: boolean; onN
           {t('scr.overview.continue.eyebrow')}
         </p>
         <h2 id="ov-continue-h" className="mt-1 flex flex-wrap items-baseline gap-x-3 text-2xl font-bold text-sidebar-strong">
-          <bdi dir="ltr">{REPORT.productId}</bdi>
+          {facts.productId ? <bdi dir="ltr">{facts.productId}</bdi> : <span dir="auto">{facts.client.trim() ? facts.client : t('scr.report-live-a.continue.untitled')}</span>}
           <span className="font-mono text-lg font-medium text-sidebar-muted">
-            <bdi dir="ltr">v{REPORT.version}</bdi>
+            <bdi dir="ltr">v{facts.version}</bdi>
           </span>
         </h2>
         <p className="mt-1 text-sm text-sidebar-muted">
-          {t('scr.overview.continue.meta', { findings: n(summary.total), risk: n(summary.score), saved, day: savedDay })}
+          {saved !== null && savedDay !== null ? t('scr.overview.continue.meta', { findings: n(summary.total), risk: n(summary.score), saved, day: savedDay }) : t('scr.report-live-a.continue.metaUnsaved', { findings: n(summary.total), risk: n(summary.score) })}
         </p>
       </div>
 

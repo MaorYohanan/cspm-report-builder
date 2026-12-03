@@ -1,12 +1,13 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useI18n, type MessageKey } from '../../../../i18n';
 import { Card } from '../../../../kit/data';
 import { Button } from '../../../../kit/forms';
 import { Icon } from '../../../../kit/layout';
 import { confirm, toast } from '../../../../kit/overlays';
-import { REPORT, type LibraryKind } from '../../../../mocks';
+import type { LibraryKind } from '../../../../mocks';
+import { useReportFacts } from '../../../_lib/useReportFacts';
 import { KindIcon } from '../shared/KindIcon';
-import type { ExportErrorStatus } from './model';
+import { reportStem, type ExportErrorStatus } from './model';
 
 interface Format {
   id: 'zip' | 'html' | 'xlsx' | 'csv' | 'json' | 'preview';
@@ -20,8 +21,7 @@ interface Format {
   allowEmpty?: boolean;
 }
 
-const stem = `${REPORT.productId}-${REPORT.version}`;
-const FORMATS: readonly Format[] = [
+const formatsFor = (stem: string): readonly Format[] => [
   { id: 'zip', kind: 'zip', file: `${stem}-bundle.zip`, title: 'scr.report-export.fmt.zip', hint: 'scr.report-export.fmt.zipHint', server: true },
   { id: 'html', kind: 'html', file: `${stem}-interactive.html`, title: 'scr.report-export.fmt.html', hint: 'scr.report-export.fmt.htmlHint', server: true },
   { id: 'xlsx', kind: 'xlsx', file: `${stem}-findings.xlsx`, title: 'scr.report-export.fmt.xlsx', hint: 'scr.report-export.fmt.xlsxHint', server: true },
@@ -47,6 +47,8 @@ interface FormatsCardProps {
  */
 export function FormatsCard({ disabled, canWrite, failStatus }: FormatsCardProps) {
   const { t } = useI18n();
+  const facts = useReportFacts();
+  const FORMATS = useMemo(() => formatsFor(reportStem(facts)), [facts]);
   const [busy, setBusy] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const fileRef = useRef<HTMLInputElement>(null);

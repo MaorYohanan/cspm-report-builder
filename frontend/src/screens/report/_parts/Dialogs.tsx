@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
+import { useDataMode } from '../../../api/dataMode';
+import { messageKeyOf } from '../../../api/errorMessages';
+import { duplicateRuleId, ruleFieldErrors, useFilterRules, type RuleFieldErrors } from '../../../data';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { MEMORY_LIMITS } from '../../../lib/memoryKinds';
 import { Banner } from '../../../kit/data';
 import { Button, Field, Input, RadioGroup, Select, Textarea } from '../../../kit/forms';
 import { AppLink, Icon } from '../../../kit/layout';
-import { Dialog } from '../../../kit/overlays';
+import { Dialog, toast } from '../../../kit/overlays';
 import { FILTER_RULES, RULE_OPERATORS, RULE_TYPES, type ExceptionKind, type FilterRule, type RuleOperator, type RuleType } from '../../../mocks';
 import { useAiImprove } from './useAiImprove';
 import { KIND_LABEL, type WorkFinding } from './model';
@@ -27,7 +30,8 @@ export interface ReasonDialogProps {
   count: number;
   subject?: string;
   initialReason?: string;
-  onConfirm: (reason: string) => void;
+  /** May return a promise (a temporary exception is a memory transaction): the buttons stay disabled until it settles. */
+  onConfirm: (reason: string) => void | Promise<void>;
   onCancel: () => void;
 }
 
@@ -40,7 +44,16 @@ export function ReasonDialog({ kind, count, subject, initialReason = '', onConfi
   const [reason, setReason] = useState(initialReason);
   const ai = useAiImprove(reason, setReason, { kind: 'reason' });
   const needsReason = kind !== 'temporary';
-  const submit = () => onConfirm(needsReason ? reason.trim() : '');
+  const [busy, setBusy] = useState(false);
+  const submit = () => {
+    if (busy) return;
+    const out = onConfirm(needsReason ? reason.trim() : '');
+    if (out instanceof Promise) {
+      setBusy(true);
+      // The parent closes the dialog when it is done; a rejection must not leave it stuck.
+      void out.finally(() => setBusy(false));
+    }
+  };
   return (
     <Dialog
       open
@@ -49,10 +62,10 @@ export function ReasonDialog({ kind, count, subject, initialReason = '', onConfi
       description={subject ? undefined : tp('scr.report-findings.reason.forCount', count)}
       footer={
         <>
-          <Button variant="primary" onClick={submit}>
+          <Button variant="primary" onClick={submit} disabled={busy}>
             {t(KIND_LABEL[kind])}
           </Button>
-          <Button variant="secondary" onClick={onCancel}>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>
             {t('common.cancel')}
           </Button>
         </>
@@ -116,9 +129,18 @@ export interface FilterRuleDialogProps {
   onCancel: () => void;
 }
 
-/** "Add filter rule" shortcut: prefilled from the finding, warns about an existing equal rule, previews how many findings match. */
+/**
+ * "Add filter rule" shortcut: prefilled from the finding, warns about an existing equal rule, previews how many findings match.
+ * MOCK: `onCreate` is called at once. LIVE: the rule is created through `useFilterRules().actions.create` (the server validates it:
+ * a 409 duplicate or a 400 shows under the fields and the dialog stays open) and `onCreate` is called only after it exists.
+ */
 export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRuleDialogProps) {
   const { t, n } = useI18n();
+  const live = useDataMode() === 'live';
+  const rules = useFilterRules();
+  const [busy, setBusy] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<RuleFieldErrors>({});
+  const [serverDuplicate, setServerDuplicate] = useState<string | null>(null);
   const path = techValue(finding, 'Path');
   const namespace = techValue(finding, 'Namespace');
   const resource = finding.technical.find((l) => l.label !== 'Reference' && l.label !== 'Path' && l.label !== 'Namespace')?.value ?? '';
@@ -127,13 +149,19 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
   const [pattern, setPattern] = useState(finding.title);
 
   const choose = (next: RuleType) => {
+    setFieldErrors({});
+    setServerDuplicate(null);
     setType(next);
     setPattern(next === 'category' ? finding.category : finding.title);
   };
   const usable: Record<RuleType, boolean> = { title: true, category: true, 'title+path': !!path, 'title+resource': !!resource, 'title+namespace': !!namespace };
   const hasExtra = type === 'title+path' ? path : type === 'title+resource' ? resource : type === 'title+namespace' ? namespace : '';
 
-  const duplicate = useMemo(() => FILTER_RULES.find((r) => r.type === type && r.pattern.trim().toLowerCase() === pattern.trim().toLowerCase()), [type, pattern]);
+  const liveRules = rules.data;
+  const duplicate = useMemo(() => {
+    const known: ReadonlyArray<{ id: string; type: string; pattern: string }> = live ? (liveRules ?? []) : FILTER_RULES;
+    return known.find((r) => r.type === type && r.pattern.trim().toLowerCase() === pattern.trim().toLowerCase());
+  }, [live, liveRules, type, pattern]);
   const matches = useMemo(() => {
     const p = pattern.trim().toLowerCase();
     if (!p) return 0;
@@ -152,6 +180,33 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
     }).length;
   }, [all, operator, pattern, type]);
 
+  const second = type === 'title+path' ? path : type === 'title+resource' ? resource : type === 'title+namespace' ? namespace : '';
+  const submit = async () => {
+    const rule = { type, operator, pattern: pattern.trim(), ...(type === 'title+path' ? { path } : {}), ...(type === 'title+resource' ? { resource } : {}), ...(type === 'title+namespace' ? { namespace } : {}) };
+    if (!live) {
+      onCreate(rule);
+      return;
+    }
+    setBusy(true);
+    setFieldErrors({});
+    setServerDuplicate(null);
+    try {
+      await rules.actions.create({ type, operator, pattern: pattern.trim(), second, active: true });
+    } catch (e) {
+      const dup = duplicateRuleId(e);
+      if (dup) setServerDuplicate(dup);
+      else {
+        const fields = ruleFieldErrors(e, type !== 'title' && type !== 'category');
+        if (fields) setFieldErrors(fields);
+        else toast.error(t(messageKeyOf(e)));
+      }
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    onCreate(rule);
+  };
+
   return (
     <Dialog
       open
@@ -161,14 +216,10 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
       size="lg"
       footer={
         <>
-          <Button
-            variant="primary"
-            disabled={!pattern.trim()}
-            onClick={() => onCreate({ type, operator, pattern: pattern.trim(), ...(type === 'title+path' ? { path } : {}), ...(type === 'title+resource' ? { resource } : {}), ...(type === 'title+namespace' ? { namespace } : {}) })}
-          >
+          <Button variant="primary" disabled={!pattern.trim() || busy} onClick={() => void submit()}>
             {t('scr.report-findings.rule.create')}
           </Button>
-          <Button variant="secondary" onClick={onCancel}>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>
             {t('common.cancel')}
           </Button>
           <AppLink to="/mock/governance/filter-rules" className="ms-auto inline-flex items-center gap-1 text-sm font-medium text-accent underline underline-offset-2">
@@ -195,11 +246,19 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
           />
         </fieldset>
         <div className="grid grid-cols-[minmax(0,1fr)_180px] gap-3">
-          <Field label={t('scr.report-findings.rule.pattern')}>
-            <Input value={pattern} onChange={(e) => setPattern(e.target.value)} dir="auto" />
+          <Field label={t('scr.report-findings.rule.pattern')} {...(fieldErrors.pattern ? { error: t(fieldErrors.pattern) } : {})}>
+            <Input
+              value={pattern}
+              onChange={(e) => {
+                setPattern(e.target.value);
+                setFieldErrors({});
+                setServerDuplicate(null);
+              }}
+              dir="auto"
+            />
           </Field>
           <Field label={t('scr.report-findings.rule.operator')}>
-            <Select value={operator} onValueChange={(v) => setOperator(v as RuleOperator)} disabled={type === 'category'} options={RULE_OPERATORS.map((o) => ({ value: o, label: t(OPERATOR_LABEL[o]) }))} />
+            <Select value={operator} onValueChange={(v) => setOperator(v as RuleOperator)} disabled={type === 'category' || busy} options={RULE_OPERATORS.map((o) => ({ value: o, label: t(OPERATOR_LABEL[o]) }))} />
           </Field>
         </div>
         {hasExtra && (
@@ -210,10 +269,15 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
         <p data-testid="rule-matches" className="text-md text-ink">
           {t('scr.report-findings.rule.matches', { count: n(matches) })}
         </p>
-        {duplicate && (
+        {(serverDuplicate ?? duplicate?.id) && (
           <Banner tone="warning" title={t('scr.report-findings.rule.duplicate')}>
-            {t('scr.report-findings.rule.duplicateBody', { id: duplicate.id })}
+            {t(live ? 'scr.report-live-d.rule.duplicateBody' : 'scr.report-findings.rule.duplicateBody', { id: serverDuplicate ?? duplicate?.id ?? '' })}
           </Banner>
+        )}
+        {(fieldErrors.type ?? fieldErrors.operator ?? fieldErrors.second) && (
+          <p role="alert" className="text-sm text-danger">
+            {t((fieldErrors.type ?? fieldErrors.operator ?? fieldErrors.second) as MessageKey)}
+          </p>
         )}
       </div>
     </Dialog>

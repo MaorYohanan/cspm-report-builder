@@ -162,12 +162,17 @@ export function formHints(v: FormValues): FormHints {
 
 const STATE_OF_KIND: Record<ExceptionKind, FindingState> = { exclude: 'excluded', acknowledge: 'acknowledged', temporary: 'temporary' };
 
-/** Turn the form into a finding (new, or the edited `base` with its notes, history and other local state kept). */
-export function buildFinding(v: FormValues, base: WorkFinding | null): WorkFinding {
+/** The form's technical rows as stored lines: empty rows dropped, the Reference line(s) LAST (legacy invariant, report-technical.js) and the pinned one very last. */
+export function technicalFromValues(v: Pick<FormValues, 'technical' | 'refName' | 'refUrl'>): TechLine[] {
   const rows: TechLine[] = v.technical.filter((r) => r.label.trim() || r.value.trim()).map((r) => ({ label: r.label.trim(), value: r.value.trim() }));
-  // Legacy invariant: the Reference line(s) are always the LAST lines (report-technical.js), the pinned one very last.
   const technical: TechLine[] = [...rows.filter((r) => !isReferenceLabel(r.label)), ...rows.filter((r) => isReferenceLabel(r.label))];
   if (v.refName.trim() || v.refUrl.trim()) technical.push({ label: 'Reference', value: (v.refName || v.refUrl).trim(), ...(v.refUrl.trim() ? { href: v.refUrl.trim() } : {}) });
+  return technical;
+}
+
+/** Turn the form into a finding (new, or the edited `base` with its notes, history and other local state kept). */
+export function buildFinding(v: FormValues, base: WorkFinding | null): WorkFinding {
+  const technical = technicalFromValues(v);
   const evidence: LocalEvidence[] = [
     ...v.evidence,
     ...v.files.map((file, i) => ({

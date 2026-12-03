@@ -5,9 +5,9 @@ import { Badge, Banner, SeverityBadge, Skeleton } from '../../kit/data';
 import { Button, SegmentedControl, Switch } from '../../kit/forms';
 import { Icon, LinkButton } from '../../kit/layout';
 import { toast } from '../../kit/overlays';
-import { REPORT } from '../../mocks';
 import { ReportLayout, SAVE_VERSION_ID } from '../_layouts';
 import { StateGate, useExportOptions, useReportFindings, useScreenState } from '../_lib';
+import { useReportFacts } from '../_lib/useReportFacts';
 import { FormatsCard } from './_parts-import/export/FormatsCard';
 import { HistoryCard, ServerCard } from './_parts-import/export/HistoryCard';
 import { ExportPages } from './_parts-import/export/ExportPages';
@@ -45,11 +45,12 @@ export function Export() {
   const { t, n, lang } = useI18n();
   const { canWrite, isEmpty } = useScreenState();
   const reportFindings = useReportFindings(isEmpty);
+  const report = useReportFacts();
   const [options, setOptions] = useExportOptions();
   const retry = useRetry();
   const [search] = useSearchParams();
   const [exporting, setExporting] = useState(false);
-  const [history, setHistory] = useState<ExportEntry[]>(() => seedHistory());
+  const [history, setHistory] = useState<ExportEntry[]>(() => seedHistory(report));
   const [page, setPage] = useState<PreviewPage>('cover');
   const [previewOpen, setPreviewOpen] = useState(false);
   const timer = useRef<number | undefined>(undefined);
@@ -60,7 +61,7 @@ export function Export() {
   // state=empty is the "no findings" guard: nothing to export, every output except the JSON configuration is disabled.
   const est = estimatePdf({ golden5: options.golden5, severitySort: options.severitySort, lang: pdfLang }, reportFindings);
   const noFindings = est.findings === 0;
-  const draft = REPORT.status === 'draft';
+  const draft = report.status === 'draft';
   const payloadHook = search.get('payload');
   const payload = payloadHook === 'over' ? MAX_EXPORT_BYTES + 2_000_000 : payloadHook === 'near' ? Math.round(MAX_EXPORT_BYTES * 0.8) : estimatePayloadBytes(est.findings);
   const level = payloadLevel(payload);
@@ -77,7 +78,7 @@ export function Export() {
         toast.error(t('scr.report-export.pdf.errorToast'), { description: t(`scr.report-export.err.${failStatus}` as MessageKey), action: { label: t('scr.state.retry'), onClick: exportPdf } });
         return;
       }
-      const name = pdfName(pdfLang);
+      const name = pdfName(pdfLang, report);
       setHistory((h) => [{ id: `gen-pdf-${Date.now()}`, name, kind: 'pdf', sizeBytes: est.sizeBytes }, ...h]);
       toast.success(t('scr.report-export.pdf.doneToast', { file: name }));
     }, PDF_MS);

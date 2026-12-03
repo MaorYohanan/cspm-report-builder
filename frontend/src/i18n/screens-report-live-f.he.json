@@ -1,1 +1,25 @@
-{}
+{
+  "scr.report-live-f.template.readOnly": "החלת תבניות זמינה לעורכים בלבד.",
+  "scr.report-live-f.template.placeholder": "חיפוש או בחירת תבנית…",
+  "scr.report-live-f.template.empty": "אין תבנית תואמת",
+  "scr.report-live-f.template.orgFailed": "תבניות הארגון לא נטענו. התבניות המובנות זמינות.",
+  "scr.report-live-f.template.missing": "התבנית הופעלה, אך לא נמצאו נתונים עבור: {names}. יש להשלים ידנית.",
+  "scr.report-live-f.template.filled": "התבנית הופעלה: כל הנתונים הושלמו מהממצא.",
+  "scr.report-live-f.dup.hint.idle": "השוואה מול הגרסה השמורה של המוצר",
+  "scr.report-live-f.dup.large.limit": "הניתוח יוגבל ל-150 הממצאים הראשונים בכל קטגוריה.",
+  "scr.report-live-f.dup.error.notConfigured": "מפתח ה-AI (Gemini) לא הוגדר בשרת, ולכן אי אפשר לזהות כפילויות.",
+  "scr.report-live-f.dup.error.upstream": "שירות ה-AI נכשל בניתוח. נסו שוב בעוד רגע.",
+  "scr.report-live-f.dup.error.invalid": "השרת דחה את הבקשה.",
+  "scr.report-live-f.dup.error.notFound": "המוצר לא נמצא בשרת.",
+  "scr.report-live-f.dup.error.forbidden": "אין הרשאה לזהות כפילויות.",
+  "scr.report-live-f.dup.error.rateLimit": "יותר מדי בקשות בזמן קצר. המתינו רגע ונסו שוב.",
+  "scr.report-live-f.dup.error.network": "אין חיבור לשרת. בדקו את החיבור ונסו שוב.",
+  "scr.report-live-f.dup.empty.title": "לא נמצאו כפילויות",
+  "scr.report-live-f.dup.empty.body": "כל הממצאים במוצר זה ייחודיים (סף דמיון: 85%).",
+  "scr.report-live-f.dup.stale.badge": "לא עדכני",
+  "scr.report-live-f.dup.stale.title": "הזוג כבר לא תואם לדוח הנוכחי",
+  "scr.report-live-f.dup.stale.body": "ממצא בזוג נמחק, שונה או קיבל מזהה אחר מאז הגרסה השמורה. הנתונים שמוצגים הם של הגרסה השמורה, ואפשר רק לדלג.",
+  "scr.report-live-f.dup.readOnly": "צפייה בלבד: מיזוג ממצאים דורש הרשאת עורך.",
+  "scr.report-live-f.dup.memoryFailed": "הממצא {id} הוסר, אך לא ניתן היה לשמור את המיזוג בזיכרון המוצר.",
+  "scr.report-live-f.dup.mergedNote": "מוזג עם {id}"
+}

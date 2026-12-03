@@ -1,5 +1,6 @@
 import type { useI18n } from '../../../i18n';
 import type { MemoryContext, MemoryNote } from './memoryEffects';
+import type { MemorySync } from './useMemorySync';
 import type { MockFlags } from './mockFlags';
 import type { WorkFinding, Workspace } from './model';
 
@@ -32,6 +33,8 @@ export interface WorkspaceCtx {
   /** Append what Product Memory did (`notes`) to a toast message. */
   memoryLine: (message: string, notes: ReadonlyArray<MemoryNote | null>) => string;
   memoryCtx: MemoryContext;
+  /** Package D: plans and sends the Product Memory side effects of an action (see `useMemorySync`). One instance per workspace. */
+  memory: MemorySync;
   /** Mock-only switches (`?product=none`, `?memory=fail`, `?dups=...`). */
   flags: MockFlags;
   canWrite: boolean;

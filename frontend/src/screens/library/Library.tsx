@@ -5,12 +5,14 @@ import type { LibraryFileLive } from '../../api/domain';
 import { messageKeyOf } from '../../api/errorMessages';
 import { isApiError } from '../../api/errors';
 import { useLibrary } from '../../data';
+import { useHrefFor } from '../../app/hrefFor';
 import { useI18n } from '../../i18n';
 import { Badge, Banner, Card, Skeleton, Tabs } from '../../kit/data';
 import { FileDropZone } from '../../kit/forms';
 import { confirm, toast } from '../../kit/overlays';
 import { PageLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
+import { useReportLoader } from '../_lib/reportLoad';
 import { formatBytes } from '../report/_parts-import/shared/format';
 import { useRetry } from '../report/_parts-import/shared/useRetry';
 import { EMPTY_VIEW, type PaneView } from './_parts/constants';
@@ -87,6 +89,8 @@ function LibraryScreen() {
   const { canWrite } = useScreenState();
   const retry = useRetry();
   const source = useLibrary();
+  const loadReport = useReportLoader();
+  const hrefFor = useHrefFor();
   const { actions, retentionDays } = source;
   // The real retention comes from /api/health (BL-66); the generic wording stays while it is unknown (null).
   const retentionTitle = t(retentionDays === 0 ? 'scr.library.retention.titleNever' : 'scr.library.retention.title');
@@ -166,13 +170,15 @@ function LibraryScreen() {
   };
 
   const load = async (f: LibraryFileLive) => {
-    const ok = await confirm({ title: t('scr.library.loadTitle'), message: t('scr.library.loadBody', { name: f.name }), confirmLabel: t('scr.library.load') });
-    if (!ok) return;
     if (mode === 'live') {
-      // The report workspace does not read from the server until it is connected: say so, change nothing, send no request.
-      toast.info(t('scr.library.live.pending.load'));
+      // Live: read the saved state, then the replace guard asks ONLY when the current report would lose something (the legacy
+      // library never asked). A viewer may load: it only replaces this browser's working report. Nothing changes on a failure or a cancel.
+      const outcome = await loadReport({ origin: 'file', name: f.name, fetchRaw: () => actions.loadState(f) });
+      if (outcome === 'loaded') void navigate(hrefFor('report-findings'));
       return;
     }
+    const ok = await confirm({ title: t('scr.library.loadTitle'), message: t('scr.library.loadBody', { name: f.name }), confirmLabel: t('scr.library.load') });
+    if (!ok) return;
     toast.success(t('scr.library.loaded', { name: f.name }));
     void navigate('/mock/report/findings');
   };

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { applyDefaults, blankMeta, clearDefaults, DEFAULT_EXPORT_PREFS, readDefaults, readExportPrefs, todayDDMMYYYY, writeDefaults, writeExportPrefs } from './defaults';
-import type { DocCtx } from './doc';
+import { EMPTY_CTX, type DocCtx } from './doc';
 import { STORAGE_KEYS, type LegacySnapshot } from './legacy';
 import { backupPrev, classifyStorageError, clearAutosave, isEmptySnapshot, quarantine, readAutosave, readBackupPrev, readCtx, readQuarantined, watchAutosave, writeAutosave, writeCtx, type StorageLike } from './persistence';
 import { normalizeSnapshot } from './normalize';
@@ -224,7 +224,7 @@ describe('backupPrev / clear / quarantine', () => {
   it('clearAutosave removes the autosave and its sidecar; quarantine reports failure instead of throwing', () => {
     const s = memoryStorage();
     writeAutosave(s, filled());
-    writeCtx(s, { productId: 'p', loaded: null, riskAuto: false, unmatchedMemory: null }, 'x');
+    writeCtx(s, { ...EMPTY_CTX, productId: 'p' }, 'x');
     expect(clearAutosave(s)).toBe(true);
     expect(s.data.size).toBe(0);
     expect(quarantine(failingStorage('quota'), 'x')).toBe(false);
@@ -233,7 +233,7 @@ describe('backupPrev / clear / quarantine', () => {
 });
 
 describe('sidecar context', () => {
-  const ctx: DocCtx = { productId: 'product-a', loaded: { version: '1.2', status: 'draft' }, riskAuto: true, unmatchedMemory: { entries: [{ title: 't' }], scope: { subscription: 's' } } };
+  const ctx: DocCtx = { ...EMPTY_CTX, productId: 'product-a', loaded: { version: '1.2', status: 'draft' }, riskAuto: true, unmatchedMemory: { entries: [{ title: 't' }], scope: { subscription: 's' } } };
 
   it('round-trips while the autosave it was written with is current', () => {
     const s = memoryStorage();
@@ -259,7 +259,7 @@ describe('sidecar context', () => {
     expect(readCtx(memoryStorage({ [STORAGE_KEYS.ctx]: JSON.stringify({ v: 1, forAutosave: fnv1a(raw), ctx: 'x' }) }), raw)).toBeNull();
     expect(readCtx(failingStorage('broken'), raw)).toBeNull();
     const odd = readCtx(memoryStorage({ [STORAGE_KEYS.ctx]: JSON.stringify({ v: 1, forAutosave: fnv1a(raw), ctx: { productId: 5, loaded: { version: 1 }, riskAuto: 'yes' } }) }), raw);
-    expect(odd).toEqual({ productId: null, loaded: null, riskAuto: false, unmatchedMemory: null });
+    expect(odd).toEqual(EMPTY_CTX);
   });
 });
 

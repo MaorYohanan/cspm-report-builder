@@ -68,6 +68,8 @@ export interface ReadinessInput {
   detailsMissing: readonly MissingField[];
   unmatched: number;
   duplicates: number;
+  /** Live report: false = the duplicate check was never run for this report (the list says so instead of claiming "none"). Default true. */
+  duplicatesChecked?: boolean;
   summaryPresent: boolean;
   summaryApproved: boolean;
   topicsCount: number;
@@ -106,7 +108,8 @@ export function computeReadiness(input: ReadinessInput, current?: ReportStepId, 
   else add({ id: 'owners', step: 'findings', severity: 'ok', label: 'scr.report-review.check.ownersOk' });
   if (input.unmatched > 0) add({ id: 'loose', step: 'findings', severity: 'warning', label: 'scr.report-review.check.loose', params: { count: input.unmatched }, weight: input.unmatched, target: link('findings', OPEN) });
   else add({ id: 'loose', step: 'findings', severity: 'ok', label: 'scr.report-review.check.looseOk' });
-  if (input.duplicates > 0) add({ id: 'duplicates', step: 'findings', severity: 'warning', label: 'scr.report-review.check.duplicates', params: { count: input.duplicates }, weight: input.duplicates, target: link('findings', OPEN) });
+  if (input.duplicatesChecked === false) add({ id: 'duplicates', step: 'findings', severity: 'info', label: 'scr.report-live-a.check.duplicatesNotChecked', target: link('findings', OPEN) });
+  else if (input.duplicates > 0) add({ id: 'duplicates', step: 'findings', severity: 'warning', label: 'scr.report-review.check.duplicates', params: { count: input.duplicates }, weight: input.duplicates, target: link('findings', OPEN) });
   else add({ id: 'duplicates', step: 'findings', severity: 'ok', label: 'scr.report-review.check.duplicatesOk' });
   add({ id: 'dismissed', step: 'findings', severity: 'info', label: 'scr.report-review.check.dismissed', params: { excluded: states.excluded, acknowledged: states.acknowledged, temporary: states.temporary }, target: link('findings', OPEN) });
 

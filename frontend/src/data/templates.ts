@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { adaptOrgTemplate, adaptOrgTemplates, templateInputToCreate, templateInputToPatch } from '../api/adapters';
+import { adaptOrgTemplate, adaptOrgTemplates, adaptTemplates, templateInputToCreate, templateInputToPatch } from '../api/adapters';
 import { pickByMode, useDataMode } from '../api/dataMode';
 import type { OrgTemplateInput, OrgTemplateLive } from '../api/domain';
-import { createTemplate, deleteTemplate, listAdminTemplates, updateTemplate } from '../api/endpoints';
+import { createTemplate, deleteTemplate, listActiveTemplates, listAdminTemplates, updateTemplate } from '../api/endpoints';
 import { ApiError } from '../api/errors';
 import { useApiClient, useApiMutation, useApiQuery } from '../api/queryClient';
 import { invalidate, qk } from '../api/queryKeys';
@@ -129,4 +129,34 @@ export function useOrgTemplates(): TemplatesData {
   const mock = useMockTemplates();
   const live = useLiveTemplates(mode === 'live');
   return pickByMode(mode, mock, live);
+}
+
+/* ------------------------------------------------------------------ the ACTIVE templates (the findings form, any role) */
+/**
+ * The ACTIVE organisation templates the add / edit finding form offers (GET /api/templates/active, ANY role: editors AND viewers; Phase 0 fix B2).
+ * Plain data, no write actions. A failed read is not fatal for the form (the built-in templates still work): the caller shows a note and the
+ * built-in catalogue (the legacy form swallowed the error silently). Mock mode: the active fixtures.
+ */
+export interface ActiveTemplate {
+  id: string;
+  name: string;
+  category: string;
+  severity: string;
+  title: string;
+  description: string;
+  impact: string;
+  /** Plain text, one recommendation per line. */
+  recommendations: string;
+}
+
+const MOCK_ACTIVE: ActiveTemplate[] = ORG_TEMPLATES.filter((t) => t.active).map(({ id, name, category, severity, title, description, impact, recommendations }) => ({ id, name, category, severity, title, description, impact, recommendations }));
+const MOCK_ACTIVE_RESULT: DataResult<ActiveTemplate[]> = readyResult(MOCK_ACTIVE);
+
+export function useActiveTemplates(): DataResult<ActiveTemplate[]> {
+  const mode = useDataMode();
+  const query = useApiQuery({ queryKey: qk.templates, queryFn: ({ signal }) => listActiveTemplates(signal), enabled: mode === 'live' });
+  const raw = query.data;
+  const rows = useMemo(() => (raw ? adaptTemplates(raw).map((t) => ({ ...t, id: String(t.id) })) : undefined), [raw]);
+  const live = fromQuery({ ...query, data: rows });
+  return pickByMode(mode, MOCK_ACTIVE_RESULT, live);
 }

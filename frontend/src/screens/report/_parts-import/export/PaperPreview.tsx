@@ -4,8 +4,9 @@ import { Button } from '../../../../kit/forms';
 import { Icon } from '../../../../kit/layout';
 import { Dialog } from '../../../../kit/overlays';
 import { cx } from '../../../../kit/shared/cx';
-import { REPORT, SEVERITIES, countBySeverity, riskScore, riskTier, sortBySeverity } from '../../../../mocks';
+import { SEVERITIES, countBySeverity, riskScore, riskTier, sortBySeverity } from '../../../../mocks';
 import { useReportFindings } from '../../../_lib';
+import { useReportFacts } from '../../../_lib/useReportFacts';
 import { PREVIEW_PAGES, type PdfLang, type PreviewPage } from './model';
 
 
@@ -18,6 +19,7 @@ function CoverPage({ draft, compact, lang }: { draft: boolean; compact?: boolean
   const { n, date } = useI18n();
   const t = (key: MessageKey) => translate(lang, key);
   const findings = useReportFindings();
+  const report = useReportFacts();
   const score = riskScore(findings);
   const sev = countBySeverity(findings, 'scoring');
   const data: ChartDatum[] = SEVERITIES.map((s) => ({ key: s, label: translate(lang, `severity.${s}`), value: sev[s], tone: s }));
@@ -28,14 +30,14 @@ function CoverPage({ draft, compact, lang }: { draft: boolean; compact?: boolean
         {draft && <span className="rounded-sm border border-warning-border bg-warning-tint px-1.5 py-px text-warning">{t('scr.report-export.paper.draftMark')}</span>}
       </p>
       <h3 className={cx('font-bold text-heading', compact ? 'text-2xl leading-tight' : 'text-3xl leading-tight')} dir="auto">
-        {REPORT.client}
+        {report.client}
       </h3>
       <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
-        {REPORT.envStages.map((s) => (
+        {report.envStages.map((s) => (
           <EnvChip key={s.env} env={s.env} />
         ))}
         <bdi dir="ltr" className="font-mono">
-          {REPORT.cloud}
+          {report.cloud || '—'}
         </bdi>
       </p>
       <div className="mt-auto flex items-end gap-3 border-t border-hairline pt-4">
@@ -49,24 +51,24 @@ function CoverPage({ draft, compact, lang }: { draft: boolean; compact?: boolean
         <div>
           <dt className="text-xs text-muted">{t('scr.report-export.paper.version')}</dt>
           <dd className="font-semibold text-heading">
-            <bdi dir="ltr">v{REPORT.version}</bdi>
+            <bdi dir="ltr">v{report.version}</bdi>
           </dd>
         </div>
         <div className="col-span-2">
           <dt className="text-xs text-muted">{t('scr.report-export.paper.period')}</dt>
           <dd className="font-semibold text-heading tabular-nums">
-            {date(REPORT.scanFrom, { dateStyle: 'short' })} – {date(REPORT.scanTo, { dateStyle: 'short' })}
+            {report.scanFrom ? date(report.scanFrom, { dateStyle: 'short' }) : '—'} – {report.scanTo ? date(report.scanTo, { dateStyle: 'short' }) : '—'}
           </dd>
         </div>
         <div>
           <dt className="text-xs text-muted">{t('scr.report-export.paper.consultant')}</dt>
           <dd className="font-semibold text-heading" dir="auto">
-            {REPORT.consultant}
+            {report.consultant || '—'}
           </dd>
         </div>
         <div>
           <dt className="text-xs text-muted">{t('scr.report-export.paper.date')}</dt>
-          <dd className="font-semibold text-heading tabular-nums">{date(REPORT.reportDate, { dateStyle: 'medium' })}</dd>
+          <dd className="font-semibold text-heading tabular-nums">{report.reportDate ? date(report.reportDate, { dateStyle: 'medium' }) : '—'}</dd>
         </div>
       </dl>
       <DistributionBar data={data} label={t('scr.overview.dist.title')} legend="inline" barHeight={8} />
@@ -76,15 +78,16 @@ function CoverPage({ draft, compact, lang }: { draft: boolean; compact?: boolean
 
 function SummaryPage({ compact, lang }: { compact?: boolean; lang: PdfLang }) {
   const t = (key: MessageKey) => translate(lang, key);
+  const report = useReportFacts();
   return (
     <Paper className={compact ? 'aspect-[1/1.2] gap-3' : 'aspect-[1/1.3] gap-5 p-10'}>
       <h3 className="text-lg font-bold text-heading">{t('scr.report-export.paper.summary')}</h3>
       <p className={cx('text-ink', compact ? 'line-clamp-[9] text-sm' : 'text-md leading-relaxed')} dir="auto">
-        {REPORT.execSummary}
+        {report.execSummary}
       </p>
       <h4 className="mt-1 text-md font-semibold text-heading">{t('scr.report-export.paper.topics')}</h4>
       <ul className="list-disc ps-5 text-sm text-ink">
-        {REPORT.keyTopics.slice(0, compact ? 3 : 4).map((k) => (
+        {report.keyTopics.slice(0, compact ? 3 : 4).map((k) => (
           <li key={k.id} dir="auto">
             {k.title}
           </li>

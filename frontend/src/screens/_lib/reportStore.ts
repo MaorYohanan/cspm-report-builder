@@ -1,8 +1,9 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { pickByMode, useDataMode } from '../../api/dataMode';
-import { useLiveWorkFindings } from '../../data/report/hooks';
+import { reportStoreFor, useLiveWorkFindings, useReportDoc } from '../../data/report/hooks';
+import { DEFAULT_EXPORT_PREFS, readExportPrefs, writeExportPrefs } from '../../lib/report/defaults';
 import type { MessageKey } from '../../i18n';
 import { REPORT, type ExceptionInfo, type Finding, type KeyTopic } from '../../mocks';
 import { INITIAL_DUPLICATES, INITIAL_EXCEPTIONS, INITIAL_SLIM, INITIAL_UNMATCHED, asFindings, slimOf, type SlimFinding } from '../../mocks/ext-report-flow';
@@ -148,16 +149,60 @@ export const useReportStore = create<ReportFlowState & Actions>()(
   ),
 );
 
+/**
+ * LIVE export preferences: Golden 5 and severity sort are the legacy `export-*` localStorage keys (byte-compatible, so the legacy
+ * app reads them), the language IS `meta.reportLang` of the working report (also remembered under `export-pdf-lang`, as legacy
+ * does), the regression chapter has no legacy key and lives in memory only.
+ */
+interface LivePrefs {
+  golden5: boolean;
+  severitySort: boolean;
+  regressionChapter: boolean;
+}
+const readLivePrefs = (): LivePrefs => {
+  try {
+    const p = readExportPrefs(window.localStorage);
+    return { golden5: p.golden5, severitySort: p.severitySort, regressionChapter: true };
+  } catch {
+    return { golden5: DEFAULT_EXPORT_PREFS.golden5, severitySort: DEFAULT_EXPORT_PREFS.severitySort, regressionChapter: true };
+  }
+};
+const useLivePrefs = create<LivePrefs>(() => readLivePrefs());
+
 /** The export options (language, severity sort, Golden 5, regression chapter) and their setter: use this in Details, Review and Export. */
 export function useExportOptions(): [ExportOptions, (patch: Partial<ExportOptions>) => void] {
-  const options = useReportStore((s) => s.exportOptions);
-  const set = useReportStore((s) => s.setExportOptions);
-  return [options, set];
+  const mode = useDataMode();
+  const mockOptions = useReportStore((s) => s.exportOptions);
+  const setMock = useReportStore((s) => s.setExportOptions);
+  const livePrefs = useLivePrefs();
+  const reportLang = useReportDoc((s) => s.meta.reportLang);
+  const live = useMemo<ExportOptions>(() => ({ ...livePrefs, language: reportLang === 'en' ? 'en' : 'he' }), [livePrefs, reportLang]);
+  const setLive = useCallback((patch: Partial<ExportOptions>) => {
+    const { language, ...prefs } = patch;
+    if (Object.keys(prefs).length > 0) {
+      useLivePrefs.setState(prefs);
+      try {
+        writeExportPrefs(window.localStorage, { ...(prefs.golden5 !== undefined ? { golden5: prefs.golden5 } : {}), ...(prefs.severitySort !== undefined ? { severitySort: prefs.severitySort } : {}) });
+      } catch {
+        /* storage unavailable: the choice stays for this session */
+      }
+    }
+    if (language) {
+      reportStoreFor('live').getState().setMeta({ reportLang: language });
+      try {
+        writeExportPrefs(window.localStorage, { pdfLang: language });
+      } catch {
+        /* storage unavailable */
+      }
+    }
+  }, []);
+  return pickByMode(mode, [mockOptions, setMock], [live, setLive]);
 }
 
 /** Back to the fixture state, in memory and in sessionStorage (tests, "New report"). */
 export function resetReportStore(): void {
   useReportStore.setState(initialReportState());
+  useLivePrefs.setState(readLivePrefs());
   // setState re-wrote the key through persist; remove it so a fresh load starts from the fixtures.
   try {
     sessionStorage.removeItem(STORAGE_KEY);

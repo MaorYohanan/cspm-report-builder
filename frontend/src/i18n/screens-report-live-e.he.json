@@ -1,1 +1,18 @@
-{}
+{
+  "scr.report.ai.live.err.rateLimit": "שירות ה-AI מגביל כרגע את מספר הבקשות. המתן דקה ונסה שוב.",
+  "scr.report.ai.live.err.upstream": "שירות ה-AI לא הגיב (נכשל או עמוס). נסה שוב בעוד רגע.",
+  "scr.report.ai.live.err.invalid": "ה-AI לא יכול להשתמש בקלט הזה (ריק, ארוך מדי או עם יותר מדי ממצאים).",
+  "scr.report.ai.live.err.tooLong": "הטקסט ארוך מ-{max} תווים. קצר אותו לפני שמבקשים מה-AI.",
+  "scr.report.ai.live.enrich.privacy": "הכותרת, התיאור וההמלצות של כל ממצא נשלחים לשירות Gemini AI לצורך כתיבת הסיכום. שום דבר לא נשלח לפני שתלחץ על התחלה.",
+  "scr.report.ai.live.enrich.budget": "מספר הבקשות מוגבל לכ-20 בדקה, ולכן אצווה גדולה לוקחת זמן. אפשר לעצור בכל רגע; סיכומים שכבר נוספו נשארים וניתן לבטל אותם בצעד אחד.",
+  "scr.report.ai.live.enrich.busy": "העשרת AI כבר רצה. עצור אותה קודם או המתן לסיום.",
+  "scr.report.ai.live.enrich.skipped_one": "ממצא אחד מדולג (כבר מסוכם או שאין מה לסכם).",
+  "scr.report.ai.live.enrich.skipped_two": "{count} ממצאים מדולגים (כבר מסוכמים או שאין מה לסכם).",
+  "scr.report.ai.live.enrich.skipped_other": "{count} ממצאים מדולגים (כבר מסוכמים או שאין מה לסכם).",
+  "scr.report.ai.live.enrich.skippedFailed_one": "ממצא אחד לא הצליח להיות מסוכם ונשאר כפי שהוא.",
+  "scr.report.ai.live.enrich.skippedFailed_two": "{count} ממצאים לא הצליחו להיות מסוכמים ונשארו כפי שהם.",
+  "scr.report.ai.live.enrich.skippedFailed_other": "{count} ממצאים לא הצליחו להיות מסוכמים ונשארו כפי שהם.",
+  "scr.report.ai.live.enrich.failed": "העשרת ה-AI נעצרה אחרי {done} מתוך {total} ממצאים. {reason}",
+  "scr.report.ai.live.enrich.waitRetry": "שירות ה-AI ביקש להאט. מנסה שוב בעוד {seconds} שניות (ניסיון {attempt} מתוך {of})...",
+  "scr.report.ai.live.enrich.waitThrottle": "ממתין {seconds} שניות כדי להישאר בתוך מגבלת הבקשות..."
+}

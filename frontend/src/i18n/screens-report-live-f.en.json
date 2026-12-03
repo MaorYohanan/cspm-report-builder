@@ -1,1 +1,25 @@
-{}
+{
+  "scr.report-live-f.template.readOnly": "Only editors can apply templates.",
+  "scr.report-live-f.template.placeholder": "Search or pick a template…",
+  "scr.report-live-f.template.empty": "No matching template",
+  "scr.report-live-f.template.orgFailed": "Organisation templates could not be loaded. The built-in templates are available.",
+  "scr.report-live-f.template.missing": "Template applied, but no data was found for: {names}. Complete these by hand.",
+  "scr.report-live-f.template.filled": "Template applied: everything was filled in from the finding.",
+  "scr.report-live-f.dup.hint.idle": "Compares against the saved version of the product",
+  "scr.report-live-f.dup.large.limit": "The analysis is limited to the first 150 findings of each category.",
+  "scr.report-live-f.dup.error.notConfigured": "The AI key (Gemini) is not configured on the server, so duplicates cannot be detected.",
+  "scr.report-live-f.dup.error.upstream": "The AI service failed during the analysis. Try again in a moment.",
+  "scr.report-live-f.dup.error.invalid": "The server rejected the request.",
+  "scr.report-live-f.dup.error.notFound": "The product was not found on the server.",
+  "scr.report-live-f.dup.error.forbidden": "You do not have permission to detect duplicates.",
+  "scr.report-live-f.dup.error.rateLimit": "Too many requests in a short time. Wait a moment and try again.",
+  "scr.report-live-f.dup.error.network": "No connection to the server. Check the connection and try again.",
+  "scr.report-live-f.dup.empty.title": "No duplicates found",
+  "scr.report-live-f.dup.empty.body": "Every finding in this product is unique (similarity threshold: 85%).",
+  "scr.report-live-f.dup.stale.badge": "Out of date",
+  "scr.report-live-f.dup.stale.title": "This pair no longer matches the current report",
+  "scr.report-live-f.dup.stale.body": "A finding of the pair was deleted, edited or renumbered since the saved version. What you see is the saved version, and you can only skip it.",
+  "scr.report-live-f.dup.readOnly": "View only: merging findings needs the editor role.",
+  "scr.report-live-f.dup.memoryFailed": "Finding {id} was removed, but the merge could not be saved to product memory.",
+  "scr.report-live-f.dup.mergedNote": "Merged with {id}"
+}

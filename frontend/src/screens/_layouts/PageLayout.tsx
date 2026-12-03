@@ -14,8 +14,9 @@ import { useI18n } from '../../i18n';
 import { Badge } from '../../kit/data';
 import { AppShellLayout, Icon, LinkButton, PageHeader, SectionTabs, useKeepParams, useStoredString, type ProfileMenuSection, type SectionTab, type SidebarItem, type TopbarProps } from '../../kit/layout';
 import { cx } from '../../kit/shared/cx';
-import { FINDINGS, REPORT, ROLE_INFO, loc } from '../../mocks';
+import { ROLE_INFO, loc } from '../../mocks';
 import { findScreenByPath, type ScreenArea } from '../registry';
+import { useReportFacts, useReportFindingCount } from '../_lib/useReportFacts';
 import { useProductParam } from '../_lib/useProductParam';
 import { useScreenState } from '../_lib/useScreenState';
 import { MOCK_NAV, RELATED, SECTIONS, buildTrail, rememberReportStep, sidebarTarget } from './nav';
@@ -78,6 +79,8 @@ function useNavItems(hrefFor: HrefFn): SidebarItem[] {
   const { href } = useKeepParams();
   // Same source as the bell and the Overview: the products store (status from the last PUBLISHED version), never the static fixtures.
   const overdue = useOverdueCount();
+  const findingCount = useReportFindingCount();
+  const live = useDataMode() === 'live';
   return useMemo(() => {
     return MOCK_NAV.map<SidebarItem>((item) => ({
       id: item.id,
@@ -87,10 +90,10 @@ function useNavItems(hrefFor: HrefFn): SidebarItem[] {
       icon: item.icon,
       ...(item.adminOnly ? { adminOnly: true } : {}),
       ...(item.pinned ? { pinned: true } : {}),
-      ...(item.id === 'report' ? { badge: { value: FINDINGS.length, tone: 'neutral' as const, label: t('scr.nav.badge.findings', { count: n(FINDINGS.length) }) } } : {}),
+      ...(item.id === 'report' && !(live && findingCount === 0) ? { badge: { value: findingCount, tone: 'neutral' as const, label: t('scr.nav.badge.findings', { count: n(findingCount) }) } } : {}),
       ...(item.id === 'products' && overdue > 0 ? { badge: { value: overdue, tone: 'danger' as const, label: t('scr.nav.badge.overdue', { count: n(overdue) }) } } : {}),
     }));
-  }, [t, n, href, overdue, hrefFor]);
+  }, [t, n, href, overdue, hrefFor, findingCount, live]);
 }
 
 /**
@@ -108,6 +111,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
   const session = useSession();
   const hrefFor = useHrefFor();
   const chrome = useShellChrome();
+  const facts = useReportFacts();
   const [sidebar, setSidebar] = useStoredString('cspm2_sidebar', 'open');
   const navItems = useNavItems(hrefFor);
 
@@ -129,7 +133,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
   const crumb = topbar?.currentCrumb;
   const withCrumb = trail && crumb ? trail.map((item, i) => (i === trail.length - 1 ? { ...item, node: crumb } : item)) : trail;
   const breadcrumb = topbar?.breadcrumb ?? (area === 'admin' && !isAdmin ? undefined : withCrumb);
-  const titleBadge = topbar?.titleBadge ?? (area === 'report' ? <Badge tone="neutral">{t('scr.report.draftBadge', { version: REPORT.version })}</Badge> : undefined);
+  const titleBadge = topbar?.titleBadge ?? (area === 'report' ? <Badge tone="neutral">{t('scr.report.draftBadge', { version: facts.version })}</Badge> : undefined);
   const saveStatus = topbar?.saveStatus ?? (area === 'report' ? chrome.topbarSlots.saveStatus : undefined);
 
   // Secondary navigation of multi-page areas (Governance, Admin). The admin strip never shows to non-admins (they get the denied page).

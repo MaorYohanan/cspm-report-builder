@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useDataMode } from '../../../api/dataMode';
 import { useHrefFor } from '../../../app/hrefFor';
-import { useLiveWorkFindings } from '../../../data/report/hooks';
+import { useAiCapabilities } from '../../../data/ai';
+import { useStoreWorkspace } from '../../../data/report/workspace';
 import { useAiSettings } from '../../../lib/aiSettings';
 import { useI18n } from '../../../i18n';
 import { usePrefs } from '../../../lib/prefs';
@@ -44,7 +45,6 @@ import {
   EMPTY_FILTERS,
   activeFilterCount,
   applyFilters,
-  asWork,
   seedWorkFindings,
   sortRows,
   toWork,
@@ -55,6 +55,7 @@ import {
 } from './model';
 import { useBulkActions } from './useBulkActions';
 import { useDismissActions } from './useDismissActions';
+import { useMemorySync } from './useMemorySync';
 import { useDuplicateActions } from './useDuplicateActions';
 import { useEditorActions, type EditorRequest } from './useEditorActions';
 import { useEnrichActions } from './useEnrichActions';
@@ -83,15 +84,20 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
   const mockFlags = useMockFlags();
   // Live mode claims nothing it is not connected to yet (memory, saved snapshot, AI): see LIVE_FLAGS.
   const flags = live ? LIVE_FLAGS : mockFlags;
-  const memoryCtx: MemoryContext = { hasProduct: flags.hasProduct };
-  const aiEnabled = useAiSettings((st) => st.aiEnabled) && !live;
+  // Package D: Product Memory side effects (planner + runner); a product is selected when the working report has a target (live) or `?product` allows it (mock).
+  const memory = useMemorySync(flags, canWrite);
+  const memoryCtx: MemoryContext = { hasProduct: memory.productId !== null };
+  // Live: the server's `ai_enabled` (GET /api/health, synced into the store); mock: the `?ai=off` flag.
+  const { aiEnabled } = useAiCapabilities();
   const aiModel = useAiSettings((st) => st.model);
   // MOCK: the workspace starts from what the mock report store already knows (dismissed / restored / deleted in this session)
   // and mirrors every change back, so the report card on the other steps shows the same score and counts.
   // LIVE: it starts from the working report (the document store, restored from the autosave): empty on a fresh browser, never fixtures.
-  const liveRows = useLiveWorkFindings(live);
-  const [seed] = useState<readonly Finding[]>(() => (live ? liveRows : seedWorkFindings(FINDINGS)));
-  const ws = useWorkspace(seed, live ? asWork : toWork);
+  // Both workspaces are always called (hook order never depends on the mode); the live one is store-backed (data/report/workspace.ts).
+  const [seed] = useState<readonly Finding[]>(() => (live ? [] : seedWorkFindings(FINDINGS)));
+  const mockWs = useWorkspace(seed, toWork);
+  const liveWs = useStoreWorkspace(live, canWrite);
+  const ws = live ? liveWs : mockWs;
   const list = ws.findings;
   const syncFindings = useReportStore((st) => st.syncFindings);
   const setUnmatched = useReportStore((st) => st.setUnmatched);
@@ -183,12 +189,12 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
 
 
   /* ------------------------------------------------------------ actions: one hook per owner package, all fed by the same ctx */
-  const ctx: WorkspaceCtx = { list, ws, byId, active, activeId, setActiveId, selected, selectedIds, setSelected, neighbourOf, withUndo, memoryLine, memoryCtx, flags, canWrite, aiEnabled, aiModel, t, tp, n };
-  const { editor, setEditor, saveEditor, closeEditor, detailActions: editorDetail } = useEditorActions(ctx, initialEditor);
-  const { bulkPatch, bulkCategory } = useBulkActions(ctx);
+  const ctx: WorkspaceCtx = { list, ws, byId, active, activeId, setActiveId, selected, selectedIds, setSelected, neighbourOf, withUndo, memoryLine, memoryCtx, memory, flags, canWrite, aiEnabled, aiModel, t, tp, n };
+  const { editor, setEditor, saveEditor, closeEditor, detailActions: editorDetail, draftProps } = useEditorActions(ctx, initialEditor);
+  const { bulkPatch, bulkCategory, renumberAll } = useBulkActions(ctx);
   const { dismissOpen, setDismissOpen, reason, cancelReason, confirmReason, dismissIds, deleteIds, deleteAll, setRuleFor, ruleFinding, ruleCreated, detailActions: dismissDetail } = useDismissActions(ctx);
   const { enrich, runEnrich, stopEnrich, improveFinding } = useEnrichActions(ctx);
-  const { dupOpen, setDupOpen, keepOne, dupBlocked, pairs: dupPairs, pairCount: dupPairCount, scenario: dupScenario } = useDuplicateActions(ctx);
+  const { dupOpen, setDupOpen, keepOne, dupBlocked, dupHint, detect: dupDetect, canMerge: dupCanMerge, onDetected: onDupDetected } = useDuplicateActions(ctx);
 
   const actions = (f: WorkFinding): DetailActions => ({
     ...editorDetail(f),
@@ -208,15 +214,18 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
 
   /** Overflow (...) menu: bulk and destructive list actions only. Adding / importing lives in the Add split button. */
   const overflowMenu: MenuEntry[] = [
-    { id: 'enrich', label: t('scr.report-findings.menu.enrichAll'), description: aiEnabled ? undefined : t('scr.report.ai.off'), icon: <LIcon name="sparkle" size={16} />, disabled: list.length === 0 || !aiEnabled, onSelect: () => void runEnrich(list.map((f) => f.id)) },
+    // AI enrichment writes into the report: viewers do not get it.
+    ...(!canWrite ? [] : [{ id: 'enrich', label: t('scr.report-findings.menu.enrichAll'), description: aiEnabled ? undefined : t('scr.report.ai.off'), icon: <LIcon name="sparkle" size={16} />, disabled: list.length === 0 || !aiEnabled, onSelect: () => void runEnrich(list.map((f) => f.id)) } satisfies MenuEntry]),
     {
       id: 'dups',
       label: t('scr.report-findings.menu.duplicates'),
-      description: dupBlocked ? t(`scr.report-findings.menu.duplicatesBlocked.${dupBlocked}`) : tp('scr.report-findings.menu.duplicatesHint', dupPairCount),
+      description: dupBlocked ? t(`scr.report-findings.menu.duplicatesBlocked.${dupBlocked}`) : dupHint,
       icon: <LIcon name="compare" size={16} />,
       disabled: dupBlocked !== null,
       onSelect: () => setDupOpen(true),
     },
+    // LIVE only (the store-backed workspace can renumber): ids stay stable after deletes, so tidying them is an explicit action (decision D2).
+    ...(ws.renumber ? [{ id: 'renumber', label: t('scr.report-findings.menu.renumber'), description: t('scr.report-findings.menu.renumberHint'), icon: <LIcon name="history" size={16} />, disabled: list.length === 0, onSelect: () => void renumberAll() } satisfies MenuEntry] : []),
     { id: 'sep', type: 'separator' },
     { id: 'del-sel', label: t('scr.report-findings.menu.deleteSelected'), icon: <LIcon name="trash" size={16} />, destructive: true, disabled: selectedIds.length === 0, onSelect: () => void deleteIds(selectedIds, t('scr.report-findings.delete.titleMany', { count: n(selectedIds.length) }), t('scr.report-findings.delete.bodyMany')) },
     { id: 'del-all', label: t('scr.report-findings.menu.deleteAll'), icon: <LIcon name="trash" size={16} />, destructive: true, disabled: list.length === 0, onSelect: () => void deleteAll() },
@@ -314,6 +323,11 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
             </Button>
           </div>
           <ProgressBar value={enrich.done} max={enrich.total} label={t('scr.report-findings.enrich.title')} />
+          {enrich.wait && (
+            <p className="text-xs text-muted" data-testid="enrich-wait">
+              {enrich.wait.kind === 'retry' ? t('scr.report.ai.live.enrich.waitRetry', { seconds: n(enrich.wait.seconds), attempt: n(enrich.wait.attempt ?? 1), of: n(enrich.wait.of ?? 1) }) : t('scr.report.ai.live.enrich.waitThrottle', { seconds: n(enrich.wait.seconds) })}
+            </p>
+          )}
         </div>
       )}
       <FindingsList
@@ -440,8 +454,8 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
           onCreate={(rule) => ruleCreated(ruleFinding, rule)}
         />
       )}
-      {dupOpen && <DuplicatesDialog pairs={dupPairs} findings={list} scenario={dupScenario} onKeep={keepOne} onClose={() => setDupOpen(false)} />}
-      {editor && (
+      {dupOpen && <DuplicatesDialog findings={list} detect={dupDetect} canMerge={dupCanMerge} onResult={onDupDetected} onKeep={keepOne} onClose={() => setDupOpen(false)} />}
+      {editor && canWrite && (
         <FindingDrawer
           mode={editor.mode}
           finding={editorFinding ?? (editor.mode === 'edit' ? (active ?? null) : null)}
@@ -449,6 +463,7 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
           owners={owners}
           onSave={saveEditor}
           onClose={closeEditor}
+          {...draftProps}
         />
       )}
     </ReportLayout>

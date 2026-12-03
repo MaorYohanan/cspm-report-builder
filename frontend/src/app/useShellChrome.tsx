@@ -1,8 +1,8 @@
 import { useMemo, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
-import { SaveStatus } from '../kit/layout';
 import { REPORT } from '../mocks';
 import { AiMenu } from './AiMenu';
+import { ReportSaveStatus } from './ReportSaveStatus';
 import { NotificationsMenu } from './NotificationsMenu';
 import { useShellStore } from './shellStore';
 import { APP_TIME_ZONE } from '../lib/tz';
@@ -28,7 +28,7 @@ export function useShellChrome(): ShellChrome {
       onOpenPalette: () => setPaletteOpen(true),
       onShowShortcuts: () => setShortcutsOpen(true),
       topbarSlots: {
-        saveStatus: <SaveStatus state="saved" savedAt={savedAt} />,
+        saveStatus: <ReportSaveStatus sampleTime={savedAt} />,
         // The slot next to the search: the AI model picker / "AI unavailable" state, then the bell.
         notifications: (
           <>

@@ -15,8 +15,17 @@ export const mockMemoryPort: MemoryPort = {
   list: () => Promise.resolve([]),
 };
 
+/** A short, abortable pause so the mock UX shows the "working" state of a real call (package E). */
+const after = <T,>(ms: number, value: () => T, signal?: AbortSignal): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const abort = () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    if (signal?.aborted) return abort();
+    const id = setTimeout(() => resolve(value()), ms);
+    signal?.addEventListener('abort', () => (clearTimeout(id), abort()), { once: true });
+  });
+
 export const mockAiPort: AiPort = {
-  improve: (input) => Promise.resolve(mockImprove(input.text, input.field === 'exception_reason' ? 'reason' : 'text')),
+  improve: (input, signal) => after(700, () => mockImprove(input.text, input.field === 'exception_reason' ? 'reason' : 'text'), signal),
   summarizeRemediation: (input) => Promise.resolve(mockSummarizeRemediation(input.text.split('\n'))),
   execSummary: (input) => Promise.resolve(`Synthetic executive summary of ${input.findings.length} findings.`),
   keyTopics: (input) => Promise.resolve(input.findings.slice(0, 3).map((f) => f.title).join('\n')),

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { adaptVersionDetail, adaptVersions } from '../api/adapters';
 import { pickByMode, useDataMode } from '../api/dataMode';
@@ -26,10 +26,10 @@ export type VersionRow = VersionRecord & { findingsCount?: number; author?: stri
 
 /* ------------------------------------------------------------------ the working report (what "Save a version" stores) */
 /**
- * The snapshot a version stores is the WORKING REPORT of the report workspace (`meta`, `findings`, `formDraft` ... as the legacy app
- * saved it). The report workspace is not wired to the API yet, so nothing registers a source and live saving is refused with a
- * clear message instead of writing fixture data into the real database. The report workspace phase calls
- * `setWorkingReportSource(() => buildSnapshot())` once it can; the Versions tab needs no further change.
+ * The snapshot a version stores is the WORKING REPORT of the report workspace (`meta`, `findings` ... as the legacy app saved it, minus
+ * what versions never carry: notes, the half-typed form, uids). `main.tsx` registers the live document through
+ * `registerWorkingReportSource()` (`data/report/register.ts`); with no source (tests, an empty report) a live save is refused with a
+ * clear message instead of writing fixture data or an empty version into the real database.
  */
 export type SnapshotSource = () => Record<string, unknown> | null;
 
@@ -171,14 +171,32 @@ function useLiveVersions(productId: string | null, enabled: boolean): VersionsDa
   const { mutateAsync: save } = saveMutation;
   const { mutateAsync: publish } = publishMutation;
   const { mutateAsync: remove } = removeMutation;
+  // Double-click safety: a second save / publish while the first is on the wire joins it (ONE request, the same answer).
+  const savingNow = useRef<Promise<{ version: string }> | null>(null);
+  const publishingNow = useRef<Map<string, Promise<void>>>(new Map());
   const actions = useMemo<VersionsActions>(
     () => ({
-      save: async (kind, notes) => {
-        const snapshot = useWorkingReportStore.getState().source?.() ?? null;
-        if (!snapshot) throw new NoWorkingReportError();
-        return { version: (await save({ kind, notes, snapshot })).version };
+      save: (kind, notes) => {
+        if (savingNow.current) return savingNow.current;
+        const run = (async () => {
+          const snapshot = useWorkingReportStore.getState().source?.() ?? null;
+          if (!snapshot) throw new NoWorkingReportError();
+          return { version: (await save({ kind, notes, snapshot })).version };
+        })().finally(() => {
+          savingNow.current = null;
+        });
+        savingNow.current = run;
+        return run;
       },
-      publish: async (version) => void (await publish(version)),
+      publish: (version) => {
+        const joined = publishingNow.current.get(version);
+        if (joined) return joined;
+        const run = (async () => void (await publish(version)))().finally(() => {
+          publishingNow.current.delete(version);
+        });
+        publishingNow.current.set(version, run);
+        return run;
+      },
       remove: async (version) => void (await remove(version)),
       loadRaw: (version) => qc.fetchQuery({ queryKey: qk.versions.detail(productId ?? '', version), queryFn: ({ signal }) => getVersion(productId ?? '', version, signal), staleTime: 0 }),
     }),

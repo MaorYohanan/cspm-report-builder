@@ -1,17 +1,19 @@
 import { useI18n } from '../i18n';
 import { Button, RadioGroup } from '../kit/forms';
 import { Popover } from '../kit/overlays';
-import { AI_MODELS, useAiSettings, type AiModel } from '../lib/aiSettings';
+import { useAiCapabilities } from '../data/ai';
+import { useAiSettings } from '../lib/aiSettings';
 import { GIcon } from '../screens/governance/_parts/common/GIcon';
 
 /**
- * The AI settings of the shell (parity E12): the model picker, bound to `useAiSettings` (list `AI_MODELS`, persisted under the legacy
+ * The AI settings of the shell (parity E12): the model picker, bound to `useAiSettings` (the server's model list, persisted under the legacy
  * key `cspm.aiModel` by `setModel`), and a visible "AI unavailable" state when `/api/health` says `ai_enabled: false` (mock: `?ai=off`).
  * Lives in the topbar next to the bell: the profile menu is a kit component outside this area, see the parity note.
  */
 export function AiMenu() {
   const { t } = useI18n();
-  const aiEnabled = useAiSettings((s) => s.aiEnabled);
+  // Live: fetches /api/health and feeds the store (every other AI control reads the store); mock: the URL flag.
+  const { aiEnabled, models } = useAiCapabilities();
   const model = useAiSettings((s) => s.model);
   const setModel = useAiSettings((s) => s.setModel);
 
@@ -33,8 +35,8 @@ export function AiMenu() {
           <RadioGroup
             aria-label={t('app.ai.models')}
             value={model}
-            onValueChange={(v) => setModel(v as AiModel)}
-            options={AI_MODELS.map((m) => ({ value: m, label: <bdi dir="ltr" className="font-mono text-sm">{m}</bdi> }))}
+            onValueChange={setModel}
+            options={models.map((m) => ({ value: m, label: <bdi dir="ltr" className="font-mono text-sm">{m}</bdi> }))}
           />
           <p className="text-xs text-muted">{t('app.ai.hint')}</p>
         </div>

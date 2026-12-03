@@ -7,6 +7,7 @@ import { translate, type MessageKey, type Params } from '../../i18n';
 import { resetDialogs } from '../../kit/overlays/dialogStore';
 import { toast } from '../../kit/overlays';
 import { initPrefs, usePrefs } from '../../lib/prefs';
+import { liveReportDoc } from '../../data/report';
 import { routes } from '../../router';
 import { installFetchMock, type FetchMock, type MockRoute, type RecordedCall } from '../../test/fetchMock';
 import { fixtureBody, liveRoutes, meAs } from '../../test/fixtures';
@@ -35,6 +36,7 @@ let api: FetchMock;
 
 beforeEach(() => {
   localStorage.clear();
+  liveReportDoc.getState().reset();
   act(() => {
     usePrefs.setState({ theme: 'studio', density: 'comfortable', lang: 'en' });
   });
@@ -42,6 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  liveReportDoc.getState().reset();
   api?.restore();
   resetDialogs();
   toast.dismiss();
@@ -325,15 +328,81 @@ describe('library in live mode: download and load', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('Load: confirm, then an honest "not connected yet" note; no request, nothing changes, stays on the page', async () => {
-    const { user, router } = setup();
+});
+
+describe('library in live mode: Load replaces the working report (replace guard)', () => {
+  const STATE_PATH = '/api/download-state/a1b2c3d4e5f6';
+  const loadButton = () => within(rowOf('a1b2c3d4e5f6')!).getByRole('button', { name: new RegExp(T('scr.library.load')) });
+  const stateBody = () => fixtureBody<{ findings: Array<{ id: string }> }>('state.file');
+  const seedWork = () => {
+    liveReportDoc.getState().loadSnapshot({ version: 1, meta: { client: 'Synthetic Work', reportDate: '01/12/2026', reportVersion: '1.0', reportLang: 'he' }, findings: [{ id: 'MINE-1', title: 'Synthetic own finding', severity: 'high', category: 'CSPM' }] }, 'file');
+  };
+  const ids = () => liveReportDoc.getState().findings.map((f) => f.id);
+
+  it('an empty working report: loads at once (no question), the report holds the state, no product, no loaded version, the Findings step opens', async () => {
+    const { user, router } = setup([{ url: STATE_PATH, body: stateBody() }, meAs('viewer')]);
     await user.click(await statesTab());
-    await user.click(within(rowOf('a1b2c3d4e5f6')!).getByRole('button', { name: new RegExp(T('scr.library.load')) }));
-    await confirmDelete(user, T('scr.library.load'));
-    expect(await screen.findByText(T('scr.library.live.pending.load'))).toBeInTheDocument();
+    await user.click(loadButton());
+    await waitFor(() => expect(router.state.location.pathname).toBe('/report/findings'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(ids()).toEqual(stateBody().findings.map((f) => f.id));
+    expect(liveReportDoc.getState().ctx).toMatchObject({ productId: null, loaded: null });
+    expect(liveReportDoc.getState().origin).toBe('loaded-file');
+    expect(liveReportDoc.getState().isDirty()).toBe(false);
+    expect(api.callsTo('GET', STATE_PATH)).toHaveLength(1);
     expect(api.calls.filter((c) => c.method !== 'GET')).toHaveLength(0);
-    expect(api.callsTo('GET', '/api/download-state/a1b2c3d4e5f6')).toHaveLength(0);
+  });
+
+  it('a viewer may load (it only replaces the report held in this browser)', async () => {
+    const { user } = setup([{ url: STATE_PATH, body: stateBody() }, meAs('viewer')]);
+    await user.click(await statesTab());
+    await waitFor(() => expect(loadButton()).toBeEnabled());
+    await user.click(loadButton());
+    await waitFor(() => expect(ids().length).toBeGreaterThan(0));
+  });
+
+  it('unsaved work: asks first; CANCEL replaces nothing and stays on the page', async () => {
+    seedWork();
+    const { user, router } = setup([{ url: STATE_PATH, body: stateBody() }]);
+    await user.click(await statesTab());
+    await user.click(loadButton());
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent(T('scr.report-load.guard.nonEmpty', { name: 'state_a1b2c3d4e5f6.json' }));
+    await user.click(within(dialog).getByRole('button', { name: T('common.cancel') }));
+    expect(ids()).toEqual(['MINE-1']);
     expect(router.state.location.pathname).toBe('/library/files');
+    expect(screen.queryByText(T('scr.report-load.loaded.file', { name: 'state_a1b2c3d4e5f6.json' }))).toBeNull();
+  });
+
+  it('unsaved work: confirming replaces it with the state', async () => {
+    seedWork();
+    const { user, router } = setup([{ url: STATE_PATH, body: stateBody() }]);
+    await user.click(await statesTab());
+    await user.click(loadButton());
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: T('scr.report-load.guard.confirm') }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/report/findings'));
+    expect(ids()).not.toContain('MINE-1');
+    expect(ids()).toEqual(stateBody().findings.map((f) => f.id));
+  });
+
+  it('a state that is gone (404): the error kind is shown, nothing is replaced, no question', async () => {
+    seedWork();
+    const { user } = setup([{ url: STATE_PATH, status: 404, body: fixtureBody('state.not-found') }]);
+    await user.click(await statesTab());
+    await user.click(loadButton());
+    expect(await screen.findByText(T('scr.api.err.notFound'))).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(ids()).toEqual(['MINE-1']);
+  });
+
+  it('a file that is not a report: says so, nothing is replaced, no question', async () => {
+    seedWork();
+    const { user } = setup([{ url: STATE_PATH, body: { hello: 'world' } }]);
+    await user.click(await statesTab());
+    await user.click(loadButton());
+    expect(await screen.findByText(T('scr.report-load.fail.notReport'))).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(ids()).toEqual(['MINE-1']);
   });
 });
 

@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { translate, useI18n, formatDate } from '../../../i18n';
 import { Badge, RiskTierBadge } from '../../../kit/data';
-import { REPORT } from '../../../mocks';
 import { useExportOptions } from '../../_lib';
+import { useReportFacts } from '../../_lib/useReportFacts';
 import { useReportSummary } from '../../_lib/useReportSummary';
 import { LIcon } from './icons';
 import type { DetailsValues } from './detailsModel';
@@ -18,6 +18,7 @@ export function CoverPreview({ v }: { v: DetailsValues }) {
   const dir = lang === 'he' ? 'rtl' : 'ltr';
   const url = useMemo(() => (v.coverImage && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(v.coverImage) : null), [v.coverImage]);
   const { score, tier } = useReportSummary();
+  const { productId } = useReportFacts();
   const range = v.scanFrom && v.scanTo ? `${formatDate(lang, v.scanFrom, { dateStyle: 'medium' })} – ${formatDate(lang, v.scanTo, { dateStyle: 'medium' })}` : '—';
   const L = (key: Parameters<typeof translate>[1]) => translate(lang, key);
 
@@ -41,7 +42,7 @@ export function CoverPreview({ v }: { v: DetailsValues }) {
             <dt className="text-muted">{L('scr.report-details.cover.product')}</dt>
             <dd className="text-ink">
               <bdi dir="ltr">
-                {REPORT.productId} v{v.version || '—'}
+                {productId ? `${productId} ` : ''}v{v.version || '—'}
               </bdi>
             </dd>
             <dt className="text-muted">{L('scr.report-details.cover.scan')}</dt>

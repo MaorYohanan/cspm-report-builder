@@ -5,12 +5,15 @@ import { useAiSettings } from '../../../lib/aiSettings';
 import { Banner, Card, IdPill, ProgressBar, RiskTierBadge, SEV_BAR, SeverityBadge, Skeleton, Table, TierGauge, type TableColumn } from '../../../kit/data';
 import { Button, Checkbox, Select, Textarea } from '../../../kit/forms';
 import { AppLink, Icon } from '../../../kit/layout';
-import { FINDINGS, REPORT, RISK_TIER_THRESHOLDS, diffFor, riskBreakdown, riskTier, versionsOf, type Finding } from '../../../mocks';
+import { REPORT, RISK_TIER_THRESHOLDS, diffFor, riskBreakdown, riskTier, type Finding } from '../../../mocks';
 import { AI_SUMMARY_VARIANTS, AI_TOPIC_SUGGESTIONS } from '../../../mocks/ext-report-core';
 import { TitleText } from './common';
 import { LIcon } from './icons';
+import { liveReportDoc } from '../../../data/report/instances';
 import { useExportOptions, useReportFindings, useReportStore } from '../../_lib';
+import { useLiveDoc, useReportFacts } from '../../_lib/useReportFacts';
 import { baselineVersions, linesToTopics, topicsToLines, trendApplies, zombiesFor } from './reviewModel';
+import { useBaselineRows } from './useBaselineRows';
 import { pickGolden5 } from './model';
 import { READING } from './DetailTabs';
 
@@ -29,7 +32,7 @@ function useTimers() {
 }
 
 /* ------------------------------------------------------------------ risk score: why is it 55 */
-export function RiskCard({ findings = FINDINGS }: { findings?: readonly Finding[] }) {
+export function RiskCard({ findings }: { findings: readonly Finding[] }) {
   const { t, n } = useI18n();
   const { rows, total, dismissed } = riskBreakdown(findings);
   const tier = riskTier(total);
@@ -118,11 +121,18 @@ export function SummaryCard({ canWrite, approved, onApprovedChange }: { canWrite
   const model = useAiSettings((st) => st.model);
   // Legacy guard (export.js 1171-1238): nothing to summarise without findings, and AI needs the server to have it (501 otherwise).
   const findingCount = useReportFindings().length;
-  const aiBlocked = !aiEnabled ? t('scr.report.ai.off') : findingCount === 0 ? t('scr.report-review.summary.noFindings') : null;
-  const [text, setText] = useState(() => useReportStore.getState().summaryText ?? REPORT.execSummary);
+  // MOCK: the text is local state mirrored into the flow store (the report card reads "summary present" from there).
+  // LIVE: the text IS `meta.execSummary` of the working report; every other reader (readiness, the PDF) reads that one value.
+  const live = useReportFacts().live;
+  const docText = useLiveDoc((st) => st.meta.execSummary);
+  const [localText, setLocalText] = useState(() => useReportStore.getState().summaryText ?? REPORT.execSummary);
   const setSummary = useReportStore((st) => st.setSummary);
-  // The report card reads "summary present" from the store: this card only mirrors its text.
-  useEffect(() => setSummary(text), [text, setSummary]);
+  useEffect(() => {
+    if (!live) setSummary(localText);
+  }, [live, localText, setSummary]);
+  const aiBlocked = live ? t('scr.report-live-a.review.aiNotConnected') : !aiEnabled ? t('scr.report.ai.off') : findingCount === 0 ? t('scr.report-review.summary.noFindings') : null;
+  const text = live ? docText : localText;
+  const setText = (value: string) => (live ? liveReportDoc.getState().setMeta({ execSummary: value }) : setLocalText(value));
   const [phase, setPhase] = useState<AiPhase>('idle');
   const [step, setStep] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -226,11 +236,22 @@ export function SummaryCard({ canWrite, approved, onApprovedChange }: { canWrite
 export function TopicsCard({ canWrite }: { canWrite: boolean }) {
   const { t, n } = useI18n();
   const aiEnabled = useAiSettings((st) => st.aiEnabled);
-  const [text, setText] = useState(() => topicsToLines(useReportStore.getState().topics ?? REPORT.keyTopics));
+  // MOCK: local lines mirrored into the flow store. LIVE: the lines ARE `meta.keyTopics` (one topic per line, the legacy text).
+  const live = useReportFacts().live;
+  const docText = useLiveDoc((st) => st.meta.keyTopics);
+  const [localText, setLocalText] = useState(() => topicsToLines(useReportStore.getState().topics ?? REPORT.keyTopics));
   const storeTopics = useReportStore((st) => st.setTopics);
+  const text = live ? docText : localText;
+  const setText = (next: string | ((cur: string) => string)) => {
+    const value = typeof next === 'function' ? next(text) : next;
+    if (live) liveReportDoc.getState().setMeta({ keyTopics: value });
+    else setLocalText(value);
+  };
   const topics = linesToTopics(text);
-  useEffect(() => storeTopics(topics), [text]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [suggestions, setSuggestions] = useState(AI_TOPIC_SUGGESTIONS);
+  useEffect(() => {
+    if (!live) storeTopics(linesToTopics(localText));
+  }, [live, localText]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [suggestions, setSuggestions] = useState(live ? [] : AI_TOPIC_SUGGESTIONS);
   const addLine = (line: string) => setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, '')}\n${line}` : line));
   return (
     <Card headingLevel={2} title={t('scr.report-review.topics.title')} subtitle={t('scr.report-review.topics.subtitle', { count: n(topics.length) })} bodyClassName="flex flex-col gap-4">
@@ -378,12 +399,15 @@ type TrendPhase = 'ready' | 'loading' | 'fail';
 
 export function BaselineCard({ canWrite, baseline, onBaselineChange, forceTrend }: { canWrite: boolean; baseline: string; onBaselineChange: (v: string) => void; forceTrend?: TrendPhase | null }) {
   const { t, n } = useI18n();
-  const versions = versionsOf(REPORT.productId);
+  const facts = useReportFacts();
+  const reportFindings = useReportFindings();
+  const versions = useBaselineRows();
   const baseVersion = versions.find((v) => v.version === baseline);
-  const current = versions.find((v) => v.version === REPORT.version);
-  const diff = baseline && baseline !== 'none' ? diffFor(REPORT.productId, baseline, REPORT.version) : undefined;
-  const zombies = baseline && baseline !== 'none' ? zombiesFor() : [];
-  const applies = baseline !== 'none' && trendApplies(baseline);
+  const current = versions.find((v) => v.version === facts.version);
+  // The comparison, the zombie list and the AI paragraph are fixture-backed until Phase 7: a live page shows a dash / none, never fixture data.
+  const diff = !facts.live && baseline && baseline !== 'none' ? diffFor(REPORT.productId, baseline, facts.version) : undefined;
+  const zombies = !facts.live && baseline && baseline !== 'none' ? zombiesFor(reportFindings) : [];
+  const applies = baseline !== 'none' && trendApplies(baseline, facts.version);
   const [phase, setPhase] = useState<TrendPhase>(forceTrend ?? 'ready');
   const { later, clear } = useTimers();
 
@@ -420,7 +444,7 @@ export function BaselineCard({ canWrite, baseline, onBaselineChange, forceTrend 
             value={baseline}
             disabled={!canWrite}
             onValueChange={onBaselineChange}
-            options={[...baselineVersions().map((v) => ({ value: v, label: `v${v}`, description: versions.find((x) => x.version === v)?.date })), { value: 'none', label: t('scr.report-review.baseline.none') }]}
+            options={[...baselineVersions(versions).map((v) => ({ value: v, label: `v${v}`, description: versions.find((x) => x.version === v)?.date })), { value: 'none', label: t('scr.report-review.baseline.none') }]}
           />
         </div>
         {baseVersion && current && (
@@ -464,7 +488,7 @@ export function BaselineCard({ canWrite, baseline, onBaselineChange, forceTrend 
               )}
             </div>
             {!applies ? (
-              <Banner tone="info">{t('scr.report-review.baseline.trendMajor', { baseline: `v${baseline}`, current: `v${REPORT.version}` })}</Banner>
+              <Banner tone="info">{t('scr.report-review.baseline.trendMajor', { baseline: `v${baseline}`, current: `v${facts.version}` })}</Banner>
             ) : phase === 'loading' ? (
               <div role="status" aria-busy="true" className="flex flex-col gap-2">
                 <span className="sr-only">{t('scr.report-review.baseline.trendLoading')}</span>

@@ -1,5 +1,8 @@
 import type { MessageKey } from '../../../i18n';
-import { CLOUDS, REPORT, TODAY, type Env } from '../../../mocks';
+import { formatDDMMYYYY, joinRange, parseDDMMYYYY, rangeIsParsable, splitRange } from '../../../lib/report/dates';
+import type { DocCtx, DocMeta } from '../../../lib/report/doc';
+import { riskLabelOf, tierOfRiskLabel } from '../../../lib/report/risk';
+import { CLOUDS, ENVS, REPORT, TODAY, type Env } from '../../../mocks';
 
 /**
  * Cloud values the report accepts: the three clouds plus Multi-Cloud and Other (legacy `#report-cloud` was free text with the
@@ -9,7 +12,8 @@ import { CLOUDS, REPORT, TODAY, type Env } from '../../../mocks';
 export const REPORT_CLOUDS: readonly string[] = [...CLOUDS, 'Multi-Cloud', 'Other'];
 export const cloudOptions = (current: string): string[] => (current && !REPORT_CLOUDS.includes(current) ? [...REPORT_CLOUDS, current] : [...REPORT_CLOUDS]);
 
-export type OverallRisk = 'auto' | '1' | '2' | '3' | '4';
+/** `none` = no label (legacy "-- not selected --"); `custom` = a stored text that is none of the four labels (kept until the user chooses). */
+export type OverallRisk = 'auto' | 'none' | 'custom' | '1' | '2' | '3' | '4';
 
 export interface DetailsValues {
   client: string;
@@ -178,3 +182,102 @@ export function parseDetails(json: string | null): DetailsValues | null {
     return null;
   }
 }
+
+/* ------------------------------------------------------------------ the live report: meta <-> form (Phase 5 package A) */
+/**
+ * The live Details form is DERIVED from `meta` on every render and writes back ONLY the fields the user edits (`detailsPatch`):
+ * a stored text that does not parse (a legacy free-text range, a risk text in another wording, a cloud such as `multi-cloud`) is
+ * shown as it is and survives untouched until that very field is edited.
+ */
+/** Subscription ids of the stored text: one per line (legacy), a comma also separates (older snapshots). */
+export const subscriptionList = (text: string): string[] => text.split(/[\r\n,]+/).map((l) => l.trim()).filter(Boolean);
+
+const envTokens = (env: string): string[] => env.split(',').map((e) => e.trim()).filter(Boolean);
+const knownEnv = (token: string): Env | undefined => ENVS.find((e) => e === token.toLowerCase());
+/** The stage tokens of `meta.env` that are none of the four stages (kept verbatim when the stage chips are edited). */
+export const unknownEnvs = (env: string): string[] => envTokens(env).filter((t) => !knownEnv(t));
+
+export interface DetailsRead {
+  values: DetailsValues;
+  /** The stored range text when it does not read as two `dd/mm/yyyy` dates (null = it does, or it is empty). */
+  rawRange: string | null;
+  /** The stored risk text when it is none of the four labels. */
+  customRisk: string | null;
+}
+
+export function metaToDetails(meta: DocMeta, ctx: Pick<DocCtx, 'riskAuto'>, coverImage: File | null): DetailsRead {
+  const range = splitRange(meta.range);
+  const parsable = rangeIsParsable(meta.range);
+  const tier = tierOfRiskLabel(meta.reportRisk);
+  const risk: OverallRisk = ctx.riskAuto ? 'auto' : tier ? (String(tier) as OverallRisk) : meta.reportRisk.trim() ? 'custom' : 'none';
+  return {
+    values: {
+      client: meta.client,
+      subscriptions: subscriptionList(meta.subscriptionIds),
+      cloud: meta.cloud,
+      envs: ENVS.filter((e) => envTokens(meta.env).some((t) => t.toLowerCase() === e)),
+      consultant: meta.consultant,
+      team: meta.teamName,
+      organization: meta.orgName,
+      reportDate: parseDDMMYYYY(meta.reportDate),
+      scanFrom: parseDDMMYYYY(range.from),
+      scanTo: parseDDMMYYYY(range.to),
+      overallRisk: risk,
+      version: meta.reportVersion,
+      footer: meta.footerText,
+      coverNote: meta.coverNote,
+      coverImage,
+    },
+    rawRange: parsable ? null : meta.range,
+    customRisk: risk === 'custom' ? meta.reportRisk : null,
+  };
+}
+
+export interface DetailsPatch {
+  meta: Partial<Omit<DocMeta, 'extra'>>;
+  ctx?: Partial<Pick<DocCtx, 'riskAuto'>>;
+}
+
+/**
+ * The `meta` (and sidecar) change an edit of the given form fields means: only those fields are re-serialised. `riskLabel` is the
+ * label of the tier the score has now (used when the user picks "automatic"). The cover image is not handled here (it is read
+ * asynchronously, see the screen).
+ */
+export function detailsPatch(meta: DocMeta, edit: Partial<Omit<DetailsValues, 'coverImage'>>, riskLabel: string): DetailsPatch {
+  const out: DetailsPatch['meta'] = {};
+  let ctx: DetailsPatch['ctx'];
+  if (edit.client !== undefined) out.client = edit.client;
+  if (edit.subscriptions !== undefined) out.subscriptionIds = edit.subscriptions.join('\n');
+  if (edit.cloud !== undefined) out.cloud = edit.cloud;
+  if (edit.envs !== undefined) out.env = [...ENVS.filter((e) => edit.envs?.includes(e)), ...unknownEnvs(meta.env)].join(',');
+  if (edit.consultant !== undefined) out.consultant = edit.consultant;
+  if (edit.team !== undefined) out.teamName = edit.team;
+  if (edit.organization !== undefined) out.orgName = edit.organization;
+  if (edit.reportDate !== undefined) out.reportDate = edit.reportDate ? formatDDMMYYYY(edit.reportDate) : '';
+  if (edit.scanFrom !== undefined || edit.scanTo !== undefined) {
+    const cur = splitRange(meta.range);
+    const from = edit.scanFrom !== undefined ? (edit.scanFrom ? formatDDMMYYYY(edit.scanFrom) : '') : cur.from;
+    const to = edit.scanTo !== undefined ? (edit.scanTo ? formatDDMMYYYY(edit.scanTo) : '') : cur.to;
+    out.range = joinRange(from, to);
+  }
+  if (edit.version !== undefined) out.reportVersion = edit.version;
+  if (edit.footer !== undefined) out.footerText = edit.footer;
+  if (edit.coverNote !== undefined) out.coverNote = edit.coverNote;
+  if (edit.overallRisk !== undefined && edit.overallRisk !== 'custom') {
+    const r = edit.overallRisk;
+    ctx = { riskAuto: r === 'auto' };
+    out.reportRisk = r === 'auto' ? riskLabel : r === 'none' ? '' : riskLabelOf(Number(r));
+  }
+  return ctx ? { meta: out, ctx } : { meta: out };
+}
+
+/* ------------------------------------------------------------------ cloud: a choice plus free text */
+export const CLOUD_OTHER = 'Other';
+/** The select value a stored cloud shows: the matching known cloud (any letter case), `Other` for any other text, empty for none. */
+export function cloudChoice(cloud: string): string {
+  const text = cloud.trim();
+  if (!text) return '';
+  return REPORT_CLOUDS.find((c) => c.toLowerCase() === text.toLowerCase() && c !== CLOUD_OTHER) ?? CLOUD_OTHER;
+}
+/** Is the stored cloud free text (so the text box under the select applies)? */
+export const cloudIsFreeText = (cloud: string): boolean => cloudChoice(cloud) === CLOUD_OTHER;

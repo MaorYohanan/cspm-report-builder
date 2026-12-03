@@ -1,1 +1,18 @@
-{}
+{
+  "scr.report.ai.live.err.rateLimit": "The AI service is limiting requests right now. Wait a minute and try again.",
+  "scr.report.ai.live.err.upstream": "The AI service did not answer (it failed or is overloaded). Try again in a moment.",
+  "scr.report.ai.live.err.invalid": "The AI cannot use this input (it is empty, too long or has too many findings).",
+  "scr.report.ai.live.err.tooLong": "The text is longer than {max} characters. Shorten it before asking the AI.",
+  "scr.report.ai.live.enrich.privacy": "The title, description and recommendations of each finding are sent to the Gemini AI service to write the summary. Nothing is sent before you press Start.",
+  "scr.report.ai.live.enrich.budget": "Requests are limited to about 20 a minute, so a large batch takes a while. You can stop at any time; summaries already added stay and can be undone in one step.",
+  "scr.report.ai.live.enrich.busy": "An AI enrichment is already running. Stop it first or wait for it to finish.",
+  "scr.report.ai.live.enrich.skipped_one": "1 finding is skipped (already summarised or nothing to summarise).",
+  "scr.report.ai.live.enrich.skipped_two": "{count} findings are skipped (already summarised or nothing to summarise).",
+  "scr.report.ai.live.enrich.skipped_other": "{count} findings are skipped (already summarised or nothing to summarise).",
+  "scr.report.ai.live.enrich.skippedFailed_one": "1 finding could not be summarised and was left as it is.",
+  "scr.report.ai.live.enrich.skippedFailed_two": "{count} findings could not be summarised and were left as they are.",
+  "scr.report.ai.live.enrich.skippedFailed_other": "{count} findings could not be summarised and were left as they are.",
+  "scr.report.ai.live.enrich.failed": "AI enrichment stopped after {done} of {total} findings. {reason}",
+  "scr.report.ai.live.enrich.waitRetry": "The AI service asked to slow down. Retrying in {seconds} s (retry {attempt} of {of})...",
+  "scr.report.ai.live.enrich.waitThrottle": "Pausing {seconds} s to stay within the request limit..."
+}

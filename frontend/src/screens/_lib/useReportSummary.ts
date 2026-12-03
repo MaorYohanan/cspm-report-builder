@@ -1,7 +1,10 @@
 import { useMemo } from 'react';
+import { useDataMode } from '../../api/dataMode';
+import { useVersions } from '../../data/versions';
 import { REPORT, countBySeverity, riskScore, riskTier, type Severity, type Tier } from '../../mocks';
 import { PREVIOUS_PUBLISHED } from '../../mocks/ext-report-flow';
 import { useReportFindings, useReportStore } from './reportStore';
+import { useReportFacts } from './useReportFacts';
 import { useScreenState } from './useScreenState';
 
 export interface ReportSummary {
@@ -16,20 +19,35 @@ export interface ReportSummary {
   /** Score minus the newest published version's score; null when the product has no published version. */
   delta: number | null;
   previousVersion: string | null;
+  /** Live: the product the report targets (empty = none chosen) and whether a client name was typed. */
+  productId: string;
   client: string;
   version: string;
   status: 'draft' | 'published';
 }
 
-/** The numbers of the report card, derived from the report store with the shared selectors of `src/mocks`. */
+/**
+ * The numbers of the report card, derived from the report (mock: the mock flow store and the fixtures; live: the working-report
+ * document, and the newest published version of the target product for the delta) with the shared selectors of `src/mocks`.
+ */
 export function useReportSummary(): ReportSummary {
+  const mode = useDataMode();
   const { isEmpty } = useScreenState();
   const findings = useReportFindings(isEmpty);
-  const client = useReportStore((s) => s.client);
-  const version = useReportStore((s) => s.version);
+  const facts = useReportFacts();
+  const mockClient = useReportStore((st) => st.client);
+  const mockVersion = useReportStore((st) => st.version);
+  const versions = useVersions(mode === 'live' && facts.productId ? facts.productId : null);
+  const published = useMemo(() => {
+    const rows = versions.data ?? [];
+    for (let i = rows.length - 1; i >= 0; i -= 1) if (rows[i]?.status === 'published') return rows[i];
+    return undefined;
+  }, [versions.data]);
   return useMemo(() => {
     const score = riskScore(findings);
     const scoring = findings.filter((f) => f.state === 'normal').length;
+    const live = mode === 'live';
+    const previous = live ? (published ? { risk: published.risk, version: published.version } : null) : PREVIOUS_PUBLISHED;
     return {
       total: findings.length,
       scoring,
@@ -37,11 +55,12 @@ export function useReportSummary(): ReportSummary {
       score,
       tier: riskTier(score),
       severity: countBySeverity(findings, 'scoring'),
-      delta: PREVIOUS_PUBLISHED && findings.length > 0 ? score - PREVIOUS_PUBLISHED.risk : null,
-      previousVersion: PREVIOUS_PUBLISHED?.version ?? null,
-      client: client.trim() ? client : REPORT.client,
-      version: version.trim() ? version : REPORT.version,
-      status: REPORT.status,
+      delta: previous && findings.length > 0 ? score - previous.risk : null,
+      previousVersion: previous?.version ?? null,
+      productId: facts.productId,
+      client: live ? facts.client : mockClient.trim() ? mockClient : REPORT.client,
+      version: live ? facts.version : mockVersion.trim() ? mockVersion : REPORT.version,
+      status: facts.status,
     };
-  }, [findings, client, version]);
+  }, [mode, findings, facts, published, mockClient, mockVersion]);
 }

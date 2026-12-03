@@ -1,4 +1,4 @@
-import { FINDINGS, REPORT, versionsOf, type Finding, type KeyTopic } from '../../../mocks';
+import type { Finding, KeyTopic } from '../../../mocks';
 import { ZOMBIES } from '../../../mocks/ext-report-core';
 
 /* ------------------------------------------------------------------ key topics (lines) */
@@ -18,17 +18,24 @@ export const linesToTopics = (text: string): KeyTopic[] =>
 /* ------------------------------------------------------------------ baseline */
 export const majorOf = (version: string): string => version.split('.')[0] ?? version;
 
-/** Published versions of the current product that can serve as a baseline (the draft being edited is excluded). */
-export function baselineVersions(): string[] {
-  return versionsOf(REPORT.productId)
-    .filter((v) => v.status === 'published')
-    .map((v) => v.version);
+/** What the baseline picker needs of a stored version (both modes: a mock product version, a live version record). */
+export interface BaselineRow {
+  version: string;
+  status: string;
+  risk: number;
+  /** Shown under the option (the mock has a date; the live record has only instants and none is shown). */
+  date?: string;
 }
 
-/** The AI trend paragraph compares minor versions only: same major as the report being built. */
-export const trendApplies = (baseline: string): boolean => majorOf(baseline) === majorOf(REPORT.version);
+/** Published versions of the report's product that can serve as a baseline (the draft being edited is excluded). */
+export const baselineVersions = (rows: readonly BaselineRow[]): string[] => rows.filter((v) => v.status === 'published').map((v) => v.version);
 
-export const zombiesFor = (findings: readonly Finding[] = FINDINGS) => ZOMBIES.flatMap((z) => {
-  const f = findings.find((x) => x.id === z.findingId);
-  return f ? [{ ...z, finding: f }] : [];
-});
+/** The AI trend paragraph compares minor versions only: same major as the report being built. */
+export const trendApplies = (baseline: string, current: string): boolean => majorOf(baseline) === majorOf(current);
+
+/** Findings that were closed in an earlier version and are open again (fixture-backed: mock mode only, live has no endpoint yet). */
+export const zombiesFor = (findings: readonly Finding[]) =>
+  ZOMBIES.flatMap((z) => {
+    const f = findings.find((x) => x.id === z.findingId);
+    return f ? [{ ...z, finding: f }] : [];
+  });

@@ -279,8 +279,9 @@ export function createReportDocStore(options: CreateReportDocStoreOptions): Repo
       }
       lastRaw = res.raw;
       savedRev = rev;
-      writeCtx(storage, s.ctx, res.raw);
-      set({ persist: { status: 'saved', savedAt: now(), failure: null, bytes: res.bytes } });
+      const wroteAt = now();
+      writeCtx(storage, { ...s.ctx, savedAt: wroteAt }, res.raw);
+      set({ persist: { status: 'saved', savedAt: wroteAt, failure: null, bytes: res.bytes } });
       return true;
     };
 
@@ -421,7 +422,7 @@ export function createReportDocStore(options: CreateReportDocStoreOptions): Repo
         const ids = repairIds(core.findings);
         const s = get();
         apply(
-          { meta: core.meta, findings: ids.findings, formDraft: core.formDraft, extras: core.extras, ctx: { ...EMPTY_CTX, ...ctx } },
+          { meta: core.meta, findings: ids.findings, formDraft: core.formDraft, extras: core.extras, ctx: { ...EMPTY_CTX, pendingMemory: s.ctx.pendingMemory, ...ctx } },
           { origin: origin === 'version' ? 'loaded-version' : 'loaded-file', notices: ids.repairs.length > 0 ? [...s.notices, notice('ids-repaired', ids.repairs.length)] : s.notices },
         );
         sessionHadContent = true;
@@ -434,7 +435,7 @@ export function createReportDocStore(options: CreateReportDocStoreOptions): Repo
         get().hydrate();
         if (storage) backupPrev(storage);
         const fresh = freshValues(opts.withDefaults !== false);
-        apply({ meta: fresh.meta, findings: [], formDraft: null, extras: {}, ctx: EMPTY_CTX }, { origin: 'blank', notices: [] });
+        apply({ meta: fresh.meta, findings: [], formDraft: null, extras: {}, ctx: { ...EMPTY_CTX, pendingMemory: get().ctx.pendingMemory } }, { origin: 'blank', notices: [] });
         blockedWrites = false;
         writeNow(true);
       },

@@ -1,28 +1,38 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { confirm, promptText, toast } from '../../../kit/overlays';
 import { isTypingTarget } from '../../../kit/shared/isTypingTarget';
-import { NOW, type ExceptionKind, type FindingState } from '../../../mocks';
+import { NOW, type ExceptionKind } from '../../../mocks';
+import type { MemoryAction, MemoryPlan } from '../../../lib/report/memorySync';
 import type { DetailActions } from './DetailPane';
 import { overlayOpen } from './dom';
 import { blockedKinds } from './formModel';
-import { removeNote, transitionNote, writeNote } from './memoryEffects';
 import type { WorkFinding } from './model';
+import { dismissStateOf, usePendingMemory, type MemorySync } from './useMemorySync';
 import type { WorkspaceCtx } from './workspaceCtx';
-
-const STATE_OF_KIND: Record<ExceptionKind, FindingState> = { exclude: 'excluded', acknowledge: 'acknowledged', temporary: 'temporary' };
 
 /** The detail-pane actions about dismissing, restoring and deleting. */
 export type DismissDetailActions = Pick<DetailActions, 'onDismiss' | 'onSwitchKind' | 'onAddRule' | 'onDelete' | 'onRestore' | 'onRejectLoose'>;
 
+/** What one finding's action needs to be undone in Product Memory: the plan that puts its entries back (the rows themselves come back from the snapshot). */
+interface UndoStep {
+  inverse: MemoryPlan;
+}
+
 /**
  * Package D seam: dismissal (exclude / acknowledge / temporary) with its reason dialog, switching kind in place, restore,
  * delete (one, many, all), the "also delete after creating a filter rule" follow-up, the D shortcut and rejecting a loose match.
+ * Every one of them keeps Product Memory in step through the planner (`lib/report/memorySync.ts`) and the runner (`useMemorySync`):
+ * the action is applied locally first and written through the throttled queue, EXCEPT the temporary kind, which is a transaction
+ * (snapshot, write, roll back on failure, apply nothing locally on failure). The toast's Undo runs the inverse memory effects.
  */
 export function useDismissActions(ctx: WorkspaceCtx) {
-  const { list, ws, byId, active, activeId, setActiveId, setSelected, neighbourOf, withUndo, memoryLine, memoryCtx, flags, canWrite, t, tp, n } = ctx;
+  const { list, ws, byId, active, activeId, setActiveId, setSelected, neighbourOf, memoryLine, memory: sync, canWrite, t, tp, n } = ctx;
+  usePendingMemory(canWrite, true);
   const [dismissOpen, setDismissOpen] = useState(false);
   const [reason, setReason] = useState<{ kind: ExceptionKind; ids: string[] } | null>(null);
   const [ruleFor, setRuleFor] = useState<string | null>(null);
+  /** A temporary transaction is in flight: a second click must not start another. */
+  const tempBusy = useRef(false);
 
   /* D opens the dismiss menu for an active, normal finding (E lives in useEditorActions; J/K/X live in the grid). */
   useEffect(() => {
@@ -38,6 +48,22 @@ export function useDismissActions(ctx: WorkspaceCtx) {
     return () => document.removeEventListener('keydown', onKey);
   }, [canWrite, active]);
 
+  /* ---------------------------------------------------------------- undo */
+  /** Success toast whose Undo puts the rows back AND runs the inverse memory effects (and says what happened to memory). */
+  const undoToast = (message: string, snapshot: WorkFinding[], steps: UndoStep[], productId: string | null) => {
+    const effects = steps.flatMap((s) => s.inverse.effects);
+    toast.success(message, {
+      action: {
+        label: t('scr.report-findings.toast.undo'),
+        onClick: () => {
+          ws.replace(snapshot);
+          if (effects.length > 0) void undoMemory(sync, steps, productId, t);
+        },
+      },
+    });
+  };
+
+  /* ---------------------------------------------------------------- dismiss */
   const dismissIds = (ids: string[], kind: ExceptionKind) => {
     if (ids.length === 0) return;
     if (kind === 'temporary') {
@@ -54,24 +80,38 @@ export function useDismissActions(ctx: WorkspaceCtx) {
     setReason({ kind, ids });
   };
 
-  /** Apply one dismissal kind (new, or an in-place switch that keeps `reasonText`) and say what Product Memory did. */
-  const applyKind = (ids: readonly string[], kind: ExceptionKind, reasonText: string): boolean => {
+  /** Apply one dismissal kind (new, or an in-place switch that keeps `reasonText`) and say what Product Memory did. Resolves false when nothing was applied. */
+  const applyKind = async (ids: readonly string[], kind: ExceptionKind, reasonText: string): Promise<boolean> => {
     const targets = ids.map(byId).filter((f): f is WorkFinding => !!f);
-    const notes = targets.map((f) => transitionNote(f.state, STATE_OF_KIND[kind], f, memoryCtx));
-    // Temporary action: the memory write can fail; then NOTHING is applied (legacy rolls the written entries back).
-    if (kind === 'temporary' && flags.memoryFails && notes.some((x) => x?.kind === 'saved')) {
-      toast.error(t('scr.report-findings.toast.tempFailed', { error: 'HTTP 500' }));
-      return false;
+    const action: MemoryAction = { type: 'dismiss', kind, reason: reasonText };
+    const plans = targets.map((f) => sync.plan(f, action));
+    const steps = targets.map((f): UndoStep => ({ inverse: sync.planUndo(f, action, dismissStateOf(f)) }));
+    const effects = plans.flatMap((p) => p.effects);
+    const productId = sync.productId;
+    // Temporary action: the memory write is a transaction; when it fails NOTHING is applied (the entries written so far are rolled back).
+    if (kind === 'temporary' && effects.length > 0) {
+      if (tempBusy.current) return false;
+      tempBusy.current = true;
+      try {
+        const res = await sync.sendTemporary({ effects, note: null, transactional: true });
+        if (!res.ok) {
+          toast.error(t('scr.report-findings.toast.tempFailed', { error: sync.describeError(res.error) }));
+          return false;
+        }
+      } finally {
+        tempBusy.current = false;
+      }
     }
     const snapshot = list;
     ws.dismiss(ids, kind, reasonText, NOW);
-    withUndo(memoryLine(tp('scr.report-findings.toast.dismissed', ids.length), notes), snapshot);
+    undoToast(memoryLine(tp('scr.report-findings.toast.dismissed', ids.length), plans.map((p) => p.note)), snapshot, steps, productId);
+    if (kind !== 'temporary') void sync.send(effects);
     return true;
   };
 
-  const confirmReason = (text: string) => {
+  const confirmReason = async (text: string) => {
     if (!reason) return;
-    const done = applyKind(reason.ids, reason.kind, text);
+    const done = await applyKind(reason.ids, reason.kind, text);
     setReason(null);
     if (done) setSelected(new Set());
   };
@@ -83,26 +123,47 @@ export function useDismissActions(ctx: WorkspaceCtx) {
       toast.warning(t('scr.report-findings.switch.tempBlockedToast'));
       return;
     }
-    applyKind([f.id], kind, kind === 'temporary' ? '' : (f.exception?.reason ?? ''));
+    void applyKind([f.id], kind, kind === 'temporary' ? '' : (f.exception?.reason ?? ''));
   };
 
+  /* ---------------------------------------------------------------- restore */
   const restoreIds = (ids: readonly string[]) => {
+    const targets = ids.map(byId).filter((f): f is WorkFinding => !!f);
+    const action: MemoryAction = { type: 'restore' };
+    const plans = targets.map((f) => sync.plan(f, action));
+    const steps = targets.map((f): UndoStep => ({ inverse: sync.planUndo(f, action, dismissStateOf(f)) }));
     const snapshot = list;
-    const notes = ids.map(byId).map((f) => (f ? removeNote(f, memoryCtx) : null));
     ws.restore(ids, NOW);
-    withUndo(memoryLine(ids.length === 1 ? t('scr.report-findings.toast.restored', { id: ids[0] ?? '' }) : tp('scr.report-findings.toast.restoredMany', ids.length), notes), snapshot);
+    const message = ids.length === 1 ? t('scr.report-findings.toast.restored', { id: ids[0] ?? '' }) : tp('scr.report-findings.toast.restoredMany', ids.length);
+    undoToast(memoryLine(message, plans.map((p) => p.note)), snapshot, steps, sync.productId);
+    void sync.send(plans.flatMap((p) => p.effects));
+  };
+
+  /* ---------------------------------------------------------------- delete */
+  /** The local part of every delete flavour: remove, move the selection on, toast with Undo. `all` writes no memory (legacy), `ruleCovered` writes no `deleted` entry. */
+  const removeNow = (ids: string[], opts: { ruleCovered?: boolean; all?: boolean }, clearSelection: boolean) => {
+    const targets = ids.map(byId).filter((f): f is WorkFinding => !!f);
+    const plans: MemoryPlan[] = [];
+    const steps: UndoStep[] = [];
+    for (const f of targets) {
+      const action: MemoryAction = { type: 'delete', reason: f.exception?.reason ?? '', ...(opts.ruleCovered ? { ruleCovered: true } : {}), ...(opts.all ? { all: true } : {}) };
+      plans.push(sync.plan(f, action));
+      steps.push({ inverse: sync.planUndo(f, action, dismissStateOf(f)) });
+    }
+    const snapshot = list;
+    const next = neighbourOf(ids);
+    ws.remove(ids);
+    if (clearSelection) setSelected(new Set());
+    if (opts.all) setActiveId(null);
+    else if (ids.includes(active?.id ?? activeId ?? '')) setActiveId(next);
+    undoToast(memoryLine(tp('scr.report-findings.toast.deleted', ids.length), plans.map((p) => p.note)), snapshot, steps, sync.productId);
+    void sync.send(plans.flatMap((p) => p.effects));
   };
 
   /** `remember: false` = a filter rule already keeps the finding out of future imports, so no `deleted` memory entry (legacy `removeFinding(f, false)`). */
   const deleteIds = async (ids: string[], title: string, message: string, opts: { remember?: boolean } = {}) => {
     if (!(await confirm({ title, message: [message, t('scr.report-findings.delete.memoryHint')], danger: true, confirmLabel: t('common.delete'), cancelLabel: t('common.cancel') }))) return;
-    const snapshot = list;
-    const next = neighbourOf(ids);
-    const notes = ids.map(byId).map((f) => (f ? writeNote(f, memoryCtx, opts.remember === false ? { ruleCovered: true } : {}) : null));
-    ws.remove(ids);
-    setSelected(new Set());
-    if (ids.includes(active?.id ?? '')) setActiveId(next);
-    withUndo(memoryLine(tp('scr.report-findings.toast.deleted', ids.length), notes), snapshot);
+    removeNow(ids, opts.remember === false ? { ruleCovered: true } : {}, true);
   };
 
   const deleteAll = async () => {
@@ -116,12 +177,12 @@ export function useDismissActions(ctx: WorkspaceCtx) {
       confirmLabel: t('scr.report-findings.deleteAll.confirm'),
     });
     if (typed === null) return;
-    const snapshot = list;
-    const notes = list.map((f) => writeNote(f, memoryCtx));
-    ws.remove(list.map((f) => f.id));
-    setSelected(new Set());
-    setActiveId(null);
-    withUndo(memoryLine(tp('scr.report-findings.toast.deleted', snapshot.length), notes), snapshot);
+    // Legacy "delete all" (findings.js 2565-2577) writes NOTHING to Product Memory: the next import brings the findings back unless rules / memory already cover them.
+    removeNow(
+      list.map((f) => f.id),
+      { all: true },
+      true,
+    );
   };
 
   /** The filter rule for `finding` was created: offer to delete the finding as well (no `deleted` memory entry, the rule covers it). */
@@ -129,12 +190,8 @@ export function useDismissActions(ctx: WorkspaceCtx) {
     setRuleFor(null);
     toast.success(t('scr.report-findings.rule.created', { pattern: rule.pattern }));
     if (await confirm({ title: t('scr.report-findings.rule.alsoDelete.title'), message: t('scr.report-findings.rule.alsoDelete.body', { id: finding.id }), danger: true, confirmLabel: t('scr.report-findings.rule.alsoDelete.yes'), cancelLabel: t('scr.report-findings.rule.alsoDelete.no') })) {
-      const snapshot = list;
-      const next = neighbourOf([finding.id]);
-      ws.remove([finding.id]);
-      if (activeId === finding.id) setActiveId(next);
       // The new rule already keeps it out of future imports, so no `deleted` memory entry is written (legacy remember=false).
-      withUndo(memoryLine(tp('scr.report-findings.toast.deleted', 1), [writeNote(finding, memoryCtx, { ruleCovered: true })]), snapshot);
+      removeNow([finding.id], { ruleCovered: true }, false);
     }
   };
 
@@ -151,4 +208,27 @@ export function useDismissActions(ctx: WorkspaceCtx) {
   });
 
   return { dismissOpen, setDismissOpen, reason, cancelReason, confirmReason, dismissIds, applyKind, switchKind, restoreIds, deleteIds, deleteAll, ruleFor, setRuleFor, ruleFinding, ruleCreated, detailActions };
+}
+
+/**
+ * The Undo of an action, memory side: runs the inverse plans against the product the ORIGINAL action wrote to and says so.
+ * Resolves after the toast. When memory cannot be updated (no product / role / the product changed since) the toast says the undo is local only.
+ */
+async function undoMemory(sync: MemorySync, steps: UndoStep[], productId: string | null, t: WorkspaceCtx['t']): Promise<void> {
+  const nowState = sync.now();
+  if (!productId || nowState.productId !== productId || !nowState.canWrite) {
+    toast.warning(t('scr.report-live-d.undo.localOnly'));
+    return;
+  }
+  const temp = steps.filter((s) => s.inverse.transactional);
+  const rest = steps.flatMap((s) => (s.inverse.transactional ? [] : s.inverse.effects));
+  let problems = 0;
+  if (temp.length > 0) {
+    const res = await sync.sendTemporary({ effects: temp.flatMap((s) => s.inverse.effects), note: null, transactional: true });
+    if (!res.ok) problems += 1;
+  }
+  const res = await sync.send(rest, { productId });
+  if (res && (res.queued > 0 || res.failed > 0 || res.capped > 0)) problems += 1;
+  if (problems === 0) toast.success(t('scr.report-live-d.undo.memory'));
+  else toast.warning(t('scr.report-live-d.undo.memoryPartial'));
 }

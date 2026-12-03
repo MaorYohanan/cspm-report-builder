@@ -1,35 +1,20 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAiSettings } from '../../../lib/aiSettings';
 import { defaultPriorityForSeverity, isKnownPriority, priorityCode, priorityLabel } from '../../../lib/priority';
 import { useI18n } from '../../../i18n';
 import { Banner, SeverityBadge, IdPill, SEV_BAR } from '../../../kit/data';
 import { Button, Checkbox, Field, FileDropZone, FormSection, FORM_SPAN_FULL, IconButton, Input, Kbd, RadioGroup, Select, Textarea, useHotkeys } from '../../../kit/forms';
 import { Icon } from '../../../kit/layout';
-import { confirm, Drawer, DropdownMenu, type MenuEntry } from '../../../kit/overlays';
+import { confirm, Drawer } from '../../../kit/overlays';
 import { cx } from '../../../kit/shared/cx';
 import { CATEGORIES, CATEGORY_LABELS, SEVERITIES, loc, type Category, type ExceptionKind, type Severity } from '../../../mocks';
-import { BUILTIN_TEMPLATES, type SmartTemplate } from '../../../mocks/ext-report-core';
-import { ORG_TEMPLATES } from '../../../mocks';
 import { useAiImprove } from './useAiImprove';
 import { EvidenceThumb } from './DetailTabs';
-import { applyTemplate, blockedKinds, dirtySignature, emptyValues, formHints, isPriorityManual, newRow, validateForm, valuesFromFinding, withCategory, withSeverity, type FormErrors, type FormValues } from './formModel';
+import { blockedKinds, dirtySignature, emptyValues, formHints, isPriorityManual, newRow, validateForm, valuesFromFinding, withCategory, withSeverity, type FormErrors, type FormValues } from './formModel';
 import { LIcon } from './icons';
 import { KIND_LABEL, PRIORITY_OPTIONS, nextId, type WorkFinding } from './model';
 import { OwnerCombobox } from './OwnerCombobox';
 import { TemplateSlot } from './TemplateSlot';
-
-const ORG_AS_TEMPLATES: SmartTemplate[] = ORG_TEMPLATES.filter((o) => o.active).map((o) => ({
-  id: o.id,
-  org: true,
-  name: o.name,
-  category: o.category,
-  severity: o.severity,
-  title: o.title,
-  description: o.description,
-  impact: o.impact,
-  recommendations: o.recommendations.split('\n').map((l) => l.trim()).filter(Boolean),
-  technical: [],
-}));
 
 const IDS = {
   title: 'ff-title',
@@ -45,7 +30,7 @@ const ERROR_FIELD: Record<keyof FormErrors, string> = { title: IDS.title };
 
 /** Package E seam: every AI wording button in this form goes through `useAiImprove` (here and for the exception reason below). */
 function AiTextarea({ id, label, hint, value, onChange, rows = 4, error }: { id: string; label: string; hint?: string; value: string; onChange: (v: string) => void; rows?: number; error?: string | undefined }) {
-  const ai = useAiImprove(value, onChange);
+  const ai = useAiImprove(value, onChange, { field: label });
   return (
     <Field id={id} label={label} hint={hint} error={error} className={FORM_SPAN_FULL}>
       <Textarea rows={rows} value={value} onChange={(e) => onChange(e.target.value)} actions={ai.button} dir="auto" className="text-[length:var(--fs-ui)]" />
@@ -61,6 +46,10 @@ export interface FindingDrawerProps {
   owners: string[];
   onSave: (values: FormValues) => void;
   onClose: () => void;
+  /** LIVE: a form restored from the working report's `formDraft` (the page was reloaded with the form open). */
+  draft?: FormValues | null;
+  /** LIVE: the open form as it is (debounced, only while it differs from where it started), `null` once it is clean again. Feeds `doc.formDraft`. */
+  onDraftChange?: (values: FormValues | null) => void;
 }
 
 /**
@@ -68,7 +57,7 @@ export interface FindingDrawerProps {
  * AI wording on the long texts, a line-list editor for technical details (Reference pinned last), evidence drop zone,
  * an exception section, inline validation with a summary, an unsaved-changes guard and Ctrl+Enter to save.
  */
-export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: FindingDrawerProps) {
+export function FindingDrawer({ mode, finding, all, owners, onSave, onClose, draft = null, onDraftChange }: FindingDrawerProps) {
   const { t, tp, lang, n } = useI18n();
   const aiEnabled = useAiSettings((st) => st.aiEnabled);
   const base = useMemo(() => {
@@ -78,13 +67,12 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
     return mode === 'add' ? { ...v, id: nextId(finding.category, all), isException: false, exceptionReason: '', evidence: [] } : v;
   }, [finding, all, mode]);
   const [baseSig] = useState(() => dirtySignature(base));
-  const [v, setV] = useState<FormValues>(base);
+  const [v, setV] = useState<FormValues>(draft ?? base);
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitted, setSubmitted] = useState(false);
-  const [applied, setApplied] = useState<{ name: string; before: FormValues } | null>(null);
   const [standard, setStandard] = useState('');
   // Legacy "other (free text)": explicit mode, so picking it with an empty text keeps the text box open.
-  const [customPriority, setCustomPriority] = useState(() => !isKnownPriority(base.priority) && base.priority !== '');
+  const [customPriority, setCustomPriority] = useState(() => !isKnownPriority((draft ?? base).priority) && (draft ?? base).priority !== '');
   const closing = useRef(false);
 
   const set = (patch: Partial<FormValues>) => {
@@ -92,6 +80,17 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
     if (submitted) setErrors(validateForm({ ...v, ...patch }));
   };
   const dirty = dirtySignature(v) !== baseSig;
+
+  // Draft persistence (LIVE): 400 ms after the last keystroke while the form differs from where it started; clean again = no draft.
+  useEffect(() => {
+    if (!onDraftChange) return;
+    if (!dirty) {
+      onDraftChange(null);
+      return;
+    }
+    const timer = window.setTimeout(() => onDraftChange(v), 400);
+    return () => window.clearTimeout(timer);
+  }, [v, dirty, onDraftChange]);
 
   const requestClose = async () => {
     if (closing.current) return;
@@ -134,24 +133,6 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
     const next = withCategory(v, category, mode, all, mode === 'edit' ? finding : null);
     set({ category: next.category, id: next.id });
   };
-
-  const templateMenu: MenuEntry[] = useMemo(() => {
-    const entries: MenuEntry[] = [];
-    const cats = [...new Set(BUILTIN_TEMPLATES.map((b) => b.category))];
-    for (const c of cats) {
-      entries.push({ id: `l-${c}`, type: 'label', label: `${c} · ${loc(CATEGORY_LABELS[c], lang)}` });
-      for (const b of BUILTIN_TEMPLATES.filter((x) => x.category === c)) entries.push({ id: b.id, label: b.name, description: b.title, onSelect: () => pick(b) });
-    }
-    entries.push({ id: 'sep', type: 'separator' }, { id: 'l-org', type: 'label', label: t('scr.report-finding-edit.template.org') });
-    for (const o of ORG_AS_TEMPLATES) entries.push({ id: o.id, label: o.name, icon: <LIcon name="star" size={14} className="text-warning" />, description: o.title, onSelect: () => pick(o) });
-    return entries;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lang, t, v, all]);
-
-  function pick(tpl: SmartTemplate) {
-    setApplied({ name: tpl.name, before: v });
-    setV(applyTemplate(v, tpl, all, mode));
-  }
 
   const addStandard = () => {
     const s = standard.trim();
@@ -230,48 +211,7 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
           </div>
         )}
 
-        {/* Package F seam: the template picker belongs at the top of the form body. Renders nothing today; the inline picker below moves into it. */}
-        <TemplateSlot onApply={set} category={v.category} />
-
-        <section aria-label={t('scr.report-finding-edit.template.label')} className="flex flex-col gap-3 rounded-lg border border-hairline bg-sunken p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 flex-col">
-              <span className="text-md font-semibold text-heading">{t('scr.report-finding-edit.template.label')}</span>
-              <span className="text-sm text-muted">{t('scr.report-finding-edit.template.hint')}</span>
-            </div>
-            <DropdownMenu
-              items={templateMenu}
-              align="end"
-              aria-label={t('scr.report-finding-edit.template.label')}
-              className="max-h-80 w-96"
-              trigger={
-                <Button variant="secondary" iconStart={<LIcon name="sparkle" size={16} />} iconEnd={<LIcon name="chevronDown" size={14} />}>
-                  {t('scr.report-finding-edit.template.pick')}
-                </Button>
-              }
-            />
-          </div>
-          {applied && (
-            <Banner
-              tone="success"
-              action={
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  iconStart={<LIcon name="undo" size={14} />}
-                  onClick={() => {
-                    setV(applied.before);
-                    setApplied(null);
-                  }}
-                >
-                  {t('scr.report-finding-edit.template.undo')}
-                </Button>
-              }
-            >
-              {t('scr.report-finding-edit.template.applied', { name: applied.name })}
-            </Banner>
-          )}
-        </section>
+        <TemplateSlot onApply={set} category={v.category} values={v} mode={mode} all={all} base={mode === 'edit' ? (finding ?? null) : null} />
 
         <FormSection title={t('scr.report-finding-edit.section.basics')} columns={2}>
           <Field label={t('scr.report-finding-edit.field.id')} hint={mode === 'add' ? t('scr.report-finding-edit.field.idAuto') : finding && v.id !== finding.id ? t('scr.report-finding-edit.field.idFollows', { from: finding.id }) : t('scr.report-finding-edit.field.idFixed')}>

@@ -7,10 +7,12 @@ import { cx } from '../../kit/shared/cx';
 import { loc } from '../../mocks';
 import { findScreenByPath } from '../registry';
 import { useProductParam } from '../_lib/useProductParam';
+import { useRiskAutoSync } from '../_lib/useRiskAuto';
 import { useScreenState } from '../_lib/useScreenState';
 import { RELATED } from './nav';
 import { PageLayout, type PageLayoutProps } from './PageLayout';
 import { ReportCard, type RailSectionSpec } from './ReportCard';
+import { ReportNotices } from './ReportNotices';
 import { ORDER, SAVE_VERSION_ID, type ReportStepId } from './reportSteps';
 import { useReportSteps } from './useReportSteps';
 
@@ -119,6 +121,7 @@ export function ReportLayout({ current, topbar, bar = 'steps', barCenter, fill =
   const screen = findScreenByPath(pathname);
   useHashFocus();
   useStepScroll(current, hash !== '');
+  useRiskAutoSync();
 
   const exportAction =
     current === 'export' ? undefined : (
@@ -196,6 +199,7 @@ export function ReportLayout({ current, topbar, bar = 'steps', barCenter, fill =
       {...(compact ? {} : { strip: <ReportStepper bare steps={list} label={t('steps.label')} /> })}
       bottom={<ReportStepBar label={t('scr.nav.bar.label')} {...(back ? { back } : {})} {...(next ? { next } : {})} {...(barCenter ? { center: barCenter } : {})} />}
     >
+      <ReportNotices />
       {compact ? (
         <h1 className="sr-only">{pageTitle}</h1>
       ) : (

@@ -1,1 +1,19 @@
-{}
+{
+  "scr.report-findings.toast.duplicated": "{from} שוכפל ל-{to}",
+  "scr.report-findings.evidence.rejected_one": "קובץ אחד לא נוסף: ראיות יכולות להיות תמונות בלבד",
+  "scr.report-findings.evidence.rejected_two": "שני קבצים לא נוספו: ראיות יכולות להיות תמונות בלבד",
+  "scr.report-findings.evidence.rejected_other": "{count} קבצים לא נוספו: ראיות יכולות להיות תמונות בלבד",
+  "scr.report-findings.menu.renumber": "מספור מחדש של מזהים",
+  "scr.report-findings.menu.renumberHint": "כל קטגוריה תמוספר 001, 002 ... לפי סדר הרשימה",
+  "scr.report-findings.renumber.title": "למספר מחדש את מזהי הממצאים?",
+  "scr.report-findings.renumber.body_one": "הממצא יקבל את המספר הבא בקטגוריה שלו, החל מ-001.",
+  "scr.report-findings.renumber.body_two": "שני הממצאים יקבלו מספרים רצופים בכל קטגוריה, החל מ-001.",
+  "scr.report-findings.renumber.body_other": "כל {count} הממצאים יקבלו מספרים רצופים בכל קטגוריה (001, 002 ...) לפי סדר הרשימה.",
+  "scr.report-findings.renumber.warn": "המזהה הוא הדרך להתייחס לממצא בדוח ובייצואים קודמים, ולכן הפעולה משנה אותם. אפשר לבטל מיד אחריה.",
+  "scr.report-findings.renumber.confirm": "מספר מחדש",
+  "scr.report-findings.renumber.already": "המזהים כבר מסודרים",
+  "scr.report-findings.toast.renumbered_one": "מזהה אחד מוספר מחדש",
+  "scr.report-findings.toast.renumbered_two": "שני מזהים מוספרו מחדש",
+  "scr.report-findings.toast.renumbered_other": "{count} מזהים מוספרו מחדש",
+  "scr.report-finding-edit.toast.draftRestored": "נפתח מחדש הממצא שערכת לפני רענון הדף"
+}

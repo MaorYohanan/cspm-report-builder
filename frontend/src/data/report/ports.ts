@@ -3,9 +3,13 @@ import { adaptDuplicates } from '../../api/adapters';
 import { pickByMode, useDataMode } from '../../api/dataMode';
 import type { DuplicateDetection } from '../../api/domain';
 import { deleteMemoryEntry, detectDuplicates, generateExecSummary, generateKeyTopics, getMemory, suggestText, summarizeRemediation, upsertMemoryEntry } from '../../api/endpoints';
+import { ApiError } from '../../api/errors';
 import type { ApiMemorySource, ExecSummaryFindingInput } from '../../api/types';
 import { memoryEntriesToList, type MemoryListEntry } from '../../lib/report/memoryMatch';
 import { mockReportPorts } from '../../mocks/reportPorts';
+
+/** Longest text `POST /api/suggest` accepts (backend/routes/ai.py). */
+export const SUGGEST_MAX_CHARS = 5000;
 
 /**
  * PORTS: everything the report workspace needs from the outside world, as small interfaces. The workspace and the report
@@ -36,6 +40,8 @@ export interface MemoryRemove {
   ruleKey?: string | undefined;
   /** Pipeline fan-out only: also clear the sibling entries of the same rule (legacy `clear_siblings`). */
   clearSiblings?: boolean | undefined;
+  /** `?reason=stale_dropped`: the stale-memory strip drops an entry that matched nothing at scan time. */
+  marker?: 'stale_dropped' | undefined;
 }
 
 export interface MemoryPort {
@@ -93,17 +99,42 @@ export const liveMemoryPort: MemoryPort = {
     await upsertMemoryEntry(productId, { subscription: input.subscription, title: input.title, reason: input.reason, source: input.source, ...(input.ruleKey ? { rule_key: input.ruleKey } : {}) });
   },
   remove: async (productId, input) => {
-    await deleteMemoryEntry(productId, { subscription: input.subscription, title: input.title, ...(input.ruleKey ? { rule_key: input.ruleKey } : {}), ...(input.clearSiblings ? { clear_siblings: true } : {}) });
+    await deleteMemoryEntry(productId, { subscription: input.subscription, title: input.title, ...(input.ruleKey ? { rule_key: input.ruleKey } : {}), ...(input.clearSiblings ? { clear_siblings: true } : {}) }, input.marker);
   },
   list: async (productId, signal) => memoryEntriesToList((await getMemory(productId, signal)).entries),
 };
 
+/** The input problems the server answers with a 400 (blank text, over 5000 characters, 0 or over 500 findings): refused first, the same ApiError shape. */
+const invalid = (message: string): ApiError => new ApiError({ status: 400, kind: 'validation', message });
+const withModel = (model: string | undefined): { model?: string } => (model?.trim() ? { model: model.trim() } : {});
+
+/**
+ * LIVE AI port (package E). Texts are trimmed, input the server would refuse never leaves the browser, the model is optional (the server
+ * falls back to its default for an unknown one). Failures are plain `ApiError`s: classify with `aiIssue`, message with `aiErrorMessageKey`.
+ * Retry / backoff / the calls-per-minute budget are the CALLERS' job (`data/aiEnrich.ts`): a port call is exactly one request.
+ */
 export const liveAiPort: AiPort = {
-  improve: async (input, signal) => (await suggestText({ text: input.text, field: input.field, ...(input.model ? { model: input.model } : {}) }, signal)).suggestion,
-  summarizeRemediation: async (input, signal) =>
-    (await summarizeRemediation({ text: input.text, ...(input.title ? { title: input.title } : {}), ...(input.description ? { description: input.description } : {}), ...(input.model ? { model: input.model } : {}) }, signal)).summary,
-  execSummary: async (input, signal) => (await generateExecSummary({ findings: input.findings, ...(input.client ? { client: input.client } : {}), ...(input.model ? { model: input.model } : {}) }, signal)).summary,
-  keyTopics: async (input, signal) => (await generateKeyTopics({ findings: input.findings, ...(input.client ? { client: input.client } : {}), ...(input.model ? { model: input.model } : {}) }, signal)).topics,
+  improve: async (input, signal) => {
+    const text = input.text.trim();
+    if (!text) throw invalid('No text provided');
+    if (text.length > SUGGEST_MAX_CHARS) throw invalid('Text too long');
+    return (await suggestText({ text, field: input.field, ...withModel(input.model) }, signal)).suggestion;
+  },
+  summarizeRemediation: async (input, signal) => {
+    const text = input.text.trim();
+    const title = (input.title ?? '').trim();
+    if (!text && !title) throw invalid('No text provided');
+    const description = (input.description ?? '').trim();
+    return (await summarizeRemediation({ text, ...(title ? { title } : {}), ...(description ? { description } : {}), ...withModel(input.model) }, signal)).summary;
+  },
+  execSummary: async (input, signal) => {
+    if (input.findings.length === 0 || input.findings.length > 500) throw invalid('findings must contain between 1 and 500 findings');
+    return (await generateExecSummary({ findings: input.findings, ...(input.client ? { client: input.client } : {}), ...withModel(input.model) }, signal)).summary;
+  },
+  keyTopics: async (input, signal) => {
+    if (input.findings.length === 0) throw invalid('findings must not be empty');
+    return (await generateKeyTopics({ findings: input.findings, ...(input.client ? { client: input.client } : {}), ...withModel(input.model) }, signal)).topics;
+  },
 };
 
 export const liveDuplicatesPort: DuplicatesPort = {

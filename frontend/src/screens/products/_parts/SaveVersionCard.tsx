@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
 import { Banner, Card, RiskTierBadge, type Tier } from '../../../kit/data';
 import { Button, Field, SegmentedControl, Textarea } from '../../../kit/forms';
@@ -30,6 +30,8 @@ const labelOf = (latest: Props['latest'], kind: VersionSaveKind): string => {
 export function SaveVersionCard({ latest, summary, onSave, blockedReason }: Props) {
   const { t, n } = useI18n();
   const [busy, setBusy] = useState(false);
+  // A second submit before React re-renders the disabled button must not send a second save.
+  const inFlight = useRef(false);
   const hasDraft = draftExists(latest);
   const [kind, setKind] = useState<'major' | 'minor'>('minor');
   // Updating the draft overwrites its notes, so the field starts with the current ones.
@@ -44,13 +46,15 @@ export function SaveVersionCard({ latest, summary, onSave, blockedReason }: Prop
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (busy || blockedReason) return;
+          if (busy || inFlight.current || blockedReason) return;
+          inFlight.current = true;
           setBusy(true);
           void (async () => {
             try {
               const ok = await onSave(saveKind, note.trim());
               if (ok !== false && !hasDraft) setNote('');
             } finally {
+              inFlight.current = false;
               setBusy(false);
             }
           })();

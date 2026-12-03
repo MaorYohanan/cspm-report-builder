@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setWorkingReportSource } from '../../data';
+import { liveReportDoc } from '../../data/report';
 import type { VersionSummaryRaw } from '../../api/types';
 import { fixtureBody, meAs } from '../../test/fixtures';
 import { installLiveEnv, setupLive, T } from './_parts/live-test-utils';
@@ -23,7 +24,12 @@ const summary = (over: Partial<VersionSummaryRaw>): VersionSummaryRaw => ({ ...d
 const menuOf = (v: string) => screen.findByRole('button', { name: T('scr.product-versions.row.moreNamed', { name: `v${v}` }) });
 const ready = () => screen.findByText(T('scr.product-versions.timeline.title'));
 
+beforeEach(() => {
+  liveReportDoc.getState().reset();
+});
+
 afterEach(() => {
+  liveReportDoc.getState().reset();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -275,11 +281,52 @@ describe('hand-offs that need the report workspace', () => {
     expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
   });
 
-  it('Load into the report: confirm, then the pending note (the workspace cannot receive a version yet)', async () => {
-    const { user } = setupLive(PATH);
+  it('Load into the report (empty working report): no question, GET versions/<v>, the report becomes the version (product + loaded), then the Findings step', async () => {
+    const { api, user, router } = setupLive(PATH, [{ url: '/api/products/product-b/versions/1.1', body: fixtureBody('versions.detail') }]);
     await user.click(await screen.findByRole('button', { name: T('scr.product-versions.row.loadNamed', { name: 'v1.1' }) }));
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: T('scr.product-versions.load.confirm') }));
-    expect(await screen.findByText(T('scr.product-pages.live.pending.load'))).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/report/findings'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    const doc = liveReportDoc.getState();
+    // the recorded detail has 3 findings; its top-level `version` is the string "1.1" (the server overwrites it), formDraft is ignored
+    expect(doc.findings).toHaveLength(3);
+    expect(doc.formDraft).toBeNull();
+    expect(doc.ctx).toMatchObject({ productId: 'product-b', loaded: { version: '1.1', status: 'published' } });
+    expect(doc.origin).toBe('loaded-version');
+    expect(doc.isDirty()).toBe(false);
+    expect(api.callsTo('GET', '/api/products/product-b/versions/1.1')).toHaveLength(1);
+    expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('Load with unsaved work: the guard asks; cancel replaces nothing, confirm replaces', async () => {
+    liveReportDoc.getState().loadSnapshot({ version: 1, meta: { client: 'Synthetic Work', reportDate: '01/12/2026', reportVersion: '1.0', reportLang: 'he' }, findings: [{ id: 'MINE-1', title: 'Synthetic own finding', severity: 'high', category: 'CSPM' }] }, 'file');
+    const { user, router } = setupLive(PATH, [{ url: '/api/products/product-b/versions/1.1', body: fixtureBody('versions.detail') }]);
+    const button = await screen.findByRole('button', { name: T('scr.product-versions.row.loadNamed', { name: 'v1.1' }) });
+    await user.click(button);
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent(T('scr.report-load.guard.nonEmpty', { name: 'v1.1' }));
+    await user.click(within(dialog).getByRole('button', { name: T('common.cancel') }));
+    expect(liveReportDoc.getState().findings.map((f) => f.id)).toEqual(['MINE-1']);
+    expect(router.state.location.pathname).toBe(PATH);
+    await user.click(button);
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: T('scr.report-load.guard.confirm') }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/report/findings'));
+    expect(liveReportDoc.getState().findings).toHaveLength(3);
+  });
+
+  it('a version that is gone (404): the error is shown and the report is untouched', async () => {
+    liveReportDoc.getState().loadSnapshot({ version: 1, meta: { client: 'Synthetic Work', reportDate: '01/12/2026', reportVersion: '1.0', reportLang: 'he' }, findings: [{ id: 'MINE-1', title: 'Synthetic own finding', severity: 'high', category: 'CSPM' }] }, 'file');
+    const { user, router } = setupLive(PATH, [{ url: '/api/products/product-b/versions/1.1', status: 404, body: fixtureBody('errors.version-not-found') }]);
+    await user.click(await screen.findByRole('button', { name: T('scr.product-versions.row.loadNamed', { name: 'v1.1' }) }));
+    expect(await screen.findByText(T('scr.api.err.notFound'))).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(liveReportDoc.getState().findings.map((f) => f.id)).toEqual(['MINE-1']);
+    expect(router.state.location.pathname).toBe(PATH);
+  });
+
+  it('a viewer may load a version', async () => {
+    const { user } = setupLive(PATH, [meAs('viewer'), { url: '/api/products/product-b/versions/1.1', body: fixtureBody('versions.detail') }]);
+    await user.click(await screen.findByRole('button', { name: T('scr.product-versions.row.loadNamed', { name: 'v1.1' }) }));
+    await waitFor(() => expect(liveReportDoc.getState().findings).toHaveLength(3));
   });
 
   it('Compare opens the live compare tab with the pair preselected (predecessor -> version)', async () => {

@@ -1,1 +1,19 @@
-{}
+{
+  "scr.report-findings.toast.duplicated": "Duplicated {from} as {to}",
+  "scr.report-findings.evidence.rejected_one": "1 file was not added: evidence can only be images",
+  "scr.report-findings.evidence.rejected_two": "2 files were not added: evidence can only be images",
+  "scr.report-findings.evidence.rejected_other": "{count} files were not added: evidence can only be images",
+  "scr.report-findings.menu.renumber": "Renumber ids",
+  "scr.report-findings.menu.renumberHint": "Number each category 001, 002 ... in list order",
+  "scr.report-findings.renumber.title": "Renumber finding ids?",
+  "scr.report-findings.renumber.body_one": "The finding gets the next number of its category, starting at 001.",
+  "scr.report-findings.renumber.body_two": "Both findings get consecutive numbers per category, starting at 001.",
+  "scr.report-findings.renumber.body_other": "All {count} findings get consecutive numbers per category (001, 002 ...) in list order.",
+  "scr.report-findings.renumber.warn": "An id is how a finding is referred to in the report and in earlier exports, so this changes them. You can undo it right after.",
+  "scr.report-findings.renumber.confirm": "Renumber",
+  "scr.report-findings.renumber.already": "The ids are already in order",
+  "scr.report-findings.toast.renumbered_one": "1 id renumbered",
+  "scr.report-findings.toast.renumbered_two": "2 ids renumbered",
+  "scr.report-findings.toast.renumbered_other": "{count} ids renumbered",
+  "scr.report-finding-edit.toast.draftRestored": "Reopened the finding you were editing before the page was reloaded"
+}

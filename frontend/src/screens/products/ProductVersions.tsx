@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { useDataMode } from '../../api/dataMode';
 import { messageKeyOf } from '../../api/errorMessages';
 import { useHrefFor } from '../../app/hrefFor';
-import { classifyVersionError, isNoWorkingReport, useHasWorkingReport, useVersions, type VersionRow as VersionItem } from '../../data';
+import { classifyVersionError, isNoWorkingReport, markReportSaved, syncLoadedStatus, useVersions, useWorkingReportAvailable, type VersionRow as VersionItem } from '../../data';
 import { useI18n } from '../../i18n';
 import { Banner, Card, DeltaText, EmptyState, Skeleton, TIER_BAR, TIER_KEY, type Tier } from '../../kit/data';
 import { Button, ChipGroup } from '../../kit/forms';
@@ -12,6 +12,7 @@ import { alert, confirm, toast } from '../../kit/overlays';
 import { cx } from '../../kit/shared/cx';
 import { ProductLayout } from '../_layouts';
 import { StateGate, useProductParam, useReportReadiness, useScreenState } from '../_lib';
+import { useReportLoader } from '../_lib/reportLoad';
 import { LocalIcon } from './_parts/common';
 import { downloadJson } from './_parts/helpers';
 import { SaveVersionCard } from './_parts/SaveVersionCard';
@@ -81,7 +82,8 @@ export function ProductVersions() {
   const { canWrite, isAdmin } = useScreenState();
   const { summary, productId } = useProductParam();
   const vs = useVersions(productId);
-  const hasReport = useHasWorkingReport();
+  const hasReport = useWorkingReportAvailable();
+  const loadReport = useReportLoader();
   // The publish pre-check reuses the report's ONE readiness model (legacy: "report details incomplete, continue?"). It reads the
   // working report of the report workspace, which is not wired to the API yet: live mode skips it instead of judging demo data.
   const readiness = useReportReadiness('export');
@@ -111,6 +113,19 @@ export function ProductVersions() {
     canWrite,
     isAdmin,
     onLoad: async (v) => {
+      if (live) {
+        // Live: read the stored version, then the replace guard asks ONLY when the current report would lose something (the legacy
+        // app asked only on unsaved changes; the old always-on confirm of the demo is not needed). The version becomes the report.
+        const outcome = await loadReport({
+          origin: 'version',
+          name: `v${v.version}`,
+          version: v.version,
+          fetchRaw: () => vs.actions.loadRaw(v.version),
+          ctx: { productId: pid, loaded: { version: v.version, status: v.status } },
+        });
+        if (outcome === 'loaded') void navigate(hrefFor('report-findings', { productId: pid }));
+        return;
+      }
       const ok = await confirm({
         title: t('scr.product-versions.load.title', { version: v.version }),
         message: [t('scr.product-versions.load.body'), t('scr.product-versions.load.body2')],
@@ -119,11 +134,6 @@ export function ProductVersions() {
         cancelLabel: t('common.cancel'),
       });
       if (!ok) return;
-      if (live) {
-        // The report workspace cannot receive a stored version yet: say so instead of claiming it was loaded.
-        toast.info(t('scr.product-pages.live.pending.load'));
-        return;
-      }
       toast.success(t('scr.product-versions.toast.loaded', { version: v.version }));
       void navigate(hrefFor('report-findings', { productId: pid }));
     },
@@ -182,6 +192,7 @@ export function ProductVersions() {
       if (!ok) return;
       try {
         await vs.actions.publish(v.version);
+        if (live) syncLoadedStatus(pid, v.version, 'published');
         toast.success(t('scr.product-versions.toast.published', { version: v.version }));
       } catch (e) {
         if (classifyVersionError('publish', e) === 'alreadyPublished') toast.error(t('scr.product-pages.live.publish.already', { version: v.version }));
@@ -218,6 +229,8 @@ export function ProductVersions() {
   const save = async (kind: 'major' | 'minor' | 'draft', note: string): Promise<boolean> => {
     try {
       const { version } = await vs.actions.save(kind, note);
+      // The report now IS this version: `ctx.loaded`, the saved baseline and an immediate autosave (live only: the mock saves from its own store).
+      if (live) markReportSaved({ productId: pid, version, status: 'draft' });
       toast.success(kind === 'draft' ? t('scr.product-versions.toast.draftUpdated', { version }) : t('scr.product-versions.toast.saved', { version }));
       return true;
     } catch (e) {

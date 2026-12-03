@@ -146,11 +146,12 @@ describe('the AI narrative (POST /api/generate-diff-summary)', () => {
     expect(screen.queryByText(T('scr.product-compare.ai.title'))).toBeNull();
   });
 
-  it('AI switched off in the settings (useAiSettings.aiEnabled false): no request and no card', async () => {
+  it('the server decides, not a stale store flag: /api/health ai_enabled true replaces aiEnabled false (useAiCapabilities, package E)', async () => {
     act(() => useAiSettings.setState({ aiEnabled: false }));
-    const { api } = setupLive(PATH, [aiOn, ...details]);
+    const { api } = setupLive(PATH, [aiOn, ...details, { method: 'POST', url: summaryUrl, body: { summary: 'x', model: 'gemini-2.5-flash' } }]);
     await ready();
-    expect(api.callsTo('POST', summaryUrl)).toHaveLength(0);
-    expect(screen.queryByText(T('scr.product-compare.ai.title'))).toBeNull();
+    await waitFor(() => expect(api.callsTo('POST', summaryUrl)).toHaveLength(1));
+    expect(useAiSettings.getState().aiEnabled).toBe(true);
   });
+
 });

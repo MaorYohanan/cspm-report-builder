@@ -1,5 +1,6 @@
 import { useCallback, useReducer } from 'react';
 import type { MessageKey } from '../../../i18n';
+import type { DocFinding } from '../../../lib/report/doc';
 import { PRIORITY_VALUES, priorityRank } from '../../../lib/priority';
 import { AI_RECS_MARK, EXTRA_NOTES, WAS_TEMP_ACTIONED_IDS } from '../../../mocks/ext-report-core';
 import { useReportStore } from '../../_lib/reportStore';
@@ -24,6 +25,8 @@ export interface NoteItem {
   author: string;
   at: string;
   text: string;
+  /** LIVE: the stored time text as written (legacy notes carry a `he-IL` string, not an instant): shown when `at` is empty. */
+  label?: string;
 }
 
 export interface LocalEvidence extends Evidence {
@@ -50,6 +53,9 @@ export interface WorkFinding extends Omit<Finding, 'evidence'> {
   wasTempActioned?: boolean;
   /** The fixture id this finding started as. Survives an ID rewrite (category change) so the session mirror can find it again. */
   originId?: string;
+  /** LIVE rows only: the document finding this row was made from (`data/report/workFinding.ts`). Survives `{...row}` copies and undo snapshots. */
+  uid?: string;
+  doc?: DocFinding;
 }
 
 export function toWork(f: Finding): WorkFinding {
@@ -109,6 +115,17 @@ export interface Filters {
 
 export const EMPTY_FILTERS: Filters = { query: '', severities: [], categories: [], owner: '', view: 'all', loose: false, pageSize: 0 };
 
+const haystacks = new WeakMap<WorkFinding, string>();
+/** The lower-cased text a search matches (id, title, owner, description), built once per row object. */
+function haystack(f: WorkFinding): string {
+  let h = haystacks.get(f);
+  if (h === undefined) {
+    h = `${f.id} ${f.title} ${f.owner} ${f.description}`.toLowerCase();
+    haystacks.set(f, h);
+  }
+  return h;
+}
+
 /** `all` hides acknowledged findings (they are hidden everywhere unless asked for), like the legacy list. */
 export function applyFilters(list: readonly WorkFinding[], f: Filters, opts: { ignoreChips?: boolean } = {}): WorkFinding[] {
   const q = f.query.trim().toLowerCase();
@@ -123,7 +140,7 @@ export function applyFilters(list: readonly WorkFinding[], f: Filters, opts: { i
       if (f.severities.length && !f.severities.includes(x.severity)) return false;
       if (f.categories.length && !f.categories.includes(x.category)) return false;
     }
-    if (q && !`${x.id} ${x.title} ${x.owner} ${x.description}`.toLowerCase().includes(q)) return false;
+    if (q && !haystack(x).includes(q)) return false;
     return true;
   });
 }
@@ -138,13 +155,19 @@ export function activeFilterGroups(f: Filters): number {
   return (f.severities.length ? 1 : 0) + (f.categories.length ? 1 : 0) + (f.owner ? 1 : 0) + (f.view !== 'all' ? 1 : 0) + (f.loose ? 1 : 0);
 }
 
-/** Same ordering the grid applies per column (used to sort BEFORE paging so a page is a slice of the sorted list). */
+const collator = new Intl.Collator(undefined, { numeric: true });
+
+/** Same ordering the grid applies per column (used to sort BEFORE paging so a page is a slice of the sorted list). Keys are computed once per row, not per comparison (3,000 rows: ~10 ms). */
 export function sortRows(rows: readonly WorkFinding[], sorting: ReadonlyArray<{ id: string; desc: boolean }>): WorkFinding[] {
   const s = sorting[0];
   if (!s) return [...rows];
-  const val = (f: WorkFinding): string => (s.id === 'severity' ? String(SEVERITY_RANK[f.severity]) : s.id === 'title' ? f.title.toLowerCase() : s.id === 'owner' ? f.owner : s.id === 'priority' ? String(priorityRank(f.priority)) : s.id === 'category' ? f.category : f.id);
   const dir = s.desc ? -1 : 1;
-  return [...rows].sort((a, b) => dir * val(a).localeCompare(val(b), undefined, { numeric: true }));
+  if (s.id === 'severity' || s.id === 'priority') {
+    const rank = (f: WorkFinding): number => (s.id === 'severity' ? SEVERITY_RANK[f.severity] : priorityRank(f.priority));
+    return rows.map((f) => ({ f, k: rank(f) })).sort((a, b) => dir * (a.k - b.k)).map((x) => x.f);
+  }
+  const key = (f: WorkFinding): string => (s.id === 'title' ? f.title.toLowerCase() : s.id === 'owner' ? f.owner : s.id === 'category' ? f.category : f.id);
+  return rows.map((f) => ({ f, k: key(f) })).sort((a, b) => dir * collator.compare(a.k, b.k)).map((x) => x.f);
 }
 
 /* ------------------------------------------------------------------ derived values */
@@ -185,13 +208,19 @@ export function idForCategory(category: Category, current: { id: string; categor
  */
 export function recategorize<T extends { id: string; category: Category }>(list: readonly T[], ids: ReadonlySet<string>, category: Category): { list: T[]; idMap: Map<string, string> } {
   const idMap = new Map<string, string>();
-  let next: T[] = [...list];
+  // One pass: the next free number of the new category is the highest one in use (renamed findings take the following ones in list order).
+  let max = 0;
   for (const f of list) {
-    if (!ids.has(f.id) || f.category === category) continue;
-    const id = nextId(category, next);
-    idMap.set(f.id, id);
-    next = next.map((x) => (x.id === f.id ? { ...x, id, category } : x));
+    const m = /^([A-Z]+)-(\d+)$/.exec(f.id);
+    if (m && m[1] === category) max = Math.max(max, Number(m[2]));
   }
+  const next = list.map((f) => {
+    if (!ids.has(f.id) || f.category === category) return f;
+    max += 1;
+    const id = `${category}-${String(max).padStart(3, '0')}`;
+    idMap.set(f.id, id);
+    return { ...f, id, category };
+  });
   return { list: next, idMap };
 }
 
@@ -234,6 +263,7 @@ export function initials(name: string): string {
 type Action =
   | { type: 'replace'; list: WorkFinding[] }
   | { type: 'patch'; ids: readonly string[]; patch: Partial<WorkFinding> }
+  | { type: 'patchEach'; ids: readonly string[]; patch: (f: WorkFinding) => Partial<WorkFinding> }
   | { type: 'dismiss'; ids: readonly string[]; kind: ExceptionKind; reason: string; at: string }
   | { type: 'restore'; ids: readonly string[]; at: string }
   | { type: 'remove'; ids: readonly string[] }
@@ -248,6 +278,10 @@ function reducer(list: WorkFinding[], a: Action): WorkFinding[] {
     case 'patch': {
       const set = new Set(a.ids);
       return list.map((f) => (set.has(f.id) ? { ...f, ...a.patch } : f));
+    }
+    case 'patchEach': {
+      const set = new Set(a.ids);
+      return list.map((f) => (set.has(f.id) ? { ...f, ...a.patch(f) } : f));
     }
     case 'dismiss': {
       const set = new Set(a.ids);
@@ -296,6 +330,12 @@ export interface Workspace {
   restore: (ids: readonly string[], at: string) => void;
   remove: (ids: readonly string[]) => void;
   upsert: (finding: WorkFinding) => void;
+  /** Patch every id with its OWN patch in ONE write (bulk edits over thousands of rows). */
+  patchEach: (ids: readonly string[], patch: (f: WorkFinding) => Partial<WorkFinding>) => void;
+  /** LIVE only: immediate deep clone inserted after the original (legacy duplicate); returns the clone's id. */
+  duplicate?: (id: string) => string | null;
+  /** LIVE only: explicit "Renumber ids" (legacy `reorderFindingIds`); returns old id -> new id for the ids that changed. */
+  renumber?: () => Map<string, string>;
 }
 
 /** Rows that are already `WorkFinding`s (the live document's view): no fixture-derived additions (`toWork` adds mock notes by id). */
@@ -308,6 +348,7 @@ export function useWorkspace(initial: readonly Finding[], convert: (f: Finding) 
     findings,
     replace: useCallback((list) => dispatch({ type: 'replace', list }), []),
     patch: useCallback((ids, patch) => dispatch({ type: 'patch', ids, patch }), []),
+    patchEach: useCallback((ids, patch) => dispatch({ type: 'patchEach', ids, patch }), []),
     dismiss: useCallback((ids, kind, reason, at) => dispatch({ type: 'dismiss', ids, kind, reason, at }), []),
     restore: useCallback((ids, at) => dispatch({ type: 'restore', ids, at }), []),
     remove: useCallback((ids) => dispatch({ type: 'remove', ids }), []),

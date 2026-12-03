@@ -3,7 +3,7 @@ import { useI18n, type MessageKey } from '../../i18n';
 import { Badge, DeltaText, DistributionBar, RiskTierBadge, TIER_BAR, type ChartDatum } from '../../kit/data';
 import { AppLink, Icon, ReportRail, type IconName } from '../../kit/layout';
 import { cx } from '../../kit/shared/cx';
-import { REPORT, SEVERITIES, type Severity } from '../../mocks';
+import { SEVERITIES, type Severity } from '../../mocks';
 import { targetHref, type ReadinessItem, type ReadinessSeverity } from '../_lib/readiness';
 import { useReportReadiness } from '../_lib/useReportReadiness';
 import { useReportSummary } from '../_lib/useReportSummary';
@@ -169,15 +169,16 @@ export function ReportCard({ step, sections = [], fill = false }: ReportCardProp
               <div>
                 <dt className="text-xs text-muted">{t('scr.nav.rail.client')}</dt>
                 <dd data-testid="rail-client" className="font-medium text-heading" dir="auto">
-                  {s.client}
+                  {s.client.trim() ? s.client : <span className="font-normal text-muted">{t('scr.report-live-a.rail.noClient')}</span>}
                 </dd>
               </div>
               <div>
                 <dt className="text-xs text-muted">{t('scr.nav.rail.product')}</dt>
                 <dd className="flex flex-wrap items-center gap-2 font-medium text-heading">
                   <bdi dir="ltr" data-testid="rail-product">
-                    {REPORT.productId} v{s.version}
+                    {s.productId ? `${s.productId} ` : ''}v{s.version}
                   </bdi>
+                  {!s.productId && <span className="text-xs font-normal text-muted">{t('scr.report-live-a.rail.noProduct')}</span>}
                   <Badge tone={s.status === 'draft' ? 'neutral' : 'success'}>{t(s.status === 'draft' ? 'scr.report-export.ver.statusDraft' : 'scr.report-export.ver.statusPublished')}</Badge>
                 </dd>
               </div>

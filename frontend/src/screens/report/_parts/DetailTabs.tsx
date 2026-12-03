@@ -281,11 +281,12 @@ export function NotesTab({ notes, canWrite, onAdd, onDelete }: NotesTabProps) {
         <ul className="flex flex-col gap-3">
           {notes.map((n) => (
             <li key={n.id} className="flex gap-3 rounded-md border border-hairline bg-surface px-4 py-3">
-              <Avatar name={n.author} />
+              {n.author ? <Avatar name={n.author} /> : null}
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                  <span className="font-semibold text-heading">{n.author}</span>
-                  <span className="text-muted">{date(n.at, { dateStyle: 'medium', timeStyle: 'short', timeZone: APP_TIME_ZONE })}</span>
+                  {n.author ? <span className="font-semibold text-heading">{n.author}</span> : null}
+                  {/* An instant is localised; a legacy note carries its time as text (`he-IL`), shown as written. */}
+                  <span className="text-muted">{n.at ? date(n.at, { dateStyle: 'medium', timeStyle: 'short', timeZone: APP_TIME_ZONE }) : (n.label ?? '')}</span>
                 </p>
                 <p dir="auto" className={`${READING} whitespace-pre-line`}>
                   {n.text}

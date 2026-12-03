@@ -372,10 +372,11 @@ describe('Add / edit slide-over', () => {
     const drawer = await screen.findByRole('dialog', { name: T('scr.report-finding-edit.title.add') });
     const title = within(drawer).getByRole('textbox', { name: new RegExp(T('scr.report-finding-edit.field.title')) });
     expect(title).toHaveValue('');
-    await user.click(within(drawer).getByRole('button', { name: new RegExp(T('scr.report-finding-edit.template.pick')) }));
-    await user.click(await screen.findByRole('menuitem', { name: /\[SECR\] Private Key/ }));
-    expect(title).toHaveValue('Private key found in repository file');
-    expect(within(drawer).getByText(T('scr.report-finding-edit.template.applied', { name: '[SECR] Private Key' }))).toBeInTheDocument();
+    // Package F: the picker is a searchable combobox over the legacy catalogue (generic + smart + organisation templates).
+    await user.click(within(drawer).getByRole('combobox', { name: T('scr.report-finding-edit.template.label') }));
+    await user.click(await screen.findByRole('option', { name: /\[CSPM\] S3 Bucket/ }));
+    expect(title).toHaveValue('S3 Bucket ציבורי עם נתונים רגישים');
+    expect(within(drawer).getByText(T('scr.report-finding-edit.template.applied', { name: '[CSPM] S3 Bucket ציבורי עם נתונים רגישים' }))).toBeInTheDocument();
     await user.click(within(drawer).getByRole('button', { name: T('scr.report-finding-edit.template.undo') }));
     expect(title).toHaveValue('');
   });
@@ -481,7 +482,7 @@ describe('pure helpers', () => {
     const input: ReadinessInput = { findings: FINDINGS, detailsMissing: [], unmatched: 0, duplicates: 0, summaryPresent: true, summaryApproved: false, topicsCount: 3, baselineChosen: true, criticalWithoutOwner: 0, staleMemory: 0, tempReviewed: true };
     expect(computeReadiness(input).items.find((c) => c.id === 'drafts')?.severity).toBe('warning');
     expect(computeReadiness({ ...input, summaryApproved: true }).items.find((c) => c.id === 'drafts')?.severity).toBe('ok');
-    expect(trendApplies('2.0')).toBe(true);
-    expect(trendApplies('1.1')).toBe(false);
+    expect(trendApplies('2.0', '2.1')).toBe(true);
+    expect(trendApplies('1.1', '2.1')).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import type { LegacyException, LegacyNote } from './legacy';
+import type { PendingMemory } from './memorySync';
 
 /**
  * The in-memory working report (the pure part of `ReportDoc`: the store adds persistence status and `rev`). It is the legacy
@@ -111,8 +112,20 @@ export interface DocCtx {
   riskAuto: boolean;
   /** Remembered exceptions / deletes that matched no finding in the last import (mirror of legacy `state.unmatchedMemory`). */
   unmatchedMemory: { entries: unknown[]; scope: unknown } | null;
+  /** Package A: wall-clock ms of the last autosave write that carried this sidecar (the restore banner's "at HH:MM"). */
+  savedAt: number | null;
+  /** Package A: the user approved the executive summary (Review). Local review state, not part of the legacy snapshot. */
+  summaryApproved: boolean;
+  /** Package A: a baseline version was chosen for the comparison (Review). */
+  baselineChosen: boolean;
+  /** Package A: the temporary exceptions were checked against the previous version (Review). */
+  tempReviewed: boolean;
+  /** Package F writes it: suspected duplicate pairs of the last check (null = not checked). */
+  duplicatePairs: number | null;
+  /** Package D: memory writes that could not be sent yet (429 / 403 / network), replayed idempotently on the next load; survives a load / new report. */
+  pendingMemory: PendingMemory[];
 }
 
-export const EMPTY_CTX: DocCtx = { productId: null, loaded: null, riskAuto: false, unmatchedMemory: null };
+export const EMPTY_CTX: DocCtx = { productId: null, loaded: null, riskAuto: false, unmatchedMemory: null, savedAt: null, summaryApproved: false, baselineChosen: false, tempReviewed: false, duplicatePairs: null, pendingMemory: [] };
 
 export type { LegacyException, LegacyNote };
