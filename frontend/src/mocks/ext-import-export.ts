@@ -1,5 +1,5 @@
 /**
- * Fixture extension of the `import-export` owner group (Wiz result rows, smart templates, scan scripts).
+ * Fixture extension of the `import-export` owner group (Wiz result rows, scan scripts).
  * Everything here is deterministic (seeded) and derived from the shared fixtures; nothing is random at runtime.
  *
  * 2026-12-01 corrections (audit B): rows carry what the import-time filters read (category, paths, namespace, principal and
@@ -367,9 +367,6 @@ export function bulkRowsFor(typeId: WizQueryTypeId, scope: WizScope | null): Wiz
   return queryWizRows({ typeId, severities: d.severities, statuses: d.statuses, scope });
 }
 
-/** Rule of the bulk default filter (shown in the "defaults" note). */
-export const BULK_DEFAULT_SEVERITIES: readonly Severity[] = ['critical', 'high'];
-
 /** Rows of the bulk defaults of a type that active user rules exclude (the summary links to the rules). Computed, not a fixture number. */
 export function excludedByRulesFor(typeId: WizQueryTypeId, scope: WizScope | null = null): number {
   return countExclusions(bulkRowsFor(typeId, scope)).rule;
@@ -423,75 +420,6 @@ export const WIZ_PROJECTS: readonly WizProject[] = [
   ...WIZ_SUBSCRIPTIONS.map((s: WizSubscription) => ({ id: s.id, name: s.name, detail: `${s.providerId} · ${s.cloud}` })),
   ...EXTRA_PROJECTS,
 ];
-
-/** Stand-in for the subscription list the page loads once (`/api/wizi/subscriptions` has no search parameter): name or provider id substring, capped at 8. */
-export function searchWizProjects(query: string): WizProject[] {
-  const q = query.trim().toLowerCase();
-  const hits = q === '' ? WIZ_PROJECTS : WIZ_PROJECTS.filter((p) => `${p.name} ${p.detail}`.toLowerCase().includes(q));
-  return hits.slice(0, 8);
-}
-
-/* ------------------------------------------------------------------ smart templates */
-export interface SmartTemplate {
-  id: string;
-  name: string;
-  /** Lower-case needle matched against the Wiz title. */
-  needle: string;
-  /** Hebrew text the template writes into the finding (finding content, not UI chrome). */
-  rewrite: string;
-}
-
-export const SMART_TEMPLATES: readonly SmartTemplate[] = [
-  { id: 'tpl-secr-key', name: '[SECR] Private Key', needle: 'private key', rewrite: 'נמצא מפתח פרטי חשוף בקוד המקור. המפתח מאפשר גישה מאומתת למשאבי הארגון ללא סיסמה, ולכן יש לבטל אותו מיידית, להנפיק מפתח חדש ולהעביר את הסוד לניהול סודות מרכזי.' },
-  { id: 'tpl-eapm-owner', name: '[EAPM] Owner role', needle: 'owner role', rewrite: 'לחשבון שירות מוקצה תפקיד Owner ברמת הפרויקט. ההרשאה רחבה בהרבה מהנדרש לתפעול השוטף; מומלץ להחליף אותה בתפקיד מותאם עם הרשאות מינימליות.' },
-  { id: 'tpl-cspm-public', name: '[CSPM] Public storage', needle: 'allusers', rewrite: 'דלי האחסון פתוח לקריאה לכל משתמש באינטרנט. יש להפעיל חסימת גישה ציבורית ברמת הארגון ולבדוק ביומני הגישה אם נעשתה גישה חיצונית.' },
-  { id: 'tpl-vuln-java', name: '[VULN] Log4j', needle: 'log4j', rewrite: 'בתמונת הקונטיינר קיימת חולשת Log4Shell והשירות חשוף לאינטרנט. יש לשדרג לגרסה מתוקנת, לבנות את התמונה מחדש ולהוסיף כלל WAF זמני.' },
-  { id: 'tpl-hspm-ssh', name: '[HSPM] SSH hardening', needle: 'ssh', rewrite: 'תצורת SSH בשרת חלשה מהמומלץ: יש לבטל כניסת root, לדרוש מפתחות במקום סיסמאות ולהגביל את הגישה לרשת הניהול.' },
-];
-
-export interface PlannedTemplate {
-  row: WizRow;
-  template: SmartTemplate;
-}
-
-/** Which of the rows about to be imported a smart template would rewrite. */
-export function planSmartTemplates(rows: readonly WizRow[]): PlannedTemplate[] {
-  const out: PlannedTemplate[] = [];
-  for (const row of rows) {
-    const template = SMART_TEMPLATES.find((tpl) => row.title.toLowerCase().includes(tpl.needle));
-    if (template) out.push({ row, template });
-  }
-  return out;
-}
-
-/* ------------------------------------------------------------------ memory carry-forward */
-export interface MemoryApplyResult {
-  matched: number;
-  loose: number;
-  unmatched: number;
-}
-
-const normTitle = (s: string): string => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-
-/**
- * Product-memory result of an import. Memory keys are title + resource: a known title on a known resource is a match, a
- * known title elsewhere is a loose match (needs a human), anything else is unmatched. The resource split is deterministic
- * (last digit of the resource number) so every run of the mock shows the same believable spread.
- */
-export function applyMemory(rows: readonly WizRow[]): MemoryApplyResult {
-  const known = new Set(FINDINGS.map((f) => normTitle(f.title)));
-  const out: MemoryApplyResult = { matched: 0, loose: 0, unmatched: 0 };
-  for (const r of rows) {
-    if (!known.has(normTitle(r.title))) out.unmatched += 1;
-    else {
-      const digit = Number(r.resource.slice(-1)) || 0;
-      if (digit % 3 === 0) out.matched += 1;
-      else if (digit % 3 === 1) out.loose += 1;
-      else out.unmatched += 1;
-    }
-  }
-  return out;
-}
 
 /* ------------------------------------------------------------------ new-scan script */
 export interface ScanStep {

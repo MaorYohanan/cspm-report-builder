@@ -69,6 +69,14 @@ Resolution tags: **FIX-MOCK** (small, in scope, I can do without asking), **SPEC
 - Post-import AI enrichment is new behaviour that sends text to Gemini: make it opt-in. (B13)
 - Resolution: FIX-MOCK the visible model (built-in filter row, real counts, defaults none-selected, failure banner, subscription required); ASK for bulk default selection and the by-ID exclusion behaviour; SPEC the import transformation outcomes.
 
+**Phase 6 status (2026-12-03): CLOSED, proven in a real browser against a fake Wiz** (`frontend/scripts/check-phase6-live.mjs`, scenarios S1-S11 + a11y he/en + keyboard-only; row-by-row evidence in `parity-audit/B-wiz-import.md`, "Phase 6 resolution": 38 rows closed, 20 closed differently, 1 dropped with reason, 7 owned by other areas, 1 open).
+- B1, B2 CLOSED: the built-in Google-default-SA filter and the user rules are real in BOTH the query and the bulk path (`classify` is the only caller of the matcher; counts are real; the toast reports them); rows are FLAGGED and unselectable, not hidden (D2); by-ID applies none of it (legacy). Both-paths test + S5.
+- B3, B4, B5 CLOSED: nothing is selected after a fetch; failed types are named with a retry and feed the stale-memory guard; bulk needs a subscription; SSC is offered but labelled "not scoped by Wiz" and narrowed in the browser (D3); a 429 pauses the run and resumes it (S4).
+- B6, B7 CLOSED: per-type filter capabilities (CSPM `result`, SSC / NEXP none, proven on the wire in S3); by-ID pages 5 per page from the server and accepts free text (S6).
+- B10 CLOSED: registry categories / capability flags from the backend maps. B13 CLOSED: AI enrichment is opt-in, gated on `/api/health.ai_enabled`, sends nothing until pressed (S9).
+- Resolution of the ASKs (user delegated, recommendations adopted): bulk default = nothing selected; by-ID = no exclusion (legacy). Decisions D1-D6 are listed in `phase6-plan.md`.
+- Known and accepted: re-importing the same bulk selection in a NEW session duplicates the VULN aggregate and per-name malware findings (the source-id dedupe is session-only, as in legacy); open item B19 (silent filter drop on a Wiz 400) needs a backend change.
+
 ### 8. Session and auth layer (HIGH)
 - No `/api/me` client, no `oauth_enabled=false` mode (all gating is a no-op then), no global 401 -> login / 403 handling, role demotion takes effect immediately server-side so the UI must refresh on 403 and on focus; `?role=` mock param must not survive to production. (E5)
 - Auth error reasons collapse to one message; `login.html` is dead in the legacy app, so the new Login screen is new behaviour, not a port. (E11)

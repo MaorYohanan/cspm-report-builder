@@ -20,6 +20,84 @@ Top 5 risks:
 4. By-ID shows only the first match plus "N more matches" text; legacy paginates 5/page with per-row import (the whole point of rule-id search). Free-text search (backend strategy 6) is blocked by the new ID-format validator.
 5. Import transformation semantics are not modelled: dedupe-by-title merge, `_wizSourceId` skip, VULN>5 / EOL / VPC / malware aggregation, SECR path merge, resource cap + Reference, namespace line, owner/priority defaults, autosave + jump to findings, and the per-query-type category map. The registry's `category` column contradicts the legacy map (NEXP, inventory, SSC, malware, issues), which changes what category rules match.
 
+## Phase 6 resolution (2026-12-03)
+
+The table below is the status after Phase 6 (S1 + S2a, proof S3 = `frontend/scripts/check-phase6-live.mjs` against a fake Wiz in a real browser, plus the jsdom tests of `frontend/src/screens/report/wizImport.live.test.tsx` and `frontend/src/lib/wiz/*`). The capability table further down is the 2026-12-01 audit as it was written. Status words: CLOSED = behaves like the legacy page; CLOSED-DIFFERENTLY = covered on purpose with a different mechanism (reason given); DROPPED = left out with a sound reason; UNCHANGED = another area owns it; OPEN = still a gap.
+
+Totals of the 67 rows: CLOSED 38, CLOSED-DIFFERENTLY 20, DROPPED 1, UNCHANGED (other area) 7, OPEN 1.
+
+Decisions D1-D6 and the deviations from the plan are in `.plan/ui-upgrade/phase6-plan.md` ("Phase 6 behaviour notes"). Two behaviours worth knowing: (1) the VULN aggregate and the per-name malware findings are not title-merged, so a bulk re-import in a NEW session duplicates them (legacy, plan A6); (2) a report with no content forgets its product on reload, so product memory is skipped with the message "No product is chosen" until the report has content.
+
+| # | Phase 6 status | Evidence |
+|---|---|---|
+| 1 | CLOSED-DIFFERENTLY | Live chip from `GET /status` (+ `/api/health.wizi_enabled` when the call fails). The total-issues number stays dropped (cosmetic). wizImport.live.test.tsx "live connection"; check-phase6-live S1 |
+| 2 | CLOSED | Fourth state "Wiz not configured" with the admin hint, no retry. wizImport.live.test.tsx "not configured"; S1 (server without `WIZI_*`: /status `{enabled:false}`, routes 501, Fetch disabled) |
+| 3 | DROPPED | Moot for a served React app (reason unchanged, sound) |
+| 4 | CLOSED-DIFFERENTLY | The 429 is the APP limiter (no Retry-After exists). Page: fixed 60 s countdown then re-check. Bulk: PAUSES one window and resumes (legacy aborted the whole run). wizImport.live.test.tsx "429: a FIXED 60 s countdown", "live bulk ... 429"; S4 (limiter forced, pause banner, resume by itself) |
+| 5 | CLOSED | wizImport.live.test.tsx "live viewer: read-only"; S11 (OAuth viewer: controls disabled, no editor-only request, server answers 403 on issues / subscriptions) |
+| 6 | CLOSED-DIFFERENTLY | The whole list is read ONCE (`GET /subscriptions`) and filtered in the browser (cap 50, name or external id). wizImport.live.test.tsx "live subscriptions and scope"; S2 |
+| 7 | CLOSED | Free text allowed ("Use the typed text"); also the fallback when the list cannot load (501). wizImport.live.test.tsx "free text is allowed", "a list that cannot be loaded"; S2 |
+| 8 | CLOSED | A picked account sends `subscriptionWizId` / `subscriptionExternalId` / `subscriptionName`; free text sends only the text. wizImport.live.test.tsx "a pick sends its ids"; S2 (request bodies and server log) |
+| 9 | CLOSED-DIFFERENTLY | Kit `Combobox`; S "KB" walkthroughs pick the account with the keyboard only (he and en) |
+| 10 | CLOSED | Warning banner above the results and in the scope field (query, bulk). By-ID has no unresolved-scope banner (documented deviation). wizImport.live.test.tsx "the server's own `warning`"; S2 (`sub-404`) |
+| 11 | CLOSED | Bulk cannot start without a subscription and sends no request; the hint says why. wizImport.live.test.tsx "a subscription is mandatory" |
+| 12 | CLOSED-DIFFERENTLY | Unchanged: three modes + link to Governance filter rules |
+| 13 | CLOSED-DIFFERENTLY | All 12 types are offered in the manual query (the route supports them); S3 runs every one of the 12 |
+| 14 | CLOSED-DIFFERENTLY | The user picks among 12; SSC is labelled "not scoped by Wiz" and narrowed in the browser to the resolved subscription names (D3). wizImport.live.test.tsx "decision D3"; S4 ("All" = 12 types) |
+| 15 | CLOSED | Per-type capability table (`WIZ_FILTER_CAPS`): CSPM sends `result` (default FAIL), SSC / NEXP show "no filter". wizImport.live.test.tsx "CSPM filters by Result"; S3 (Wiz-side log: configurationFindings got `result:["FAIL"]` and no `status`; SSC and NEXP got NO filter) |
+| 16 | CLOSED | Critical + High default; S3 shows the filter that reached Wiz |
+| 17 | CLOSED-DIFFERENTLY | D6: the route returns everything and ignores `first`, so "limit" is a client-side show-N, kept in the preset. wizImport.live.test.tsx "show N" |
+| 18 | CLOSED-DIFFERENTLY | Client-side "Show N more" (no request). wizImport.live.test.tsx "shows the first N ..." |
+| 19 | CLOSED | Results subtitle "N findings" / "Showing N of M" |
+| 20 | CLOSED | Skeleton rows in flight. wizImport.live.test.tsx "skeleton rows show while the request is in flight" |
+| 21 | CLOSED | Query, by-ID and every bulk type have an error state with its own message and a retry. wizImport.live.test.tsx "a failure is an error state", "a failed type does not stop the run"; S4 (502 and 500) |
+| 22 | CLOSED-DIFFERENTLY | A detail line per type (rule id, CVSS, exploit / fix, fixed version, package, region, cloud, result, principal, ports, EOL date, classifier, path); no click-to-copy and no description tooltip (`lib/wiz/rowView.test.ts`) |
+| 23 | CLOSED-DIFFERENTLY | Query keeps fetch order; bulk cards sort by severity / title / resource / newest |
+| 24 | CLOSED | Nothing is selected after a fetch (query and bulk); the bulk import shows a count confirm. wizImport.live.test.tsx "happy path ... nothing selected afterwards" |
+| 25 | CLOSED | Select all / none and the count on the import button; S5 |
+| 26 | CLOSED | Collapsible per-type cards, expand / collapse all |
+| 27 | CLOSED-DIFFERENTLY | Unchanged: 8 rows per page, 4 sorts, selection kept across pages |
+| 28 | CLOSED | Failed types are named with a retry for just those; they count as failed for the stale-memory guard. wizImport.live.test.tsx "a failed type does not stop the run", "the stale guard"; S4 |
+| 29 | CLOSED | Bulk empty state |
+| 30 | CLOSED | Per-stage progress + live region "Stage n of N: type". S4, A11Y (bulk running, he and en) |
+| 31 | CLOSED-DIFFERENTLY | Mode dialog BEFORE the run + second danger confirm; the report is cleared at COMMIT time (D5), `backup_prev` is written, the toast has an Undo. The Undo cannot undo consumed temporary-memory DELETEs. wizImport.live.test.tsx "start fresh ..."; S10 |
+| 32 | CLOSED | Id field with Enter to submit, shared scope |
+| 33 | CLOSED-DIFFERENTLY | Explicit "Import into the report" button (safer than the legacy auto-import) |
+| 34 | CLOSED | Server-paged list, 5 per page, per-row import. wizImport.live.test.tsx "live by-id: server paging"; S6 (18 matches, page 2 asked from the server, different rows) |
+| 35 | CLOSED | The id format is only a hint; free text goes to the route. S6 (short rule id EX-001 through the rule lookup, a UUID, 404 for an unknown id) |
+| 36 | CLOSED | Registry `findById` is true for all 12 types (the route tries them all) |
+| 37 | CLOSED-DIFFERENTLY | Duplicate-name check and a delete confirm. wizImport.live.test.tsx "presets"; S3 |
+| 38 | CLOSED | Reads and writes `cspm_wizi_presets`, addressed by index. wizImport.live.test.tsx "a list written by the legacy page is shown ..."; S3 (the LEGACY app lists the preset the new UI saved) |
+| 39 | CLOSED | Type, filters, typed scope and limit are stored and restored (a picked account is not stored: it loads as free text, legacy behaviour). wizImport.live.test.tsx "saving writes exactly the legacy keys"; S3 |
+| 40 | CLOSED | Optional reason prompt, cancel sends nothing, notSupported is a message not a success. wizImport.live.test.tsx "live ignore in Wiz" |
+| 41 | CLOSED | `ignoreInWiz` = the 10 types of `_PATCH_IGNORE` / `_FLAT_IGNORE` + issues; none for NEXP and malware. wizImport.live.test.tsx "the registry decides" |
+| 42 | CLOSED-DIFFERENTLY | D2: a rule-excluded row is SHOWN, flagged and unselectable in the query path (legacy hid it) and the category rule uses the real category. wizImport.live.test.tsx "D2: ..."; S5 (query) |
+| 43 | CLOSED | Port of the built-in filter via `@legacy/builtin-exclude`; flagged in query and bulk with a count. wizImport.live.test.tsx "D2: the built-in filter flags ..."; S5 (the same row flagged in both paths); `lib/wiz/pipeline.both-paths.test.ts` |
+| 44 | CLOSED | Rules apply to RAW nodes in both paths, real counts, toast "(N excluded by the built-in filter, M by your rules)". wizImport.live.test.tsx "query and bulk exclude exactly the same nodes"; S5 (title rule flags the row in query AND bulk; the rule-excluded title is not imported) |
+| 45 | CLOSED | Matcher ported to `lib/wiz/excludeRules.ts` (empty second value never matches, invalid regex skipped); `excludeRules.test.ts`, `filters.guard.test.ts` (only `filters.ts` calls `matchRule`) |
+| 46 | UNCHANGED | Governance area (Phase 4), not Phase 6 |
+| 47 | UNCHANGED | Governance area (Phase 4), not Phase 6 |
+| 48 | UNCHANGED | Governance area (Phase 4), not Phase 6 |
+| 49 | UNCHANGED | Governance area (Phase 4), not Phase 6 |
+| 50 | UNCHANGED | Governance area (Phase 4), not Phase 6 |
+| 51 | CLOSED | The link shows the LIVE count of active rules. wizImport.live.test.tsx "the filter-rules link shows the live count of ACTIVE rules" |
+| 52 | UNCHANGED | Findings step (Phase 5), not Phase 6 |
+| 53 | UNCHANGED | Governance area (Phase 4), not Phase 6 |
+| 54 | CLOSED | Title-key merge ("N findings updated"), no duplicate finding. wizImport.live.test.tsx "importing the same rows again creates no duplicate"; S5 (12 config rows merged into two existing same-title findings, report unchanged in size) |
+| 55 | CLOSED-DIFFERENTLY | `_wizSourceId` skip kept, in memory only (never in the autosave), exactly as legacy; so a re-import in a NEW session creates the VULN aggregate and the per-name malware findings again (plan A6, D4: ported, listed). wizImport.live.test.tsx "keeps the source id in memory only"; S5 prints it (+3 after a reload) |
+| 56 | CLOSED | Profile table per path (VULN > 5, EOL (+ inventory in bulk), VPC firewall, malware by name, group by rule id), checked against a golden captured from the real legacy code (334 cases, `lib/wiz/build/golden.test.ts`); S5 (VULN aggregate, 33 rows -> 10 findings) |
+| 57 | CLOSED | Toast with imported / consolidated / updated / skipped / templates / filtered counts and a "go to the findings" action. wizImport.live.test.tsx "three issues land in the report"; S5 |
+| 58 | CLOSED-DIFFERENTLY | Priority defaults (new only), resource cap + Reference, owner, one autosave; the page stays and the toast offers "go to the findings" (no automatic tab switch). wizImport.live.test.tsx "autosave stays byte-compatible"; S5 (the LEGACY app restores the autosave with the same findings count) |
+| 59 | CLOSED | `wiz-reference.js` used unchanged; the Reference line (app.wiz.io link) comes with the cap. wizImport.live.test.tsx "the resource cap and the Reference line"; S5 |
+| 60 | CLOSED | Namespace parsed from the pod `providerId`, Namespace line merged / synced (`pod-namespace.js` unchanged); S5 (pod finding gets "Namespace: payments") |
+| 61 | CLOSED | Registry categories = `_QUERY_TYPE_TO_CAT`, `issues` dynamic (`WIZ_DYNAMIC_CATEGORY`); the builders are golden-tested |
+| 62 | CLOSED | Banner after the first fetch / bulk when the report client is empty; only EMPTY fields are filled, only after accepting. wizImport.live.test.tsx "live import: auto-fill of the report details"; S5 (banner seen) |
+| 63 | CLOSED-DIFFERENTLY | Offer BEFORE the commit with a preview, per-finding yes / no, Cancel imports nothing; the plan is the real `apply-templates` through `lib/report/templates/plan.ts`; titles are never touched. wizImport.live.test.tsx "smart-template offer"; S8 (before / after text, cancel imports nothing, applied text = previewed text) |
+| 64 | CLOSED-DIFFERENTLY | Real carry-forward (rule key first, title fallback, acknowledge, temporary flag, consume with `DELETE ?reason=consumed`, stale strip, stale guard after a partial run); vocabulary: decisions restored / matched loosely / temporary flagged / entries without a finding. wizImport.live.test.tsx "product memory carry-forward"; S7 (exception restored with its reason, consumed DELETE, memory afterwards, audit event `exception.temporary_consumed`) |
+| 65 | OPEN | Needs a backend flag (the service retries without filters on a Wiz 400 and says nothing); deferred, not a Phase 6 item |
+| 66 | CLOSED | Titles and resources are `bdi dir="ltr"`; A11Y en / he check it on the query rows |
+| 67 | CLOSED | The excluded counts are real (see row 44) |
+
 ## Capability table
 
 Status tokens: COVERED, COVERED-DIFFERENTLY, DROPPED-DOCUMENTED, MISSING, CLAIMED-BUT-ABSENT. Legacy refs are file:line in `static/js/src` unless a path is given.

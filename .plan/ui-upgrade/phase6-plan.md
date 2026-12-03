@@ -88,3 +88,28 @@ typecheck, lint, tests, build green. `git diff --stat` shows nothing under `back
 
 ## Test plan
 Unit: `lib/wiz/extract.test.ts` vs Python oracle values, `excludeRules.test.ts` with shared vectors (`tests/test_pod_namespace.py` `MATCH_VECTORS` as data), `build/*.test.ts` goldens, `merge.test.ts`, `pipeline.test.ts`. Filter parity: `pipeline.both-paths.test.ts`, `filters.guard.test.ts` (grep), legacy-vs-port test loading `exclude_rules.js` with imports stripped. Contract: extend `contract.test.ts` with `wiz.*` fixtures + shape test against `queries.py`. Golden: `lib/wiz/__fixtures__/legacy-golden.json` via `frontend/scripts/gen-wiz-golden.mjs`. Screen: `wizImport.live.test.tsx` (blank first render, viewer read-only, per-mode flows, fresh-clear confirm, 429, partial bulk, `?mode=`), the existing `WizImport.test.tsx` stays as mock-mode acceptance. a11y/RTL: axe per mode, `dir="ltr"` for Wiz titles, live regions for bulk progress, Escape/focus return, he+en snapshot of summary lines.
+
+## Phase 6 behaviour notes (what actually shipped, 2026-12-03)
+
+Packages Foundation, P1a, P1b, S1, S2a are merged locally (tags `ui-p6-foundation` .. `ui-p6-pkg-s2a`); S2b = proof, docs, cleanup. Proof: `frontend/scripts/check-phase6-live.mjs` (real Flask app from a temp copy, fake Wiz from `frontend/scripts/fake_wiz_server.py`, Edge; the backend and `app.py` were not edited), `frontend/src/screens/report/wizImport.live.test.tsx`, `frontend/src/lib/wiz/*`. The package structure of section F became: S1 = connection, scope, query, by-ID, ignore, presets, rows; S2a = bulk runner, import flow, memory, templates, enrichment, auto-fill; the old P2 / P3 / P4 / P5 split no longer exists.
+
+### Decisions as implemented
+- **D1 rules fail closed**: `rulesGate` blocks query and bulk import while the rules load or failed (banner + retry); by-ID is exempt (it applies no rule). Legacy imported unfiltered silently.
+- **D2 one display semantic**: a row that a rule or the built-in filter excludes is SHOWN, dimmed with the reason, unselectable, in BOTH query and bulk, using the REAL category (the legacy query path hid it and matched with an empty category). The imported set is the same as legacy.
+- **D3 SSC in bulk**: offered in "All", labelled "not scoped by Wiz", narrowed in the browser to the subscription names the server resolved (`resource.subscription.name`); a note says how many rows were dropped.
+- **D4 aggregation asymmetry**: ported exactly as a profile table (`PROFILES` in `lib/wiz/pipeline.ts`), checked against a golden captured from the real legacy code (334 cases). A malware node of the manual query goes through the malware aggregator in BOTH paths (legacy produced an issue-shaped finding in the query path).
+- **D5 start fresh**: the report is replaced at COMMIT time (not when the run starts), after `backup_prev` (`cspm2_report_backup_prev`) was written; a second danger confirm; the toast carries an Undo.
+- **D6 limit / load more**: the server ignores `first`; the select is a client-side show-N with "Show more" (no request) and stays in the preset shape.
+
+### Deviations from the plan and from legacy (all intentional, all tested)
+- Query rows are FLAGGED, not hidden (D2). The summary line counts rule and built-in flags.
+- Viewers cannot fetch: every Wiz route except `/status` and `/exclude-rules` GET is editor-only, so a viewer sees disabled controls and a note and the page never requests the account list (S11).
+- Bulk with SSC: narrowed client-side (D3); legacy never ran SSC in bulk.
+- SECR twin fold fix: the legacy loop leaves two same-title SECR findings created in one run as two findings; the port folds them into one (`Affected Paths (2)`), asserted as a named "LEGACY QUIRK" case in `lib/wiz/build/golden.test.ts`.
+- `-NEW` placeholder id fix: the builders return `<CATEGORY>-NEW`; `applyImport` gives each new finding the next free number of its category after every existing finding (legacy `generateNextId`), start fresh numbers from 1 (`data/report/applyImport.test.ts`).
+- Undo of a start-fresh import restores the findings and the stale-memory strip but CANNOT undo the DELETEs of consumed temporary memory entries (they were sent in the background after the commit).
+- By-ID has no unresolved-scope banner (the route sends no `warning` for it); everything else shows it.
+- Rules type-name converter: the UI keeps the stored rule type names (`title+path`), the library the API field names (`title_path`); `_parts-import/rules.ts` `toWizRule` is the one place that converts (`FilterRuleLive` is NOT assignable to `WizRuleInput` as the Foundation comment claimed).
+- A page reload on an EMPTY report forgets the chosen product (the sidecar is bound to a saved report, Phase 5 design), so product memory is skipped with "No product is chosen" until the report has content. Found by the S7 script, not changed.
+- Known legacy limitation kept (plan A6): `_wizSourceId` is never persisted, so re-importing the same bulk selection in a NEW session creates the VULN aggregate and the per-name malware findings again (everything else merges by title). Printed by S5.
+- The fake-Wiz proof covers the S1-S11 scenarios of section F except the plan's "S10 legacy-vs-new golden in a browser": the golden is the Node-side `gen-wiz-golden.mjs` (real legacy function bodies, no browser); S10 of the script is start-fresh instead. The legacy app IS exercised in the browser for the two shared-storage claims (presets list, autosave restore with the same findings count).
