@@ -10,6 +10,7 @@ import type { VersionStatus } from '../lib/versioning';
 import type { Severity } from '../lib/syntheticFindings';
 import type { MemorySource } from '../lib/memoryKinds';
 import type { Category, LibraryKind, RuleOperator, StoredRuleType } from '../mocks/types';
+import type { WizNode, WizQueryTypeId, WizResolvedSubscription } from '../lib/wiz/types';
 import type { ApiError } from './errors';
 
 /* ------------------------------------------------------------------ session */
@@ -394,3 +395,76 @@ export interface DuplicatePair {
 export type DuplicateDetection =
   | { kind: 'confirm'; categoriesOverLimit: Array<{ category: string; count: number }> }
   | { kind: 'result'; pairs: DuplicatePair[]; warnings: string[]; reason: 'noSnapshot' | 'tooFewFindings' | null };
+
+/* ------------------------------------------------------------------ Wiz import (Phase 6) */
+/**
+ * What `GET /api/wizi/status` means: `connected` (credentials set and Wiz answered), `not-configured` (no credentials: `{enabled: false}` without `error`) or
+ * `unreachable` (`{enabled: false, error}`). `totalIssues` is Wiz's own count, only when connected. A 429 of the app limiter is an ApiError, not a status.
+ */
+export type WizConnectionKind = 'connected' | 'not-configured' | 'unreachable';
+export interface WizStatus {
+  kind: WizConnectionKind;
+  totalIssues: number | null;
+}
+
+/** A Wiz cloud account (what the app calls a subscription). `externalId` is the cloud provider's own id (a GUID / account number). */
+export interface WizAccount {
+  id: string;
+  name: string;
+  cloudProvider: string;
+  externalId: string;
+}
+
+/** The subscription field as the server needs it: the typed text, plus the picked account's ids while the text still equals the picked name. */
+export interface WizScopeInput {
+  subscription: string;
+  pick?: Pick<WizAccount, 'id' | 'externalId' | 'name'> | null;
+}
+
+export interface WizIssuesInput {
+  queryType: WizQueryTypeId;
+  severity?: readonly string[];
+  /** The Wiz `status` values; for configurationFindings these are the `result` values (the route renames them). */
+  status?: readonly string[];
+  /** `null` / blank = every subscription. */
+  scope?: WizScopeInput | null;
+}
+export interface WizIssuesResult {
+  queryType: WizQueryTypeId;
+  nodes: WizNode[];
+  totalCount: number;
+  /** Always false in practice: the route fetches every page unless a cursor is sent (plan A7). */
+  hasNextPage: boolean;
+  /** The subscription text matched no cloud account: the results are NOT narrowed. */
+  unresolvedScope: boolean;
+}
+
+export interface WizBulkSingleInput {
+  queryType: WizQueryTypeId;
+  scope: WizScopeInput;
+}
+export interface WizBulkSingleResult {
+  queryType: WizQueryTypeId;
+  nodes: WizNode[];
+  totalCount: number;
+  resolved: WizResolvedSubscription;
+  /** The server found no cloud account for the text (empty `ids` and `externalIds`): the stage ran unscoped. */
+  unresolvedScope: boolean;
+}
+
+export interface WizFindByIdInput {
+  id: string;
+  scope?: WizScopeInput | null;
+  page?: number;
+  pageSize?: number;
+}
+export type WizFindByIdResult =
+  | { kind: 'found'; queryType: WizQueryTypeId; nodes: WizNode[]; total: number; page: number; pageSize: number; hasMore: boolean }
+  | { kind: 'not-found' };
+
+export interface WizIgnoreInput {
+  issueId: string;
+  queryType: WizQueryTypeId;
+  reason?: string;
+}
+export type WizIgnoreResult = { kind: 'ignored'; issueId: string } | { kind: 'not-supported' };

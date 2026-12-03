@@ -38,12 +38,23 @@ import heScrReportLiveE from './screens-report-live-e.he.json';
 import enScrReportLiveE from './screens-report-live-e.en.json';
 import heScrReportLiveF from './screens-report-live-f.he.json';
 import enScrReportLiveF from './screens-report-live-f.en.json';
+// Phase 6 (Wiz import): ONE empty catalogue pair per work package (key prefix `scr.report-wiz-<letter>.`); a package owns its own pair, no key may exist in two files.
+import heScrReportWizA from './screens-report-wiz-a.he.json';
+import enScrReportWizA from './screens-report-wiz-a.en.json';
+import heScrReportWizB from './screens-report-wiz-b.he.json';
+import enScrReportWizB from './screens-report-wiz-b.en.json';
+import heScrReportWizC from './screens-report-wiz-c.he.json';
+import enScrReportWizC from './screens-report-wiz-c.en.json';
+import heScrReportWizD from './screens-report-wiz-d.he.json';
+import enScrReportWizD from './screens-report-wiz-d.en.json';
+import heScrReportWizE from './screens-report-wiz-e.he.json';
+import enScrReportWizE from './screens-report-wiz-e.en.json';
 // Navigation structure (section tabs, related links, not-found, demo tools): owned by the navigation work, see .plan/ui-upgrade/navigation-map.md.
 import heScrNav from './screens-nav.he.json';
 import enScrNav from './screens-nav.en.json';
 
-const he = { ...heCore, ...heKitForms, ...heKitOverlays, ...heKitData, ...heKitLayout, ...heScrShared, ...heScrReportCore, ...heScrImportExport, ...heScrProducts, ...heScrGovernanceAdmin, ...heScrPhase4Gov, ...heScrReportLiveA, ...heScrReportLiveB, ...heScrReportLiveC, ...heScrReportLiveD, ...heScrReportLiveE, ...heScrReportLiveF, ...heScrNav };
-const en = { ...enCore, ...enKitForms, ...enKitOverlays, ...enKitData, ...enKitLayout, ...enScrShared, ...enScrReportCore, ...enScrImportExport, ...enScrProducts, ...enScrGovernanceAdmin, ...enScrPhase4Gov, ...enScrReportLiveA, ...enScrReportLiveB, ...enScrReportLiveC, ...enScrReportLiveD, ...enScrReportLiveE, ...enScrReportLiveF, ...enScrNav };
+const he = { ...heCore, ...heKitForms, ...heKitOverlays, ...heKitData, ...heKitLayout, ...heScrShared, ...heScrReportCore, ...heScrImportExport, ...heScrProducts, ...heScrGovernanceAdmin, ...heScrPhase4Gov, ...heScrReportLiveA, ...heScrReportLiveB, ...heScrReportLiveC, ...heScrReportLiveD, ...heScrReportLiveE, ...heScrReportLiveF, ...heScrReportWizA, ...heScrReportWizB, ...heScrReportWizC, ...heScrReportWizD, ...heScrReportWizE, ...heScrNav };
+const en = { ...enCore, ...enKitForms, ...enKitOverlays, ...enKitData, ...enKitLayout, ...enScrShared, ...enScrReportCore, ...enScrImportExport, ...enScrProducts, ...enScrGovernanceAdmin, ...enScrPhase4Gov, ...enScrReportLiveA, ...enScrReportLiveB, ...enScrReportLiveC, ...enScrReportLiveD, ...enScrReportLiveE, ...enScrReportLiveF, ...enScrReportWizA, ...enScrReportWizB, ...enScrReportWizC, ...enScrReportWizD, ...enScrReportWizE, ...enScrNav };
 
 /*
  * Typed custom i18n (~70 lines) instead of react-i18next. Reasons: he.json is the key source, so `t('typo')` is a

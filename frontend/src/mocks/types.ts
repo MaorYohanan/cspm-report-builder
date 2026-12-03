@@ -8,6 +8,8 @@ import { PRIORITY_VALUES } from '../lib/priority';
 import type { ScanFrequency } from '../lib/productRules';
 import type { VersionStatus } from '../lib/versioning';
 
+import type { WizQueryTypeId } from '../lib/wiz/types';
+
 export type { Env, ScanStatus, Tier, Severity };
 
 /* ------------------------------------------------------------------ enums (each has a runtime list for validation tests) */
@@ -390,35 +392,8 @@ export interface LibraryFile {
 }
 
 /* ------------------------------------------------------------------ Wiz */
-export const WIZ_QUERY_TYPE_IDS = [
-  'issues',
-  'configurationFindings',
-  'vulnerabilityFindings',
-  'hostConfigurationRuleAssessments',
-  'dataFindingsV2',
-  'secretInstances',
-  'excessiveAccessFindings',
-  'networkExposures',
-  'inventoryFindings',
-  'endOfLifeFindings',
-  'softwareSupplyChainFindings',
-  'malwareFindings',
-] as const;
-export type WizQueryTypeId = (typeof WIZ_QUERY_TYPE_IDS)[number];
-
-export interface WizQueryType {
-  id: WizQueryTypeId;
-  label: L10n;
-  /** Category prefix findings of this type get (EAPM for excessiveAccessFindings ...). */
-  category: Category;
-  /** Capability flags: one registry drives every selector (manual, bulk, pipeline, by-id, ignore-in-Wiz, path filter). */
-  availableInManual: boolean;
-  availableInBulk: boolean;
-  pipeline: boolean;
-  findById: boolean;
-  ignoreInWiz: boolean;
-  supportsPath: boolean;
-}
+/** The registry types live in `lib/wiz/types.ts` (the pure Wiz library may not import `mocks/`); re-exported so existing imports keep working. */
+export { WIZ_QUERY_TYPE_IDS, type WizQueryTypeId, type WizQueryType } from '../lib/wiz/types';
 
 /* ------------------------------------------------------------------ shell */
 export interface NotificationItem {

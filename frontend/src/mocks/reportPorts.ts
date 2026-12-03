@@ -1,5 +1,5 @@
 import type { DuplicateDetection, DuplicatePair as LiveDuplicatePair } from '../api/domain';
-import type { AiPort, DuplicatesPort, MemoryPort, ReportPorts } from '../data/report/ports';
+import type { AiPort, DuplicatesPort, MemoryPort, MemoryRemove, ReportPorts } from '../data/report/ports';
 import { FINDINGS } from './findings';
 import { DUPLICATE_PAIRS, mockImprove, mockSummarizeRemediation } from './ext-report-core';
 
@@ -8,10 +8,16 @@ import { DUPLICATE_PAIRS, mockImprove, mockSummarizeRemediation } from './ext-re
  * network; every call resolves with deterministic fixture-shaped data.
  */
 
-/** Memory writes are accepted and forgotten (the mock Findings workspace keeps its own session view of memory). */
+/** What the mock `remove` was asked to do, in order (tests and the design hooks read it: the `consumed` / `stale_dropped` markers are visible here). */
+export const mockMemoryRemovals: Array<{ productId: string; input: MemoryRemove }> = [];
+
+/** Memory writes are accepted and forgotten (the mock Findings workspace keeps its own session view of memory); removals are only recorded. */
 export const mockMemoryPort: MemoryPort = {
   write: () => Promise.resolve(),
-  remove: () => Promise.resolve(),
+  remove: (productId, input) => {
+    mockMemoryRemovals.push({ productId, input });
+    return Promise.resolve();
+  },
   list: () => Promise.resolve([]),
 };
 

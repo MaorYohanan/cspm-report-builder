@@ -39,7 +39,23 @@ export { useUsers, type UsersActions, type UsersData } from './users';
 export { useOrgTemplates, useActiveTemplates, type ActiveTemplate, type TemplatesActions, type TemplatesData } from './templates';
 export { useBackup, useLastBackup, checkBackupFile, BACKUP_UPLOAD_MAX_BYTES, type BackupActions, type BackupData, type BackupFileProblem, type RestoreResult } from './backup';
 export { useLibrary, LIBRARY_RETENTION_DEFAULT_DAYS, OUTPUTS_PAGE_SIZE, OUTPUTS_MAX_PAGES, type LibraryActions, type LibraryData } from './library';
-export { runThrottled, mapLimited, toBulkOutcome, BULK_GAP_MS, STOP_KINDS, type BulkOutcome, type ThrottleOptions, type ThrottleResult, type Settled } from './throttle';
+export { runThrottled, mapLimited, toBulkOutcome, mutateBudget, MUTATE_MAX_PER_MINUTE, MUTATE_WINDOW_MS, BULK_GAP_MS, STOP_KINDS, type BulkOutcome, type ThrottleOptions, type ThrottleResult, type Settled } from './throttle';
 export { useAiCapabilities, useExecSummary, useKeyTopics, aiErrorMessageKey, aiIssueMessageKey, EXEC_SUMMARY_MAX_FINDINGS, type AiCapabilities, type AiCapabilityStatus, type AiRequest, type AiRequestStatus, type ExecSummaryInput, type KeyTopicsInput } from './ai';
 export { aiBudget, isEnrichCandidate, runEnrichment, ENRICH_MARK, ENRICH_MAX_PER_MINUTE, type EnrichResult, type EnrichTarget } from './aiEnrich';
+export {
+  useWizStatus,
+  useWizSubscriptions,
+  useWizActions,
+  useWizSource,
+  createLiveWizSource,
+  liveWizSource,
+  mockWizSource,
+  wizErrorMessageKey,
+  wizIssueMessageKey,
+  type WizActions,
+  type WizActionsData,
+  type WizCallOptions,
+  type WizSource,
+  type WizSubscriptionsOptions,
+} from './wiz';
 export * from './report';

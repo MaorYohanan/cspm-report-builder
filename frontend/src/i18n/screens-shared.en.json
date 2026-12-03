@@ -110,5 +110,10 @@
   "scr.session.offline.retry": "Try again",
   "scr.session.offline.name": "Not connected",
   "app.notifications.markRead": "Mark as read",
-  "app.notifications.markUnread": "Mark as unread"
+  "app.notifications.markUnread": "Mark as unread",
+  "scr.api.err.wiz.notConfigured": "Wiz is not configured on the server (no credentials). Ask an administrator to set it up.",
+  "scr.api.err.wiz.upstream": "Wiz did not answer or refused the request. Check the connection and try again.",
+  "scr.api.err.wiz.internal": "The server could not complete the Wiz request. Try again in a moment.",
+  "scr.api.err.wiz.invalid": "Wiz request was rejected: check the subscription and the selected type.",
+  "scr.api.err.wiz.notFound": "No finding in Wiz matches this value."
 }

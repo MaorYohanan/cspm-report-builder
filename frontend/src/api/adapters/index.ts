@@ -39,6 +39,17 @@ import type {
   UserLive,
   VersionDetailLive,
   VersionRecord,
+  WizAccount,
+  WizBulkSingleInput,
+  WizBulkSingleResult,
+  WizFindByIdInput,
+  WizFindByIdResult,
+  WizIgnoreInput,
+  WizIgnoreResult,
+  WizIssuesInput,
+  WizIssuesResult,
+  WizScopeInput,
+  WizStatus,
 } from '../domain';
 import type {
   ApiMemorySource,
@@ -67,7 +78,19 @@ import type {
   UserRaw,
   VersionDetailRaw,
   VersionSummaryRaw,
+  WizBulkSingleRequest,
+  WizBulkSingleResponse,
+  WizFindByIdRequest,
+  WizFindByIdResponse,
+  WizIgnoreRequest,
+  WizIgnoreResponse,
+  WizIssuesRequest,
+  WizIssuesResponse,
+  WizStatusRaw,
+  WizSubscriptionPick,
+  WizSubscriptionsResponse,
 } from '../types';
+import type { WizNode, WizQueryTypeId } from '../../lib/wiz/types';
 
 /* ------------------------------------------------------------------ dates (fixed app time zone, decision 2026-12-01 #3) */
 const DAY_FORMAT = new Intl.DateTimeFormat('en-CA', { timeZone: APP_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -525,4 +548,115 @@ export function adaptDuplicates(raw: DetectDuplicatesResponse): DuplicateDetecti
   const all = (Array.isArray(body.warnings) ? body.warnings : []).filter((w): w is string => typeof w === 'string');
   const reason = pairs.length === 0 && all.includes(NO_SNAPSHOT_WARNING) ? 'noSnapshot' : pairs.length === 0 && all.includes(TOO_FEW_WARNING) ? 'tooFewFindings' : null;
   return { kind: 'result', pairs, warnings: all.filter((w) => w !== NO_SNAPSHOT_WARNING && w !== TOO_FEW_WARNING), reason };
+}
+
+/* ------------------------------------------------------------------ Wiz import (Phase 6) */
+/** `/status`: `enabled` is the only reliable field; `{enabled: false}` with an `error` = the connection failed, without = nothing configured. */
+export function adaptWizStatus(raw: WizStatusRaw): WizStatus {
+  if (raw.enabled === true) return { kind: 'connected', totalIssues: typeof raw.totalIssues === 'number' && Number.isFinite(raw.totalIssues) ? raw.totalIssues : null };
+  return { kind: typeof raw.error === 'string' && raw.error !== '' ? 'unreachable' : 'not-configured', totalIssues: null };
+}
+
+const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+const wizNodes = (v: unknown): WizNode[] => (Array.isArray(v) ? v.filter(isRecord) : []);
+
+/** The account list sorted by name (case-insensitive, then id) so a typeahead is stable; a row without an id or a name is dropped, never invented. */
+export function adaptWizSubscriptions(raw: WizSubscriptionsResponse): WizAccount[] {
+  const rows = Array.isArray(raw?.subscriptions) ? raw.subscriptions : [];
+  const out: WizAccount[] = [];
+  for (const r of rows) {
+    if (!isRecord(r)) continue;
+    const id = text(r.id);
+    const name = text(r.name);
+    if (!id || !name) continue;
+    out.push({ id, name, cloudProvider: text(r.cloudProvider), externalId: text(r.externalId) });
+  }
+  return out.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id));
+}
+
+/**
+ * The subscription fields of a request. A blank text sends nothing (query / by-id then search every subscription). The ids of a pick are sent ONLY while the text
+ * still equals the picked name (an edited text is free text the server resolves itself): legacy rule `pickedProject`.
+ */
+export function wizScopeFields(scope: WizScopeInput | null | undefined): { subscription?: string } & WizSubscriptionPick {
+  const subscription = text(scope?.subscription);
+  if (!subscription) return {};
+  const pick = scope?.pick;
+  if (!pick || !text(pick.id) || text(pick.name) !== subscription) return { subscription };
+  return {
+    subscription,
+    subscriptionWizId: text(pick.id),
+    ...(text(pick.externalId) ? { subscriptionExternalId: text(pick.externalId) } : {}),
+    subscriptionName: text(pick.name),
+  };
+}
+
+const list = (v: readonly string[] | undefined): string[] => (v ?? []).map((x) => x.trim()).filter(Boolean);
+
+export function wizIssuesRequest(input: WizIssuesInput): WizIssuesRequest {
+  const severity = list(input.severity);
+  const status = list(input.status);
+  return { queryType: input.queryType, ...(severity.length > 0 ? { severity } : {}), ...(status.length > 0 ? { status } : {}), ...wizScopeFields(input.scope) };
+}
+
+export function adaptWizIssues(raw: WizIssuesResponse, queryType: WizQueryTypeId): WizIssuesResult {
+  const page = raw?.[queryType];
+  const nodes = wizNodes(page?.nodes);
+  return {
+    queryType,
+    nodes,
+    totalCount: typeof page?.totalCount === 'number' ? page.totalCount : nodes.length,
+    hasNextPage: page?.pageInfo?.hasNextPage === true,
+    unresolvedScope: typeof raw?.warning === 'string' && raw.warning !== '',
+  };
+}
+
+export function wizBulkSingleRequest(input: WizBulkSingleInput): WizBulkSingleRequest {
+  const fields = wizScopeFields(input.scope);
+  return { queryType: input.queryType, ...fields, subscription: fields.subscription ?? '' };
+}
+
+export function adaptWizBulkSingle(raw: WizBulkSingleResponse, queryType: WizQueryTypeId): WizBulkSingleResult {
+  const nodes = wizNodes(raw?.result?.nodes);
+  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '') : []);
+  const resolved = { ids: strings(raw?.resolvedSubscription?.ids), externalIds: strings(raw?.resolvedSubscription?.externalIds), names: strings(raw?.resolvedSubscription?.names) };
+  return {
+    queryType,
+    nodes,
+    totalCount: typeof raw?.result?.totalCount === 'number' ? raw.result.totalCount : nodes.length,
+    resolved,
+    unresolvedScope: resolved.ids.length === 0 && resolved.externalIds.length === 0,
+  };
+}
+
+export function wizFindByIdRequest(input: WizFindByIdInput): WizFindByIdRequest {
+  return {
+    id: input.id.trim(),
+    ...wizScopeFields(input.scope),
+    ...(input.pageSize !== undefined ? { pageSize: input.pageSize } : {}),
+    ...(input.page !== undefined ? { page: input.page } : {}),
+  };
+}
+
+export function adaptWizFindById(raw: WizFindByIdResponse): WizFindByIdResult {
+  const nodes = wizNodes(raw?.nodes);
+  if (nodes.length === 0) return { kind: 'not-found' };
+  return {
+    kind: 'found',
+    queryType: raw.queryType,
+    nodes,
+    total: typeof raw.total === 'number' ? raw.total : nodes.length,
+    page: typeof raw.page === 'number' ? raw.page : 0,
+    pageSize: typeof raw.pageSize === 'number' ? raw.pageSize : nodes.length,
+    hasMore: raw.hasMore === true,
+  };
+}
+
+export function wizIgnoreRequest(input: WizIgnoreInput): WizIgnoreRequest {
+  const reason = input.reason?.trim();
+  return { issueId: input.issueId.trim(), queryType: input.queryType, ...(reason ? { reason } : {}) };
+}
+
+export function adaptWizIgnore(raw: WizIgnoreResponse): WizIgnoreResult {
+  return 'notSupported' in raw && raw.notSupported ? { kind: 'not-supported' } : { kind: 'ignored', issueId: 'issueId' in raw ? raw.issueId : '' };
 }

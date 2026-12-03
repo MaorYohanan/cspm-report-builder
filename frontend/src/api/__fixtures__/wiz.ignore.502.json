@@ -1,0 +1,14 @@
+{
+  "url": "/api/wizi/ignore-issue",
+  "status": 502,
+  "httpMethod": "POST",
+  "request": {
+    "issueId": "a002b001-0000-4000-8000-0000c0de0001",
+    "queryType": "issues"
+  },
+  "body": {
+    "error": "Wiz API error: 500",
+    "details": "Example text"
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

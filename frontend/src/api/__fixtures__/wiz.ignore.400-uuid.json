@@ -1,0 +1,13 @@
+{
+  "url": "/api/wizi/ignore-issue",
+  "status": 400,
+  "httpMethod": "POST",
+  "request": {
+    "issueId": "not-a-uuid",
+    "queryType": "issues"
+  },
+  "body": {
+    "error": "issueId must be a valid UUID"
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

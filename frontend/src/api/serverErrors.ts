@@ -137,3 +137,44 @@ export function aiIssue(e: unknown): AiIssue {
 
 /** A failure worth offering "try again" for (the legacy remediation caller retried 429 and 502 up to three times). */
 export const isAiRetryable = (issue: AiIssue): boolean => issue === 'rateLimit' || issue === 'upstream' || issue === 'network';
+
+/* ------------------------------------------------------------------ Wiz import (wiz.py) */
+/**
+ * What went wrong with a Wiz call, for ONE short message per case (the routes answer `{error: <sentence>}` without a machine code; the sentence is never parsed):
+ *   notConfigured  501: no WIZI_CLIENT_ID / WIZI_CLIENT_SECRET on the server
+ *   upstream       502: Wiz failed, was unreachable or answered a GraphQL error (the by-id and ignore routes answer 502 for anything); any other 5xx but 500 (a proxy)
+ *   internal       500: bulk-fetch-single's catch-all, or a bare Flask 500 (a credentials race): the server broke, not Wiz
+ *   rateLimit      429: the app's own limiter (30 mutating requests / 60 s / IP; Wiz POSTs count), NOT a Wiz limit: the server sends no Retry-After
+ *   invalid        400: no subscription for the bulk stage, an unknown type, no id, a bad UUID for ignore
+ *   notFound       404: find-by-id matched nothing
+ *   forbidden      403 (role below editor);  network: the request did not reach the server;  aborted: the caller cancelled (no message)
+ */
+export type WizIssue = 'notConfigured' | 'upstream' | 'internal' | 'rateLimit' | 'invalid' | 'notFound' | 'forbidden' | 'network' | 'aborted' | 'unknown';
+
+export function wizIssue(e: unknown): WizIssue {
+  if (!isApiError(e)) return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'AbortError' ? 'aborted' : 'unknown';
+  switch (e.kind) {
+    case 'notConfigured':
+      return 'notConfigured';
+    case 'rateLimit':
+      return 'rateLimit';
+    case 'validation':
+      return 'invalid';
+    case 'notFound':
+      return 'notFound';
+    case 'forbidden':
+      return 'forbidden';
+    case 'network':
+      return 'network';
+    case 'server':
+      return e.status === 500 ? 'internal' : 'upstream';
+    default:
+      return 'unknown';
+  }
+}
+
+/** Worth offering "try again" for: a pause fixes a 429, Wiz may recover, the network may return. A 500 / 400 / 404 will repeat. */
+export const isWizRetryable = (issue: WizIssue): boolean => issue === 'rateLimit' || issue === 'upstream' || issue === 'network';
+
+/** A failure that will repeat for every following request of a bulk run (the run stops, completed stages are kept): see `data/throttle.ts` `STOP_KINDS`. */
+export const isWizRunStopper = (issue: WizIssue): boolean => issue === 'notConfigured' || issue === 'rateLimit' || issue === 'forbidden' || issue === 'network';

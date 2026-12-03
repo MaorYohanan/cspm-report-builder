@@ -7,6 +7,8 @@
  * `./adapters` are the only place the two meet.
  */
 
+import type { WizNode, WizQueryTypeId } from '../lib/wiz/types';
+
 export type ApiRole = 'admin' | 'editor' | 'viewer';
 export type ApiScanFrequency = 'monthly' | 'quarterly' | 'annual';
 
@@ -642,3 +644,108 @@ export interface DuplicatesConfirmationResponse {
   message: string;
 }
 export type DetectDuplicatesResponse = DuplicatesResponse | DuplicatesConfirmationResponse;
+
+/* ------------------------------------------------------------------ Wiz (backend/routes/wiz.py, Phase 6) */
+/**
+ * GET /api/wizi/status (viewer). ALWAYS 200 and a LIVE Wiz GraphQL call (not a cheap probe): `{enabled: true, totalIssues}`, or `{enabled: false}`
+ * when no WIZI_CLIENT_ID / WIZI_CLIENT_SECRET is set (no `error`), or `{enabled: false, error: "Connection failed"}` when the call threw.
+ * `/api/health.wizi_enabled` says "credentials present" without calling Wiz.
+ */
+export interface WizStatusRaw {
+  enabled: boolean;
+  totalIssues?: number;
+  error?: string;
+}
+
+/** One cloud account of GET /api/wizi/subscriptions (editor): `{subscriptions}`, ALL pages, no search. 501 not configured, 502 `{error: "Internal error"}`. */
+export interface WizSubscriptionRaw {
+  id: string;
+  name: string;
+  cloudProvider: string;
+  externalId: string;
+}
+export interface WizSubscriptionsResponse {
+  subscriptions: WizSubscriptionRaw[];
+}
+
+/** The subscription the caller already picked from the list: the server uses the ids as they are (otherwise it resolves the typed text itself). */
+export interface WizSubscriptionPick {
+  subscriptionWizId?: string;
+  subscriptionExternalId?: string;
+  subscriptionName?: string;
+}
+
+/**
+ * POST /api/wizi/issues (editor). `first` is IGNORED when there is no `after` (the route then fetches ALL pages and answers `hasNextPage: false`):
+ * the client never sends it. `severity` / `status` are Wiz enum lists; CSPM (`configurationFindings`) sends `status` as `result`; software supply chain
+ * and network exposures ignore both; `issues` defaults `status` to OPEN + IN_PROGRESS; an unknown `queryType` falls back to `issues`.
+ * `subscription` (text) turns the scope on: with `subscriptionWizId` the ids are used as given, else the server resolves the text.
+ */
+export interface WizIssuesRequest extends WizSubscriptionPick {
+  queryType: WizQueryTypeId;
+  severity?: string[];
+  status?: string[];
+  subscription?: string;
+  project?: string;
+  after?: string;
+}
+export interface WizNodePage {
+  nodes: WizNode[];
+  totalCount: number;
+  pageInfo?: { hasNextPage: boolean; endCursor: string | null };
+}
+/**
+ * `{queryType, [queryType]: {nodes, totalCount, pageInfo}, warning?}`: the root key equals `queryType` for all 12 types (`endOfLifeFindings` too).
+ * `warning` (a sentence, never shown) = the subscription text matched no cloud account and the results are NOT filtered. Failures: 501, 502 `{error, details?}`;
+ * a missing credential AFTER the 501 check (a config race) is a bare Flask 500.
+ */
+export type WizIssuesResponse = { queryType: WizQueryTypeId; warning?: string } & { [K in WizQueryTypeId]?: WizNodePage };
+
+/**
+ * POST /api/wizi/bulk-fetch-single (editor): ONE query type of the bulk run with the filter FIXED server side (`build_bulk_filter`: CRITICAL + HIGH, OPEN + IN_PROGRESS /
+ * FAIL, no filter for EAPM status, NEXP, SSC). `subscription` is required (400), `queryType` must be one of the 12 (400). 501; 502 for a URL / connection / timeout error; any other failure 500.
+ * (`/bulk-fetch`, the all-types variant, is unused by the legacy UI and must not be used.)
+ */
+export interface WizBulkSingleRequest extends WizSubscriptionPick {
+  subscription: string;
+  queryType: WizQueryTypeId;
+}
+export interface WizResolvedSubscriptionRaw {
+  ids: string[];
+  externalIds: string[];
+  names: string[];
+}
+export interface WizBulkSingleResponse {
+  result: { nodes: WizNode[]; totalCount: number };
+  resolvedSubscription: WizResolvedSubscriptionRaw;
+}
+
+/**
+ * POST /api/wizi/find-by-id (editor): tries the id against all 12 types, then rule ids, then free text. 400 without `id`, 404 `{error: "Finding not found", id}` when nothing matches.
+ * `pageSize` max 500 (default 5), `page` 0-based. A direct id hit answers one node with `total: 1`.
+ */
+export interface WizFindByIdRequest extends WizSubscriptionPick {
+  id: string;
+  subscription?: string;
+  pageSize?: number;
+  page?: number;
+}
+export interface WizFindByIdResponse {
+  queryType: WizQueryTypeId;
+  nodes: WizNode[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+}
+
+/**
+ * POST /api/wizi/ignore-issue (editor): sets the Wiz status to REJECTED. `issueId` must be a UUID (400), `queryType` one of the 10 ignorable types + networkExposures (400 for
+ * anything else, malware included). networkExposures answers 200 `{notSupported: true, queryType, message}` (the message is a Hebrew sentence: never shown); 502 for a Wiz error.
+ */
+export interface WizIgnoreRequest {
+  issueId: string;
+  queryType: WizQueryTypeId;
+  reason?: string;
+}
+export type WizIgnoreResponse = { success: true; issueId: string } | { notSupported: true; queryType: WizQueryTypeId; message: string };

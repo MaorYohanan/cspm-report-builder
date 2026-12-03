@@ -1,0 +1,12 @@
+{
+  "url": "/api/wizi/find-by-id",
+  "status": 400,
+  "httpMethod": "POST",
+  "request": {
+    "id": ""
+  },
+  "body": {
+    "error": "No finding ID provided"
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

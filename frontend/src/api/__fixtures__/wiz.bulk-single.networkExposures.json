@@ -1,0 +1,61 @@
+{
+  "url": "/api/wizi/bulk-fetch-single",
+  "status": 200,
+  "httpMethod": "POST",
+  "request": {
+    "queryType": "networkExposures",
+    "subscription": "sub-001",
+    "subscriptionWizId": "a001b001-0000-4000-8000-0000c0de0001",
+    "subscriptionExternalId": "ext-001",
+    "subscriptionName": "sub-001"
+  },
+  "body": {
+    "result": {
+      "nodes": [
+        {
+          "id": "a009b001-0000-4000-8000-0000c0de0001",
+          "sourceIpRange": "192.0.2.0/24",
+          "portRange": "22",
+          "type": "PUBLIC_IP",
+          "exposedEntity": {
+            "name": "example-resource-001",
+            "type": "VIRTUAL_MACHINE"
+          }
+        },
+        {
+          "id": "a009b002-0000-4000-8000-0000c0de0002",
+          "sourceIpRange": "0.0.0.0/0",
+          "portRange": "443",
+          "type": "PUBLIC_IP",
+          "exposedEntity": {
+            "name": "example-resource-002",
+            "type": "VIRTUAL_MACHINE"
+          }
+        },
+        {
+          "id": "a009b003-0000-4000-8000-0000c0de0003",
+          "sourceIpRange": "192.0.2.0/24",
+          "portRange": "3389",
+          "type": "PUBLIC_IP",
+          "exposedEntity": {
+            "name": "example-resource-003",
+            "type": "VIRTUAL_MACHINE"
+          }
+        }
+      ],
+      "totalCount": 3
+    },
+    "resolvedSubscription": {
+      "ids": [
+        "a001b001-0000-4000-8000-0000c0de0001"
+      ],
+      "externalIds": [
+        "ext-001"
+      ],
+      "names": [
+        "sub-001"
+      ]
+    }
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

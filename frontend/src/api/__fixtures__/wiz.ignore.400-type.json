@@ -1,0 +1,13 @@
+{
+  "url": "/api/wizi/ignore-issue",
+  "status": 400,
+  "httpMethod": "POST",
+  "request": {
+    "issueId": "a00db001-0000-4000-8000-0000c0de0001",
+    "queryType": "malwareFindings"
+  },
+  "body": {
+    "error": "Unknown queryType: malwareFindings"
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

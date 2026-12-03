@@ -1,0 +1,102 @@
+{
+  "url": "/api/wizi/issues",
+  "status": 200,
+  "httpMethod": "POST",
+  "request": {
+    "queryType": "hostConfigurationRuleAssessments",
+    "severity": [
+      "CRITICAL",
+      "HIGH"
+    ],
+    "status": [
+      "OPEN",
+      "IN_PROGRESS"
+    ],
+    "subscription": "sub-001"
+  },
+  "body": {
+    "queryType": "hostConfigurationRuleAssessments",
+    "hostConfigurationRuleAssessments": {
+      "nodes": [
+        {
+          "id": "a005b001-0000-4000-8000-0000c0de0001",
+          "severity": "CRITICAL",
+          "result": "FAIL",
+          "status": "OPEN",
+          "rule": {
+            "id": "a032b001-0000-4000-8000-0000c0de0001",
+            "name": "Example finding 001",
+            "description": "Example text",
+            "remediationInstructions": "Example text"
+          },
+          "resource": {
+            "name": "example-resource-001",
+            "nativeType": "virtualMachine",
+            "region": "region-1",
+            "cloudPlatform": "Azure",
+            "subscription": {
+              "id": "a001b001-0000-4000-8000-0000c0de0001",
+              "name": "sub-001",
+              "cloudProvider": "Azure",
+              "externalId": "ext-001"
+            }
+          }
+        },
+        {
+          "id": "a005b002-0000-4000-8000-0000c0de0002",
+          "severity": "HIGH",
+          "result": "FAIL",
+          "status": "OPEN",
+          "rule": {
+            "id": "a032b002-0000-4000-8000-0000c0de0002",
+            "name": "Example finding 002",
+            "description": "Example text",
+            "remediationInstructions": "Example text"
+          },
+          "resource": {
+            "name": "example-resource-002",
+            "nativeType": "virtualMachine",
+            "region": "region-1",
+            "cloudPlatform": "AWS",
+            "subscription": {
+              "id": "a001b002-0000-4000-8000-0000c0de0002",
+              "name": "sub-002",
+              "cloudProvider": "AWS",
+              "externalId": "ext-002"
+            }
+          }
+        },
+        {
+          "id": "a005b003-0000-4000-8000-0000c0de0003",
+          "severity": "MEDIUM",
+          "result": "FAIL",
+          "status": "OPEN",
+          "rule": {
+            "id": "a032b003-0000-4000-8000-0000c0de0003",
+            "name": "Example finding 003",
+            "description": "Example text",
+            "remediationInstructions": "Example text"
+          },
+          "resource": {
+            "name": "example-resource-003",
+            "nativeType": "virtualMachine",
+            "region": "region-1",
+            "cloudPlatform": "GCP",
+            "subscription": {
+              "id": "a001b003-0000-4000-8000-0000c0de0003",
+              "name": "sub-003",
+              "cloudProvider": "GCP",
+              "externalId": "ext-003"
+            }
+          }
+        }
+      ],
+      "totalCount": 3,
+      "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+      }
+    }
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

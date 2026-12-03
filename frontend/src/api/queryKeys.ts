@@ -45,6 +45,12 @@ export const qk = {
   memoryAll: ['memory-all'] as const,
   /** The newest `system.backup` audit event (a filtered audit read, page size 1). */
   lastBackup: ['last-backup'] as const,
+  /** Wiz import (Phase 6): the connection check and the cloud-account list. Fetch / import POSTs are mutations, not cached queries. */
+  wiz: {
+    all: ['wiz'] as const,
+    status: ['wiz', 'status'] as const,
+    subscriptions: ['wiz', 'subscriptions'] as const,
+  },
   library: {
     all: ['library'] as const,
     states: ['library', 'states'] as const,
@@ -100,6 +106,8 @@ export const invalidate = {
   /** A template write: the admin list AND the active list the findings dropdown reads, and the audit log (`template.*` events). */
   templateChanged: (qc: QueryClient): Promise<unknown> =>
     Promise.all([qc.invalidateQueries({ queryKey: qk.adminTemplates }), qc.invalidateQueries({ queryKey: qk.templates }), qc.invalidateQueries({ queryKey: qk.auditAll })]),
+  /** The user asked to re-check Wiz ("retry" on the connection banner, a reconnected session): the status and the account list are stale. Fetching findings changes nothing cached. */
+  wizConnection: (qc: QueryClient): Promise<unknown> => qc.invalidateQueries({ queryKey: qk.wiz.all }),
   /** A saved state / output was uploaded or deleted (no audit event). */
   libraryChanged: (qc: QueryClient): Promise<unknown> => qc.invalidateQueries({ queryKey: qk.library.all }),
   /** A backup was downloaded: it writes a `system.backup` audit event. */

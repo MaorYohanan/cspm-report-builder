@@ -132,6 +132,9 @@ describe('leak guard: every recorded value is one of the synthetic allow-listed 
     /^אין טיוטה לעדכון$/,
     /^יש לפרסם או למחוק את הטיוטה הקיימת לפני יצירת גרסה חדשה$/,
     /^מוצר זה כולל \d+ ממצאים בקטגוריה [A-Z]+\. הניתוח יוגבל ל-150 הממצאים הראשונים בכל קטגוריה כדי למנוע עלויות API מוגזמות וזמן עיבוד ארוך\.$/,
+    // wiz.py (Phase 6): bulk-fetch-single without a subscription, and the ignore-issue answer for network exposures
+    /^יש להזין שם Subscription$/,
+    /^Network Exposures אינם ניתנים להחרגה דרך API\. נהל מ-Wiz Portal\.$/,
   ];
   const SYNTHETIC_HEBREW = new Set(['בינונית', 'המלצה', 'השפעה', 'טקסט', 'ימים', 'לדוגמה', 'ממצא', 'סיבה', 'ראשונה', 'שנייה', 'תיאור']);
 
@@ -173,7 +176,11 @@ describe('leak guard: every recorded value is one of the synthetic allow-listed 
       walk(f.body, (k, v, parent) => {
         if (typeof v !== 'string') return;
         if (k === 'owner' && parent && ('scanFrequency' in parent || 'latestRiskScore' in parent)) expect(v === '' || OWNER.test(v), `${name} owner`).toBe(true);
-        for (const m of v.matchAll(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g)) expect(m[1], `${name} e-mail domain`).toBe('example.com');
+        for (const m of v.matchAll(/([\w.+-]+)@([\w-]+(?:\.[\w-]+)+)/g)) {
+          // Phase 6: the built-in Wiz import filter reads Google's default service-account NAMES, so a synthetic `example-...` one of those domains is allowed.
+          const googleDefault = /^example/.test(m[1] ?? '') && ['developer.gserviceaccount.com', 'appspot.gserviceaccount.com', 'cloudservices.gserviceaccount.com', 'cloudbuild.gserviceaccount.com'].includes(m[2] ?? '');
+          if (!googleDefault) expect(m[2], `${name} e-mail domain`).toBe('example.com');
+        }
         for (const m of v.matchAll(/\d{10,}/g)) expect(m[0], `${name} long digit run`).toMatch(/^0+$/);
       });
     }
@@ -630,9 +637,18 @@ describe('Phase 5: the recorder says what it wrote', () => {
  * allow-list of the synthetic shapes, no real string. It walks a fixture's url, request and body.
  */
 const GUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+/** The synthetic Wiz ids of `frontend/scripts/wiz_fixture_synth.py`: built from counters and marked `c0de`, so no real GUID can match. They are removed before the GUID test. */
+const SYNTHETIC_GUID = /\ba[0-9a-f]{3}b[0-9a-f]{3}-0000-4000-8000-0000c0de[0-9a-f]{4}\b/g;
+const GOOGLE_DEFAULT_DOMAINS = ['developer.gserviceaccount.com', 'appspot.gserviceaccount.com', 'cloudservices.gserviceaccount.com', 'cloudbuild.gserviceaccount.com'];
 function leakProblems(f: Recorded): string[] {
   const out: string[] = [];
-  const SERVER = [/^אין טיוטה לעדכון$/, /^יש לפרסם או למחוק את הטיוטה הקיימת לפני יצירת גרסה חדשה$/, /^מוצר זה כולל \d+ ממצאים בקטגוריה [A-Z]+\. הניתוח יוגבל ל-150 הממצאים הראשונים בכל קטגוריה כדי למנוע עלויות API מוגזמות וזמן עיבוד ארוך\.$/];
+  const SERVER = [
+    /^אין טיוטה לעדכון$/,
+    /^יש לפרסם או למחוק את הטיוטה הקיימת לפני יצירת גרסה חדשה$/,
+    /^מוצר זה כולל \d+ ממצאים בקטגוריה [A-Z]+\. הניתוח יוגבל ל-150 הממצאים הראשונים בכל קטגוריה כדי למנוע עלויות API מוגזמות וזמן עיבוד ארוך\.$/,
+    /^יש להזין שם Subscription$/,
+    /^Network Exposures אינם ניתנים להחרגה דרך API\. נהל מ-Wiz Portal\.$/,
+  ];
   const HE = new Set(['בינונית', 'המלצה', 'השפעה', 'טקסט', 'ימים', 'לדוגמה', 'ממצא', 'סיבה', 'ראשונה', 'שנייה', 'תיאור']);
   const TITLE_RE = /^(Example finding|ממצא לדוגמה)( \d{3}| title)$/i;
   const META_FIXED: Record<string, string> = { orgName: 'Example Org', client: 'Example Client - 000000000000', consultant: 'Example Consultant', teamName: 'Example Team' };
@@ -640,12 +656,12 @@ function leakProblems(f: Recorded): string[] {
   for (const part of [f.body, f.request]) {
     walk(part, (k, v, parent) => {
       if (typeof v !== 'string') return;
-      if (GUID.test(v)) out.push(`guid in ${k}`);
+      if (GUID.test(v.replace(SYNTHETIC_GUID, ''))) out.push(`guid in ${k}`);
       if (/\/subscriptions\/|arn:aws|\.windows\.net|\.onmicrosoft\./i.test(v)) out.push(`cloud resource id in ${k}`);
       if (v.startsWith('data:') && v !== TINY_PNG) out.push(`data url in ${k}`);
-      for (const m of v.matchAll(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g)) if (m[1] !== 'example.com') out.push(`e-mail domain in ${k}`);
+      for (const m of v.matchAll(/([\w.+-]+)@([\w-]+(?:\.[\w-]+)+)/g)) if (m[2] !== 'example.com' && !(/^example/.test(m[1] ?? '') && GOOGLE_DEFAULT_DOMAINS.includes(m[2] ?? ''))) out.push(`e-mail domain in ${k}`);
       for (const m of v.matchAll(/\d{10,}/g)) if (!/^0+$/.test(m[0])) out.push(`digit run in ${k}`);
-      if ((k === 'subscription' || k === '_sourceSubscription' || k === '_sourceSubscriptions') && !SUB_RE.test(v)) out.push(`subscription in ${k}`);
+      if ((k === 'subscription' || k === '_sourceSubscription' || k === '_sourceSubscriptions') && v !== '' && !SUB_RE.test(v)) out.push(`subscription in ${k}`);
       if (k === 'subscriptionIds' && v !== '' && !v.split(/,\s*/).every((s) => SUB_RE.test(s))) out.push('subscriptionIds');
       if (k === 'owner' && parent && 'severity' in parent && v !== '' && !v.split(/,\s*/).every((s) => SUB_RE.test(s))) out.push('finding owner');
       if ((k === 'rule_key' || k === '_ruleKey') && !RULE_KEY.test(v)) out.push(`rule key in ${k}`);
@@ -671,6 +687,10 @@ describe('leak guard (Phase 5): url, request and body of every fixture are synth
   it('the guard FAILS on real-looking values (it is not vacuous) and accepts the synthetic shapes', () => {
     const bad = (body: unknown, request?: unknown): string[] => leakProblems({ url: '/api/products/product-a/memory', status: 200, body, request } as Recorded);
     expect(bad({ owner: '3f6c1d9a-2b7e-4a58-9c41-d0e5a8b7c612', severity: 'high' })).not.toEqual([]);
+    expect(bad({ id: 'a001b001-0000-4000-8000-0000c0de0001' })).toEqual([]); // the synthetic Wiz id shape
+    expect(bad({ id: 'a001b001-0000-4000-8000-0000c0de0001-3f6c1d9a-2b7e-4a58-9c41-d0e5a8b7c612' })).not.toEqual([]); // a real GUID next to one
+    expect(bad({ principal: 'example-compute@developer.gserviceaccount.com' })).toEqual([]);
+    expect(bad({ principal: 'real-name@developer.gserviceaccount.com' })).not.toEqual([]);
     expect(bad({ subscription: 'real-subscription-name' })).not.toEqual([]);
     expect(bad({ _ruleKey: 'configurationfindings|b7e1d2c3-4a5f-4e6d-9c8b-1a2b3c4d5e6f' })).not.toEqual([]);
     expect(bad({ evidence: ['data:image/png;base64,AAAA'] })).not.toEqual([]);
@@ -681,5 +701,187 @@ describe('leak guard (Phase 5): url, request and body of every fixture are synth
     expect(bad({}, { title: 'Real finding title', severity: 'high' })).not.toEqual([]);
     expect(leakProblems({ url: '/api/products/some-real-id/versions', status: 200, body: {} } as Recorded)).not.toEqual([]);
     expect(bad({ owner: 'sub-001, sub-002', severity: 'high', title: 'Example finding 001', _ruleKey: 'configurationfindings|rule-001', evidence: [TINY_PNG] })).toEqual([]);
+  });
+});
+
+/* ------------------------------------------------------------------ Phase 6: Wiz routes (HAND-BUILT synthetic fixtures; Wiz cannot be recorded) */
+/*
+ * `wiz.*` fixtures come from `frontend/scripts/wiz_fixture_synth.py` (`--check` says whether they are current), not from a recording: the envelopes follow
+ * backend/routes/wiz.py, the node field lists follow backend/graphql/queries.py (`lib/wiz/nodes.contract.test.ts` parses that file). No real Wiz data exists
+ * in the repo, so the guard below is an allow-list of the synthetic vocabulary, like the other leak guards.
+ */
+const WIZ_TYPES = [
+  'issues',
+  'configurationFindings',
+  'vulnerabilityFindings',
+  'hostConfigurationRuleAssessments',
+  'dataFindingsV2',
+  'secretInstances',
+  'excessiveAccessFindings',
+  'networkExposures',
+  'inventoryFindings',
+  'endOfLifeFindings',
+  'softwareSupplyChainFindings',
+  'malwareFindings',
+] as const;
+const wizNames = (): string[] => fixtureNames().filter((n) => n.startsWith('wiz.'));
+
+describe('Phase 6: Wiz route envelopes match the raw types (backend/routes/wiz.py)', () => {
+  it('48 hand-built fixtures: each says it is hand-built (`source`), none claims to be recorded (`method`), POSTs say `httpMethod` + `request`', () => {
+    const names = wizNames();
+    expect(names).toHaveLength(48);
+    for (const n of names) {
+      const f = rec(n) as Recorded & { httpMethod?: string };
+      expect(f.source, n).toMatch(/^hand-built/);
+      expect(f.method, n).toBeUndefined();
+      expect(f.url, n).toMatch(/^\/api\/wizi\/(status|subscriptions|issues|bulk-fetch-single|find-by-id|ignore-issue)$/);
+      if (f.url !== '/api/wizi/status' && f.url !== '/api/wizi/subscriptions') {
+        expect(f.httpMethod, n).toBe('POST');
+        expect(f.request, n).toBeDefined();
+      } else expect(f.httpMethod, n).toBeUndefined();
+    }
+  });
+
+  it('/status is ALWAYS 200: connected {enabled, totalIssues}, not configured {enabled:false}, connection failed {enabled:false, error}', () => {
+    for (const n of ['wiz.status.connected', 'wiz.status.not-configured', 'wiz.status.unreachable']) expect(rec(n).status).toBe(200);
+    expect(keys(bodyOf('wiz.status.connected'))).toEqual(['enabled', 'totalIssues']);
+    expect(keys(bodyOf('wiz.status.not-configured'))).toEqual(['enabled']);
+    expect(keys(bodyOf('wiz.status.unreachable'))).toEqual(['enabled', 'error']);
+  });
+
+  it('/subscriptions: {subscriptions: [{id, name, cloudProvider, externalId}]}; 501 / 502 carry {error}', () => {
+    const rows = bodyOf<{ subscriptions: Array<Record<string, unknown>> }>('wiz.subscriptions');
+    expect(keys(rows)).toEqual(['subscriptions']);
+    expect(rows.subscriptions.length).toBeGreaterThanOrEqual(3);
+    for (const r of rows.subscriptions) expect(keys(r)).toEqual(sorted(['id', 'name', 'cloudProvider', 'externalId']));
+    expect(new Set(rows.subscriptions.map((r) => r.cloudProvider))).toEqual(new Set(['Azure', 'AWS', 'GCP']));
+    expect([rec('wiz.subscriptions.501').status, rec('wiz.subscriptions.502').status]).toEqual([501, 502]);
+    for (const n of ['wiz.subscriptions.501', 'wiz.subscriptions.502']) expect(keys(bodyOf(n))).toEqual(['error']);
+  });
+
+  it('/issues: {queryType, <queryType>: {nodes, totalCount, pageInfo}} for each of the 12 types (the root key IS the queryType, endOfLifeFindings included)', () => {
+    for (const qt of WIZ_TYPES) {
+      const b = bodyOf<Record<string, { nodes: unknown[]; totalCount: number; pageInfo: Record<string, unknown> }>>(`wiz.issues.${qt}`);
+      expect(keys(b), qt).toEqual(sorted(['queryType', qt]));
+      expect((b as unknown as { queryType: string }).queryType).toBe(qt);
+      const page = b[qt]!;
+      expect(keys(page), qt).toEqual(['nodes', 'pageInfo', 'totalCount']);
+      expect(page.totalCount, qt).toBe(page.nodes.length);
+      expect(page.pageInfo, qt).toEqual({ hasNextPage: false, endCursor: null }); // the route fetches ALL pages: hasNextPage is false (plan A7)
+      expect(rec(`wiz.issues.${qt}`).status).toBe(200);
+    }
+  });
+
+  it('/issues: `warning` appears only when the subscription text matched nothing; 501 and 502 shapes', () => {
+    expect(keys(bodyOf('wiz.issues.unresolved-scope'))).toEqual(sorted(['queryType', 'issues', 'warning']));
+    expect(keys(bodyOf('wiz.issues.501'))).toEqual(['error']);
+    expect(keys(bodyOf('wiz.issues.502'))).toEqual(['details', 'error']);
+    expect([rec('wiz.issues.501').status, rec('wiz.issues.502').status]).toEqual([501, 502]);
+  });
+
+  it('/bulk-fetch-single: {result: {nodes, totalCount}, resolvedSubscription: {ids, externalIds, names}} for each type; the error cases and their statuses', () => {
+    for (const qt of [...WIZ_TYPES, 'unresolved'] as const) {
+      const b = bodyOf<{ result: Record<string, unknown>; resolvedSubscription: Record<string, unknown[]> }>(`wiz.bulk-single.${qt}`);
+      expect(keys(b), qt).toEqual(['resolvedSubscription', 'result']);
+      expect(keys(b.result), qt).toEqual(['nodes', 'totalCount']);
+      expect(keys(b.resolvedSubscription), qt).toEqual(['externalIds', 'ids', 'names']);
+    }
+    const unresolved = bodyOf<{ resolvedSubscription: Record<string, unknown[]> }>('wiz.bulk-single.unresolved').resolvedSubscription;
+    expect([unresolved.ids, unresolved.externalIds, unresolved.names]).toEqual([[], [], []]);
+    const status = (n: string): number => rec(`wiz.bulk-single.${n}`).status;
+    expect([status('400-no-subscription'), status('400-bad-type'), status('501'), status('502'), status('500')]).toEqual([400, 400, 501, 502, 500]);
+    for (const n of ['400-no-subscription', '400-bad-type', '501', '502', '500']) expect(keys(bodyOf(`wiz.bulk-single.${n}`)), n).toEqual(['error']);
+  });
+
+  it('/find-by-id: a page {queryType, nodes, total, page, pageSize, hasMore}, a single hit with total 1, 404 {error, id}, 400 {error}', () => {
+    const shape = sorted(['queryType', 'nodes', 'total', 'page', 'pageSize', 'hasMore']);
+    for (const n of ['wiz.find-by-id.paged', 'wiz.find-by-id.single']) expect(keys(bodyOf(n)), n).toEqual(shape);
+    expect(bodyOf<{ hasMore: boolean; total: number }>('wiz.find-by-id.paged')).toMatchObject({ hasMore: true, total: 5 });
+    expect(bodyOf<{ hasMore: boolean; total: number }>('wiz.find-by-id.single')).toMatchObject({ hasMore: false, total: 1 });
+    expect(keys(bodyOf('wiz.find-by-id.404'))).toEqual(['error', 'id']);
+    expect(keys(bodyOf('wiz.find-by-id.400'))).toEqual(['error']);
+    expect([rec('wiz.find-by-id.404').status, rec('wiz.find-by-id.400').status]).toEqual([404, 400]);
+  });
+
+  it('/ignore-issue: {success, issueId}, {notSupported, queryType, message} (200), 400 for a bad UUID / type (malware), 502', () => {
+    expect(keys(bodyOf('wiz.ignore.ok'))).toEqual(['issueId', 'success']);
+    expect(keys(bodyOf('wiz.ignore.not-supported'))).toEqual(['message', 'notSupported', 'queryType']);
+    expect(rec('wiz.ignore.not-supported').status).toBe(200);
+    expect([rec('wiz.ignore.400-uuid').status, rec('wiz.ignore.400-type').status, rec('wiz.ignore.502').status]).toEqual([400, 400, 502]);
+    expect(keys(bodyOf('wiz.ignore.400-uuid'))).toEqual(['error']);
+    expect(keys(bodyOf('wiz.ignore.502'))).toEqual(['details', 'error']);
+    expect((rec('wiz.ignore.400-type').request as { queryType: string }).queryType).toBe('malwareFindings'); // malware is rejected by the route (not ignorable)
+  });
+});
+
+/** The vocabulary of the synthetic Wiz fixtures. A string that is none of these is a leak (or a new shape to review). */
+const WIZ_ALLOWED: RegExp[] = [
+  /^Example (finding|text|project|classifier|framework|category|malware)( \d{3})?$/,
+  /^example-[a-z0-9-]+$/, // resources, packages, provider ids, runtimes
+  /^sub-\d{3}$/,
+  /^ext-\d{3}$/,
+  /^EX-\d{3}$/,
+  /^a[0-9a-f]{3}b[0-9a-f]{3}-0000-4000-8000-0000c0de[0-9a-f]{4}$/, // synthetic ids (marked c0de)
+  /^[A-Z][A-Z0-9_]*$/, // Wiz enums: CRITICAL, OPEN, FAIL, VIRTUAL_MACHINE ...
+  /^(Azure|AWS|GCP)$/,
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/,
+  /^CVE-2026-\d{4}$/,
+  /^End of life: example-runtime$/,
+  /^\d+(\.\d+)*$/,
+  /^region-1$/,
+  new RegExp(`^(?:${[...WIZ_TYPES, 'virtualMachine', 'bucket', 'pod', 'repositoryFile', 'payments'].join('|')})$`), // the queryType values, the nativeTypes, the pod namespace
+  /^ExampleFamily$/,
+  /^(?:192\.0\.2\.0\/24|0\.0\.0\.0\/0)$/,
+  /^https:\/\/example\.invalid\/clusters\/example-cluster-001\/pod\/payments\/example-resource-\d{3}$/,
+  /^src\/example\/key-\d{3}\.pem$/,
+  /^\/tmp\/example-\d{3}\.bin$/,
+  /^[a-f]+\d?$/, // the md5 / sha256 stand-ins: letters and one digit
+  /^(?:projects\/example-project-001\/serviceAccounts\/)?example-compute@developer\.gserviceaccount\.com$/,
+  /^svc-001@example\.com$/,
+  /^Wizi integration not configured$/,
+  /^Internal error$/,
+  /^Wizi? API error: \d{3}$/,
+  /^Upstream Wiz API error$/,
+  /^Invalid query type: nonsense$/,
+  /^Subscription 'sub-\d{3}' not found in cloud accounts\. Results may be unfiltered\.$/,
+  /^Finding not found$/,
+  /^nothing-here$/,
+  /^nonsense$/,
+  /^$/, // an empty request field (no subscription)
+  /^No finding ID provided$/,
+  /^issueId must be a valid UUID$/,
+  /^not-a-uuid$/,
+  /^Unknown queryType: malwareFindings$/,
+  /^Connection failed$/,
+  /^EX-\d{3}$/,
+];
+const WIZ_HEBREW_SENTENCES = [/^יש להזין שם Subscription$/, /^Network Exposures אינם ניתנים להחרגה דרך API\. נהל מ-Wiz Portal\.$/];
+
+function wizLeaks(f: Recorded): string[] {
+  const out: string[] = [];
+  for (const part of [f.body, f.request]) {
+    walk(part, (k, v) => {
+      if (typeof v !== 'string') return;
+      if (WIZ_HEBREW_SENTENCES.some((re) => re.test(v))) return;
+      if (!WIZ_ALLOWED.some((re) => re.test(v))) out.push(`${k}: ${v.length} chars`); // the guard never prints a (possibly real) value
+    });
+  }
+  return out;
+}
+
+describe('leak guard (Phase 6): every string of every wiz.* fixture is synthetic vocabulary', () => {
+  it('no string outside the allow-list (and the two whole server sentences)', () => {
+    for (const n of wizNames()) expect(wizLeaks(rec(n)), n).toEqual([]);
+  });
+
+  it('the guard FAILS on real-looking Wiz values (it is not vacuous)', () => {
+    const bad = (body: unknown): string[] => wizLeaks({ url: '/api/wizi/issues', status: 200, body } as Recorded);
+    expect(bad({ name: 'Storage account allows public blob access' })).not.toEqual([]);
+    expect(bad({ id: '3f6c1d9a-2b7e-4a58-9c41-d0e5a8b7c612' })).not.toEqual([]);
+    expect(bad({ name: 'prod-payments-subscription' })).not.toEqual([]);
+    expect(bad({ principal: 'svc-real@corp.example.org' })).not.toEqual([]);
+    expect(bad({ principal: 'real-compute@developer.gserviceaccount.com' })).not.toEqual([]);
+    expect(bad({ providerId: 'arn:aws:eks:us-east-1:123456789012:cluster/real/pod/ns/pod-1' })).not.toEqual([]);
+    expect(bad({ name: 'Example finding 001', id: 'a003b001-0000-4000-8000-0000c0de0001', severity: 'HIGH' })).toEqual([]);
   });
 });

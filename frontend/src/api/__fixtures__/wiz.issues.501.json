@@ -1,0 +1,12 @@
+{
+  "url": "/api/wizi/issues",
+  "status": 501,
+  "httpMethod": "POST",
+  "request": {
+    "queryType": "issues"
+  },
+  "body": {
+    "error": "Wizi integration not configured"
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

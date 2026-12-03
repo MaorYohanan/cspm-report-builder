@@ -1,0 +1,85 @@
+{
+  "url": "/api/wizi/bulk-fetch-single",
+  "status": 200,
+  "httpMethod": "POST",
+  "request": {
+    "queryType": "softwareSupplyChainFindings",
+    "subscription": "sub-001",
+    "subscriptionWizId": "a001b001-0000-4000-8000-0000c0de0001",
+    "subscriptionExternalId": "ext-001",
+    "subscriptionName": "sub-001"
+  },
+  "body": {
+    "result": {
+      "nodes": [
+        {
+          "id": "a00cb001-0000-4000-8000-0000c0de0001",
+          "severity": "CRITICAL",
+          "status": "OPEN",
+          "name": "Example finding 001",
+          "packageName": "example-package-001",
+          "packageVersion": "1.0.0",
+          "resource": {
+            "id": "a078b001-0000-4000-8000-0000c0de0001",
+            "type": "REPOSITORY",
+            "name": "example-resource-001",
+            "subscription": {
+              "name": "sub-001",
+              "externalId": "ext-001",
+              "cloudProvider": "Azure"
+            }
+          }
+        },
+        {
+          "id": "a00cb002-0000-4000-8000-0000c0de0002",
+          "severity": "HIGH",
+          "status": "OPEN",
+          "name": "Example finding 002",
+          "packageName": "example-package-002",
+          "packageVersion": "1.1.0",
+          "resource": {
+            "id": "a078b002-0000-4000-8000-0000c0de0002",
+            "type": "REPOSITORY",
+            "name": "example-resource-002",
+            "subscription": {
+              "name": "sub-002",
+              "externalId": "ext-002",
+              "cloudProvider": "AWS"
+            }
+          }
+        },
+        {
+          "id": "a00cb003-0000-4000-8000-0000c0de0003",
+          "severity": "MEDIUM",
+          "status": "OPEN",
+          "name": "Example finding 003",
+          "packageName": "example-package-003",
+          "packageVersion": "1.2.0",
+          "resource": {
+            "id": "a078b003-0000-4000-8000-0000c0de0003",
+            "type": "REPOSITORY",
+            "name": "example-resource-003",
+            "subscription": {
+              "name": "sub-003",
+              "externalId": "ext-003",
+              "cloudProvider": "GCP"
+            }
+          }
+        }
+      ],
+      "totalCount": 3
+    },
+    "resolvedSubscription": {
+      "ids": [
+        "a001b001-0000-4000-8000-0000c0de0001"
+      ],
+      "externalIds": [
+        "ext-001"
+      ],
+      "names": [
+        "sub-001"
+      ]
+    }
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

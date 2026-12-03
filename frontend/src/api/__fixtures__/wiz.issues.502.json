@@ -1,0 +1,13 @@
+{
+  "url": "/api/wizi/issues",
+  "status": 502,
+  "httpMethod": "POST",
+  "request": {
+    "queryType": "issues"
+  },
+  "body": {
+    "error": "Wizi API error: 503",
+    "details": "Example text"
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

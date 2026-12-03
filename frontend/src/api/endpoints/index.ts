@@ -56,6 +56,16 @@ import type {
   UserWriteResponse,
   VersionDetailRaw,
   VersionSummaryRaw,
+  WizBulkSingleRequest,
+  WizBulkSingleResponse,
+  WizFindByIdRequest,
+  WizFindByIdResponse,
+  WizIgnoreRequest,
+  WizIgnoreResponse,
+  WizIssuesRequest,
+  WizIssuesResponse,
+  WizStatusRaw,
+  WizSubscriptionsResponse,
 } from '../types';
 
 const seg = encodeURIComponent;
@@ -184,3 +194,19 @@ export const downloadState = (id: string, signal?: AbortSignal): Promise<Downloa
 export const downloadOutput = (filename: string, signal?: AbortSignal): Promise<DownloadedFile> => apiDownload(`/api/download-output/${seg(filename)}`, signal ? { signal } : {}, filename);
 export const deleteState = (id: string): Promise<DeleteFileResponse> => apiFetch<DeleteFileResponse>(`/api/delete-state/${seg(id)}`, { method: 'DELETE' });
 export const deleteOutput = (filename: string): Promise<DeleteFileResponse> => apiFetch<DeleteFileResponse>(`/api/delete-output/${seg(filename)}`, { method: 'DELETE' });
+
+/* ------------------------------------------------------------------ Wiz import (backend/routes/wiz.py; every POST counts toward the 30 / 60 s limiter) */
+const wizPost = <T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> => apiFetch<T>(path, { method: 'POST', body, ...(signal ? { signal } : {}) });
+
+/** viewer. ALWAYS 200, and a live Wiz GraphQL call: `{enabled, totalIssues}` | `{enabled: false}` (not configured) | `{enabled: false, error}` (connection failed). Not a free probe. */
+export const getWizStatus = (signal?: AbortSignal): Promise<WizStatusRaw> => apiGet<WizStatusRaw>('/api/wizi/status', undefined, signal);
+/** editor. Every cloud account (all pages, no search). 501 Wiz not configured, 502 Wiz failed. A GET: not counted by the limiter. */
+export const listWizSubscriptions = (signal?: AbortSignal): Promise<WizSubscriptionsResponse> => apiGet<WizSubscriptionsResponse>('/api/wizi/subscriptions', undefined, signal);
+/** editor. A filtered query of ONE type; the route fetches ALL pages (`first` is ignored without a cursor, so it is never sent). 501, 502, 429 (limiter). */
+export const wizIssues = (body: WizIssuesRequest, signal?: AbortSignal): Promise<WizIssuesResponse> => wizPost<WizIssuesResponse>('/api/wizi/issues', body, signal);
+/** editor. One stage of the bulk run (server-fixed filter). 400 (no subscription / unknown type), 501, 502 (Wiz unreachable), 500 (anything else), 429. */
+export const wizBulkFetchSingle = (body: WizBulkSingleRequest, signal?: AbortSignal): Promise<WizBulkSingleResponse> => wizPost<WizBulkSingleResponse>('/api/wizi/bulk-fetch-single', body, signal);
+/** editor. A finding by Wiz id / rule id / short id / text. 404 `Finding not found` when nothing matches, 400 without an id. */
+export const wizFindById = (body: WizFindByIdRequest, signal?: AbortSignal): Promise<WizFindByIdResponse> => wizPost<WizFindByIdResponse>('/api/wizi/find-by-id', body, signal);
+/** editor. Sets the Wiz status to REJECTED. 400 (bad UUID / type, malware included), 200 `{notSupported}` for network exposures, 502 Wiz error. */
+export const wizIgnoreIssue = (body: WizIgnoreRequest, signal?: AbortSignal): Promise<WizIgnoreResponse> => wizPost<WizIgnoreResponse>('/api/wizi/ignore-issue', body, signal);

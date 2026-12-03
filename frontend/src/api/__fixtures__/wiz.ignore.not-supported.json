@@ -1,0 +1,15 @@
+{
+  "url": "/api/wizi/ignore-issue",
+  "status": 200,
+  "httpMethod": "POST",
+  "request": {
+    "issueId": "a009b001-0000-4000-8000-0000c0de0001",
+    "queryType": "networkExposures"
+  },
+  "body": {
+    "notSupported": true,
+    "queryType": "networkExposures",
+    "message": "Network Exposures אינם ניתנים להחרגה דרך API. נהל מ-Wiz Portal."
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

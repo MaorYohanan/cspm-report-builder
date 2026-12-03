@@ -1,0 +1,87 @@
+{
+  "url": "/api/wizi/issues",
+  "status": 200,
+  "httpMethod": "POST",
+  "request": {
+    "queryType": "dataFindingsV2",
+    "severity": [
+      "CRITICAL",
+      "HIGH"
+    ],
+    "status": [
+      "OPEN",
+      "IN_PROGRESS"
+    ],
+    "subscription": "sub-001"
+  },
+  "body": {
+    "queryType": "dataFindingsV2",
+    "dataFindingsV2": {
+      "nodes": [
+        {
+          "id": "a006b001-0000-4000-8000-0000c0de0001",
+          "name": "Example finding 001",
+          "severity": "CRITICAL",
+          "status": "OPEN",
+          "dataClassifier": {
+            "name": "Example classifier",
+            "category": "PII"
+          },
+          "graphEntity": {
+            "name": "example-resource-001",
+            "type": "BUCKET"
+          },
+          "cloudAccount": {
+            "name": "sub-001",
+            "cloudProvider": "Azure",
+            "externalId": "ext-001"
+          }
+        },
+        {
+          "id": "a006b002-0000-4000-8000-0000c0de0002",
+          "name": "Example finding 002",
+          "severity": "HIGH",
+          "status": "OPEN",
+          "dataClassifier": {
+            "name": "Example classifier",
+            "category": "PII"
+          },
+          "graphEntity": {
+            "name": "example-resource-002",
+            "type": "BUCKET"
+          },
+          "cloudAccount": {
+            "name": "sub-002",
+            "cloudProvider": "AWS",
+            "externalId": "ext-002"
+          }
+        },
+        {
+          "id": "a006b003-0000-4000-8000-0000c0de0003",
+          "name": "Example finding 003",
+          "severity": "MEDIUM",
+          "status": "OPEN",
+          "dataClassifier": {
+            "name": "Example classifier",
+            "category": "PII"
+          },
+          "graphEntity": {
+            "name": "example-resource-003",
+            "type": "BUCKET"
+          },
+          "cloudAccount": {
+            "name": "sub-003",
+            "cloudProvider": "GCP",
+            "externalId": "ext-003"
+          }
+        }
+      ],
+      "totalCount": 3,
+      "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+      }
+    }
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

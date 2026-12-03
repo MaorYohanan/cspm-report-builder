@@ -34,14 +34,19 @@ export interface MemoryWrite {
   ruleKey?: string | undefined;
 }
 
+export type MemoryRemoveMarker = 'stale_dropped' | 'consumed';
+
 export interface MemoryRemove {
   subscription: string;
   title: string;
   ruleKey?: string | undefined;
   /** Pipeline fan-out only: also clear the sibling entries of the same rule (legacy `clear_siblings`). */
   clearSiblings?: boolean | undefined;
-  /** `?reason=stale_dropped`: the stale-memory strip drops an entry that matched nothing at scan time. */
-  marker?: 'stale_dropped' | undefined;
+  /**
+   * The system marker of an automatic removal (`?reason=...`, the server audits it): `stale_dropped` = the stale-memory strip drops an entry that matched nothing at
+   * scan time; `consumed` = the Wiz import used a temporary exception entry up (`exception.temporary_consumed`: a temp exception lives for ONE report).
+   */
+  marker?: MemoryRemoveMarker | undefined;
 }
 
 export interface MemoryPort {

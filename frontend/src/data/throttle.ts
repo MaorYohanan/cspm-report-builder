@@ -1,4 +1,5 @@
 import { isApiError, type ApiError, type ApiErrorKind } from '../api/errors';
+import { CallBudget } from './aiEnrich';
 
 /**
  * Bulk writes of the governance / library screens (delete files, toggle rules, remove memory entries): the API has no bulk calls and the
@@ -96,6 +97,16 @@ export async function mapLimited<I, R>(items: readonly I[], limit: number, worke
   await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, lane));
   return out;
 }
+
+/**
+ * The app-wide budget of MUTATING requests (POST / PUT / PATCH / DELETE): the server counts 30 per 60 s per IP across every route (`app.py` limiter), and the
+ * Wiz import alone sends a POST per fetch (11 for one bulk run). One module-level instance, so two screens cannot both think they have the whole minute.
+ * The cap is lower than the server's so a few memory writes, version saves and AI calls of the user still fit. `acquire` waits for a slot and records it; after
+ * a 429 call `saturate()`. Reads (GET) never use it. It only knows about the callers that go through it: other writers still count on the server.
+ */
+export const MUTATE_MAX_PER_MINUTE = 24;
+export const MUTATE_WINDOW_MS = 60_000;
+export const mutateBudget = new CallBudget(MUTATE_MAX_PER_MINUTE, MUTATE_WINDOW_MS);
 
 /** What a bulk action of a hook reports to its screen (`I` = the item type the screen passed in). */
 export interface BulkOutcome<I> {

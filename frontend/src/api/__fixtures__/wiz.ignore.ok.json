@@ -1,0 +1,15 @@
+{
+  "url": "/api/wizi/ignore-issue",
+  "status": 200,
+  "httpMethod": "POST",
+  "request": {
+    "issueId": "a002b001-0000-4000-8000-0000c0de0001",
+    "queryType": "issues",
+    "reason": "Example text"
+  },
+  "body": {
+    "success": true,
+    "issueId": "a002b001-0000-4000-8000-0000c0de0001"
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

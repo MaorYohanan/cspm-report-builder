@@ -1,0 +1,164 @@
+{
+  "url": "/api/wizi/bulk-fetch-single",
+  "status": 200,
+  "httpMethod": "POST",
+  "request": {
+    "queryType": "issues",
+    "subscription": "sub-404"
+  },
+  "body": {
+    "result": {
+      "nodes": [
+        {
+          "id": "a002b001-0000-4000-8000-0000c0de0001",
+          "control": {
+            "id": "a014b001-0000-4000-8000-0000c0de0001",
+            "name": "Example finding 001"
+          },
+          "sourceRules": [
+            {
+              "id": "a015b001-0000-4000-8000-0000c0de0001",
+              "name": "Example finding 001",
+              "description": "Example text"
+            }
+          ],
+          "severity": "CRITICAL",
+          "status": "OPEN",
+          "description": "Example text",
+          "projects": [
+            {
+              "id": "a016b001-0000-4000-8000-0000c0de0001",
+              "name": "Example project"
+            }
+          ],
+          "cloudAccounts": [
+            {
+              "id": "a001b001-0000-4000-8000-0000c0de0001",
+              "name": "sub-001",
+              "cloudProvider": "Azure",
+              "externalId": "ext-001"
+            }
+          ],
+          "entitySnapshot": {
+            "name": "example-resource-001",
+            "type": "VIRTUAL_MACHINE",
+            "cloudPlatform": "Azure",
+            "region": "region-1",
+            "subscriptionName": "sub-001",
+            "subscriptionExternalId": "ext-001",
+            "nativeType": "virtualMachine",
+            "tags": null,
+            "providerId": "example-provider-id-001",
+            "kubernetesNamespaceName": null
+          },
+          "notes": [
+            {
+              "text": "Example text"
+            }
+          ],
+          "createdAt": "2026-11-10T08:00:00Z",
+          "updatedAt": "2026-11-20T08:00:00Z"
+        },
+        {
+          "id": "a002b002-0000-4000-8000-0000c0de0002",
+          "control": {
+            "id": "a014b002-0000-4000-8000-0000c0de0002",
+            "name": "Example finding 002"
+          },
+          "sourceRules": [
+            {
+              "id": "a015b002-0000-4000-8000-0000c0de0002",
+              "name": "Example finding 002",
+              "description": "Example text"
+            }
+          ],
+          "severity": "HIGH",
+          "status": "IN_PROGRESS",
+          "description": "Example text",
+          "projects": [
+            {
+              "id": "a016b001-0000-4000-8000-0000c0de0001",
+              "name": "Example project"
+            }
+          ],
+          "cloudAccounts": [
+            {
+              "id": "a001b002-0000-4000-8000-0000c0de0002",
+              "name": "sub-002",
+              "cloudProvider": "AWS",
+              "externalId": "ext-002"
+            }
+          ],
+          "entitySnapshot": {
+            "name": "example-resource-002",
+            "type": "VIRTUAL_MACHINE",
+            "cloudPlatform": "AWS",
+            "region": "region-1",
+            "subscriptionName": "sub-002",
+            "subscriptionExternalId": "ext-002",
+            "nativeType": "virtualMachine",
+            "tags": null,
+            "providerId": "example-provider-id-002",
+            "kubernetesNamespaceName": null
+          },
+          "notes": [],
+          "createdAt": "2026-11-11T08:00:00Z",
+          "updatedAt": "2026-11-21T08:00:00Z"
+        },
+        {
+          "id": "a002b003-0000-4000-8000-0000c0de0003",
+          "control": {
+            "id": "a014b003-0000-4000-8000-0000c0de0003",
+            "name": "Example finding 003"
+          },
+          "sourceRules": [
+            {
+              "id": "a015b003-0000-4000-8000-0000c0de0003",
+              "name": "Example finding 003",
+              "description": "Example text"
+            }
+          ],
+          "severity": "MEDIUM",
+          "status": "OPEN",
+          "description": "Example text",
+          "projects": [
+            {
+              "id": "a016b001-0000-4000-8000-0000c0de0001",
+              "name": "Example project"
+            }
+          ],
+          "cloudAccounts": [
+            {
+              "id": "a001b003-0000-4000-8000-0000c0de0003",
+              "name": "sub-003",
+              "cloudProvider": "GCP",
+              "externalId": "ext-003"
+            }
+          ],
+          "entitySnapshot": {
+            "name": "example-resource-003",
+            "type": "POD",
+            "cloudPlatform": "GCP",
+            "region": "region-1",
+            "subscriptionName": "sub-003",
+            "subscriptionExternalId": "ext-003",
+            "nativeType": "pod",
+            "tags": null,
+            "providerId": "https://example.invalid/clusters/example-cluster-001/pod/payments/example-resource-003",
+            "kubernetesNamespaceName": "payments"
+          },
+          "notes": [],
+          "createdAt": "2026-11-12T08:00:00Z",
+          "updatedAt": "2026-11-22T08:00:00Z"
+        }
+      ],
+      "totalCount": 3
+    },
+    "resolvedSubscription": {
+      "ids": [],
+      "externalIds": [],
+      "names": []
+    }
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

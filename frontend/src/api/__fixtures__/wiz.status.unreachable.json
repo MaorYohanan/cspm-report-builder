@@ -1,0 +1,9 @@
+{
+  "url": "/api/wizi/status",
+  "status": 200,
+  "body": {
+    "enabled": false,
+    "error": "Connection failed"
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

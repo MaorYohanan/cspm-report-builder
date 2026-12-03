@@ -83,7 +83,35 @@ export class CallBudget {
   reset(): void {
     this.stamps = [];
   }
+  /** The server just answered 429: whatever this count says, the window is full as of `now` (the next call waits until the oldest stamp leaves it). */
+  saturate(now: number = Date.now()): void {
+    this.prune(now);
+    while (this.stamps.length < this.max) this.stamps.push(now);
+  }
+  /**
+   * Waits until a call may go out, then RECORDS it, so callers cannot race past the cap. Resolves with the milliseconds waited (0 = no wait).
+   * Rejects with an `AbortError` when `signal` aborts while waiting (nothing is recorded then). `onWait(ms)` fires before each pause (a "waiting" notice).
+   */
+  async acquire(opts: { signal?: AbortSignal; onWait?: (ms: number) => void; sleep?: (ms: number, signal: AbortSignal) => Promise<void>; now?: () => number } = {}): Promise<number> {
+    const now = opts.now ?? Date.now;
+    const sleep = opts.sleep ?? abortableSleep;
+    const never = new AbortController().signal;
+    let waited = 0;
+    for (;;) {
+      if (opts.signal?.aborted) throw abortError();
+      const wait = this.waitMs(now());
+      if (wait === 0) {
+        this.record(now());
+        return waited;
+      }
+      opts.onWait?.(wait);
+      await sleep(wait, opts.signal ?? never);
+      waited += wait;
+    }
+  }
 }
+
+const abortError = (): Error => Object.assign(new Error('Aborted'), { name: 'AbortError' });
 
 export const aiBudget = new CallBudget();
 

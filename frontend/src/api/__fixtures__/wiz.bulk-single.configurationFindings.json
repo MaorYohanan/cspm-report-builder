@@ -1,0 +1,139 @@
+{
+  "url": "/api/wizi/bulk-fetch-single",
+  "status": 200,
+  "httpMethod": "POST",
+  "request": {
+    "queryType": "configurationFindings",
+    "subscription": "sub-001",
+    "subscriptionWizId": "a001b001-0000-4000-8000-0000c0de0001",
+    "subscriptionExternalId": "ext-001",
+    "subscriptionName": "sub-001"
+  },
+  "body": {
+    "result": {
+      "nodes": [
+        {
+          "id": "a003b001-0000-4000-8000-0000c0de0001",
+          "name": "Example finding 001",
+          "severity": "CRITICAL",
+          "result": "FAIL",
+          "status": "OPEN",
+          "rule": {
+            "id": "a01eb001-0000-4000-8000-0000c0de0001",
+            "name": "Example finding 001",
+            "shortId": "EX-001",
+            "description": "Example text",
+            "remediationInstructions": "Example text"
+          },
+          "resource": {
+            "name": "example-resource-001",
+            "type": "BUCKET",
+            "region": "region-1",
+            "nativeType": "bucket",
+            "providerId": "example-provider-id-001",
+            "subscription": {
+              "id": "a001b001-0000-4000-8000-0000c0de0001",
+              "name": "sub-001",
+              "cloudProvider": "Azure",
+              "externalId": "ext-001"
+            }
+          },
+          "securitySubCategories": [
+            {
+              "title": "Example category",
+              "category": {
+                "name": "Example framework"
+              }
+            }
+          ],
+          "analyzedAt": "2026-11-10T09:00:00Z"
+        },
+        {
+          "id": "a003b002-0000-4000-8000-0000c0de0002",
+          "name": "Example finding 002",
+          "severity": "HIGH",
+          "result": "FAIL",
+          "status": "OPEN",
+          "rule": {
+            "id": "a01eb002-0000-4000-8000-0000c0de0002",
+            "name": "Example finding 002",
+            "shortId": "EX-002",
+            "description": "Example text",
+            "remediationInstructions": "Example text"
+          },
+          "resource": {
+            "name": "example-resource-002",
+            "type": "POD",
+            "region": "region-1",
+            "nativeType": "pod",
+            "providerId": "https://example.invalid/clusters/example-cluster-001/pod/payments/example-resource-002",
+            "subscription": {
+              "id": "a001b002-0000-4000-8000-0000c0de0002",
+              "name": "sub-002",
+              "cloudProvider": "AWS",
+              "externalId": "ext-002"
+            }
+          },
+          "securitySubCategories": [
+            {
+              "title": "Example category",
+              "category": {
+                "name": "Example framework"
+              }
+            }
+          ],
+          "analyzedAt": "2026-11-11T09:00:00Z"
+        },
+        {
+          "id": "a003b003-0000-4000-8000-0000c0de0003",
+          "name": "Example finding 003",
+          "severity": "MEDIUM",
+          "result": "PASS",
+          "status": "OPEN",
+          "rule": {
+            "id": "a01eb001-0000-4000-8000-0000c0de0001",
+            "name": "Example finding 001",
+            "shortId": "EX-001",
+            "description": "Example text",
+            "remediationInstructions": "Example text"
+          },
+          "resource": {
+            "name": "example-resource-003",
+            "type": "BUCKET",
+            "region": "region-1",
+            "nativeType": "bucket",
+            "providerId": "example-provider-id-003",
+            "subscription": {
+              "id": "a001b003-0000-4000-8000-0000c0de0003",
+              "name": "sub-003",
+              "cloudProvider": "GCP",
+              "externalId": "ext-003"
+            }
+          },
+          "securitySubCategories": [
+            {
+              "title": "Example category",
+              "category": {
+                "name": "Example framework"
+              }
+            }
+          ],
+          "analyzedAt": "2026-11-12T09:00:00Z"
+        }
+      ],
+      "totalCount": 3
+    },
+    "resolvedSubscription": {
+      "ids": [
+        "a001b001-0000-4000-8000-0000c0de0001"
+      ],
+      "externalIds": [
+        "ext-001"
+      ],
+      "names": [
+        "sub-001"
+      ]
+    }
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

@@ -16,6 +16,7 @@ import {
   type StorageLike,
 } from '../../lib/report/persistence';
 import { buildSnapshot, docHash, type SnapshotPurpose } from '../../lib/report/snapshot';
+import type { ImportPlan } from '../../lib/wiz/types';
 
 /**
  * THE working report: one zustand store holding a `ReportDoc` (meta + findings + extras + form draft + sidecar context),
@@ -57,6 +58,20 @@ export interface ReportNotice {
 }
 
 export type LoadOrigin = 'version' | 'file';
+
+/** What `applyImport` did (the counts the toast and the memory step read). */
+export interface ApplyImportResult {
+  /** The stored new findings (uids and unique ids assigned), in plan order. */
+  added: DocFinding[];
+  /** Existing findings replaced by a merge. */
+  updated: number;
+  /** Existing findings consumed by a merge. */
+  removed: number;
+  /** Findings dropped by "start fresh" (a copy is in `cspm2_report_backup_prev` when the store has storage). */
+  replaced: number;
+  /** False when the plan changed nothing (no write, no rev bump). */
+  changed: boolean;
+}
 export type LoadResult = { ok: true; warnings: NormalizeWarning[]; repairs: IdRepair[] } | { ok: false; reason: NormalizeFailure };
 
 /** What a `mutate` recipe may change. Everything omitted stays as it is. */
@@ -96,6 +111,12 @@ export interface ReportDocActions {
   replaceFindings: (findings: DocFinding[]) => void;
   /** Appends findings (any object shape: they are normalised, given uids, and made id-unique). Returns the stored ones. Phase 6 plug point. */
   append: (items: ReadonlyArray<Record<string, unknown>>) => DocFinding[];
+  /**
+   * Phase 6: commits a whole Wiz import as ONE `mutate` (one rev bump, one autosave): `updates` replace existing findings keeping their uid (and notes), `removedUids`
+   * drop merged-away ones, `created` are appended at the end (normalised, uid + unique id), and `replaceAll` ("start fresh") drops every existing finding first, after
+   * the current report was flushed and copied to `backup_prev`. A plan that changes nothing writes nothing.
+   */
+  applyImport: (plan: ImportPlan) => ApplyImportResult;
   /** Memory entries that matched no finding in the last import (mirror of legacy `state.unmatchedMemory`). Phase 6 plug point. */
   setUnmatchedMemory: (entries: unknown[], scope: unknown) => void;
   /** Replaces the whole report (a saved version, a JSON file). Backs the old one up first; flushes at once. Phase 5 B / Phase 7 plug point. */
@@ -407,6 +428,45 @@ export function createReportDocStore(options: CreateReportDocStoreOptions): Repo
           return { findings: all };
         });
         return added;
+      },
+
+      applyImport: (plan) => {
+        get().hydrate();
+        const result: ApplyImportResult = { added: [], updated: 0, removed: 0, replaced: 0, changed: false };
+        if (!plan.replaceAll && plan.created.length === 0 && plan.updates.length === 0 && plan.removedUids.length === 0) return result;
+        if (plan.replaceAll && storage) {
+          get().flush(); // the copy must hold the report as it is NOW, not as the last autosave saw it
+          backupPrev(storage);
+        }
+        result.changed = get().mutate((s) => {
+          const fresh = plan.created.map((raw) => findingFromLegacy(normalizeFinding(raw)));
+          if (plan.replaceAll) {
+            result.replaced = s.findings.length;
+            const all = repairIds(fresh).findings;
+            result.added = all;
+            return { findings: all, ctx: { ...s.ctx, unmatchedMemory: null, duplicatePairs: null } };
+          }
+          const removed = new Set(plan.removedUids);
+          const updates = new Map(plan.updates.map((u) => [u.uid, u.finding]));
+          const kept: DocFinding[] = [];
+          for (const f of s.findings) {
+            if (removed.has(f.uid)) {
+              result.removed += 1;
+              continue;
+            }
+            const raw = updates.get(f.uid);
+            if (raw) {
+              const next = findingFromLegacy(normalizeFinding(raw), () => f.uid);
+              kept.push({ ...next, notes: next.notes.length > 0 ? next.notes : f.notes });
+              result.updated += 1;
+            } else kept.push(f);
+          }
+          if (result.updated === 0 && result.removed === 0 && fresh.length === 0) return; // every uid of the plan is gone: nothing to write
+          const all = repairIds([...kept, ...fresh]).findings;
+          result.added = all.slice(kept.length);
+          return { findings: all };
+        });
+        return result;
       },
 
       setUnmatchedMemory: (entries, scope) => {

@@ -110,5 +110,10 @@
   "scr.session.offline.retry": "נסה שוב",
   "scr.session.offline.name": "לא מחובר",
   "app.notifications.markRead": "סימון כנקרא",
-  "app.notifications.markUnread": "סימון כלא נקרא"
+  "app.notifications.markUnread": "סימון כלא נקרא",
+  "scr.api.err.wiz.notConfigured": "Wiz אינו מוגדר בשרת (אין פרטי גישה). בקש ממנהל המערכת להגדיר אותו.",
+  "scr.api.err.wiz.upstream": "Wiz לא ענה או דחה את הבקשה. בדוק את החיבור ונסה שוב.",
+  "scr.api.err.wiz.internal": "השרת לא הצליח להשלים את הבקשה מול Wiz. נסה שוב בעוד רגע.",
+  "scr.api.err.wiz.invalid": "הבקשה ל-Wiz נדחתה: בדוק את ה-Subscription ואת סוג הממצא שנבחר.",
+  "scr.api.err.wiz.notFound": "לא נמצא ב-Wiz ממצא שמתאים לערך הזה."
 }

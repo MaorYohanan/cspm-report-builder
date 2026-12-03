@@ -1,0 +1,13 @@
+{
+  "url": "/api/wizi/bulk-fetch-single",
+  "status": 500,
+  "httpMethod": "POST",
+  "request": {
+    "queryType": "issues",
+    "subscription": "sub-001"
+  },
+  "body": {
+    "error": "Internal error"
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

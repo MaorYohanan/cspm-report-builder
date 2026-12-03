@@ -1,0 +1,88 @@
+{
+  "url": "/api/wizi/bulk-fetch-single",
+  "status": 200,
+  "httpMethod": "POST",
+  "request": {
+    "queryType": "dataFindingsV2",
+    "subscription": "sub-001",
+    "subscriptionWizId": "a001b001-0000-4000-8000-0000c0de0001",
+    "subscriptionExternalId": "ext-001",
+    "subscriptionName": "sub-001"
+  },
+  "body": {
+    "result": {
+      "nodes": [
+        {
+          "id": "a006b001-0000-4000-8000-0000c0de0001",
+          "name": "Example finding 001",
+          "severity": "CRITICAL",
+          "status": "OPEN",
+          "dataClassifier": {
+            "name": "Example classifier",
+            "category": "PII"
+          },
+          "graphEntity": {
+            "name": "example-resource-001",
+            "type": "BUCKET"
+          },
+          "cloudAccount": {
+            "name": "sub-001",
+            "cloudProvider": "Azure",
+            "externalId": "ext-001"
+          }
+        },
+        {
+          "id": "a006b002-0000-4000-8000-0000c0de0002",
+          "name": "Example finding 002",
+          "severity": "HIGH",
+          "status": "OPEN",
+          "dataClassifier": {
+            "name": "Example classifier",
+            "category": "PII"
+          },
+          "graphEntity": {
+            "name": "example-resource-002",
+            "type": "BUCKET"
+          },
+          "cloudAccount": {
+            "name": "sub-002",
+            "cloudProvider": "AWS",
+            "externalId": "ext-002"
+          }
+        },
+        {
+          "id": "a006b003-0000-4000-8000-0000c0de0003",
+          "name": "Example finding 003",
+          "severity": "MEDIUM",
+          "status": "OPEN",
+          "dataClassifier": {
+            "name": "Example classifier",
+            "category": "PII"
+          },
+          "graphEntity": {
+            "name": "example-resource-003",
+            "type": "BUCKET"
+          },
+          "cloudAccount": {
+            "name": "sub-003",
+            "cloudProvider": "GCP",
+            "externalId": "ext-003"
+          }
+        }
+      ],
+      "totalCount": 3
+    },
+    "resolvedSubscription": {
+      "ids": [
+        "a001b001-0000-4000-8000-0000c0de0001"
+      ],
+      "externalIds": [
+        "ext-001"
+      ],
+      "names": [
+        "sub-001"
+      ]
+    }
+  },
+  "source": "hand-built: frontend/scripts/wiz_fixture_synth.py (synthetic; Wiz cannot be recorded)"
+}

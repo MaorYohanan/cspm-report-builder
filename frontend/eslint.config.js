@@ -63,6 +63,21 @@ export default tseslint.config(
     },
   },
   {
+    // Phase 6 boundary (R2): the pure Wiz import library (registry, extractors, rule matcher, filters, builders, pipeline) knows nothing about
+    // React, the API layer, screens or fixtures; the data layer (`data/wiz.ts`) and the store bridge are the only callers that touch the outside.
+    files: ['src/lib/wiz/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [{ name: 'react', message: 'src/lib/wiz is pure TypeScript: no React.' }, { name: 'zustand', message: 'src/lib/wiz is pure TypeScript: the store lives in src/data/report.' }],
+          patterns: [{ regex: '(^|/)(mocks|api|data|screens|components|kit|app)(/|$)', message: 'src/lib/wiz may import only from src/lib (pure code) and @legacy. Fixtures live in src/mocks, the network in src/data/wiz.ts.' }],
+        },
+      ],
+    },
+  },
+  {
     // The report store may use fixture TYPES only; the two mock ports/seed modules are imported by exactly two files (below).
     files: ['src/data/report/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}', 'src/data/report/instances.ts', 'src/data/report/ports.ts'],
