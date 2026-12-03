@@ -118,6 +118,11 @@ export interface ImportInput {
   complete: boolean;
   /** Bulk: the types whose stage failed or never ran (they count as incomplete for the stale guard). */
   failedTypes?: readonly WizQueryTypeId[];
+  /**
+   * P1a addition (additive, optional): EVERY node the fetch returned, not only the chosen ones. Legacy memory carry-forward counts all fetched nodes as "seen"
+   * (`wiziIssues` / `state.bulkImportResults`), so a remembered entry whose node was fetched but not selected is not called stale. Default: `items`.
+   */
+  seen?: readonly WizItem[];
 }
 
 export interface ImportCounts {
