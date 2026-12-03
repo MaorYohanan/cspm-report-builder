@@ -663,7 +663,6 @@
   "scr.overview.live.kpi.label": "Products by scan status",
   "scr.library.type.other": "Other",
   "scr.library.alreadyGone": "{name} was already gone from the server. The list was refreshed.",
-  "scr.library.live.pending.load": "Loading a saved state into the report workspace arrives when the workspace is connected to the server. Nothing was changed.",
   "scr.library.bulkDeletedGone": "{count} files deleted, {gone} of them were already gone.",
   "scr.library.bulkFailed": "{done} files deleted, {failed} could not be deleted: {reason}",
   "scr.library.bulkStopped": "The deletion stopped after {done} files: {reason} {left} still selected.",

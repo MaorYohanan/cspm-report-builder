@@ -485,7 +485,6 @@
   "scr.product-pages.live.notFound.title": "המוצר לא נמצא",
   "scr.product-pages.live.notFound.hint": "ייתכן שהמוצר נמחק או שהכתובת שגויה.",
   "scr.product-pages.live.notFound.back": "חזרה לרישום המוצרים",
-  "scr.product-pages.live.pending.load": "טעינת גרסה שמורה לסביבת העבודה של הדוח תתאפשר כשהסביבה תחובר לשרת. דבר לא שונה.",
   "scr.product-pages.live.pending.pdf": "ה-PDF של גרסה שמורה נבנה בסביבת העבודה של הדוח, שעדיין לא מחוברת לשרת. דבר לא שונה.",
   "scr.product-pages.live.publish.already": "גרסה {version} כבר פורסמה.",
   "scr.product-pages.live.save.noReport": "אין עדיין דוח עבודה לשמור: שמירת גרסה תתאפשר כשסביבת העבודה של הדוח תחובר לשרת. דבר לא נשמר.",

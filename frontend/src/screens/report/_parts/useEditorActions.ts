@@ -129,7 +129,9 @@ export function useEditorActions(ctx: WorkspaceCtx, initialEditor: EditorRequest
     else ws.upsert(next);
     setActiveId(next.id);
     setEditor(null);
-    const note = transitionNote(base?.state ?? 'normal', next.state, next, memoryCtx);
+    // LIVE: a change of dismissal state made in the form writes product memory like the detail-pane actions (legacy form path);
+    // the mock keeps its note-only behaviour.
+    const note = live ? ctx.memory.transition(base, next) : transitionNote(base?.state ?? 'normal', next.state, next, memoryCtx);
     toast.success(memoryLine(t(base ? 'scr.report-finding-edit.toast.saved' : 'scr.report-finding-edit.toast.added', { id: next.id }), [note]));
     focusDetail();
   };

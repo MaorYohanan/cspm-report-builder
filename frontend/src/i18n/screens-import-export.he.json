@@ -663,7 +663,6 @@
   "scr.overview.live.kpi.label": "מוצרים לפי סטטוס סריקה",
   "scr.library.type.other": "אחר",
   "scr.library.alreadyGone": "{name} כבר לא היה בשרת. הרשימה רועננה.",
-  "scr.library.live.pending.load": "טעינת מצב שמור אל סביבת הדוח תתאפשר כשהסביבה תחובר לשרת. דבר לא שונה.",
   "scr.library.bulkDeletedGone": "{count} קבצים נמחקו, {gone} מהם כבר לא היו בשרת.",
   "scr.library.bulkFailed": "{done} קבצים נמחקו, {failed} לא ניתן היה למחוק: {reason}",
   "scr.library.bulkStopped": "המחיקה נעצרה אחרי {done} קבצים: {reason} {left} עדיין מסומנים.",
