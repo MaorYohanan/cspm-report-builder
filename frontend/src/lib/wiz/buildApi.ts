@@ -53,8 +53,9 @@ export interface BuildApi {
 
   /**
    * A rule-id group (same rule, one or more nodes) -> ONE new finding. = `buildSingle(first)` + `owner` = the subscription names of all nodes + the consolidation
-   * block when there are several nodes: Wiz reference (SECR always), resource line of all nodes (`itemListedResourceName`), `Affected Packages` / `Versions` and the
-   * instance count for VULN, the Subscription line, the SECR paths and ` — N מופעים זוהו` (wizi.js 1463-1601 query path, 4301-4388 bulk; the two are identical).
+   * block when there are several nodes: Wiz reference (SECR always), resource line of all nodes (`itemListedResourceName`), the Subscription line, the SECR paths
+   * and ` — N מופעים זוהו` (wizi.js 1463-1601 query path, 4301-4388 bulk). P1b correction: the two are identical EXCEPT that `Affected Packages` / `Versions` and
+   * the VULN instance count (` — N מופעים זוהו` on the impact) exist only in the QUERY path (`ctx.path === 'query'`); the legacy bulk block has no such step.
    * Does not stamp ids and does not sync the Namespace line (see the rules above).
    */
   buildGroup(queryType: WizQueryTypeId, nodes: readonly WizNode[], ctx: BuildContext): LegacyFinding;
