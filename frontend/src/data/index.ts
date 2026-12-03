@@ -37,6 +37,6 @@ export { useFilterRules, ruleFieldErrors, duplicateRuleId, type FilterRulesActio
 export { useMemoryAll, MEMORY_READ_CONCURRENCY, type MemoryAllActions, type MemoryAllData, type MemoryAllRemoveOutcome } from './memoryAll';
 export { useUsers, type UsersActions, type UsersData } from './users';
 export { useOrgTemplates, type TemplatesActions, type TemplatesData } from './templates';
-export { useBackup, useLastBackup, checkBackupFile, BACKUP_UPLOAD_MAX_BYTES, type BackupActions, type BackupData, type BackupFileProblem } from './backup';
+export { useBackup, useLastBackup, checkBackupFile, BACKUP_UPLOAD_MAX_BYTES, type BackupActions, type BackupData, type BackupFileProblem, type RestoreResult } from './backup';
 export { useLibrary, LIBRARY_RETENTION_DEFAULT_DAYS, OUTPUTS_PAGE_SIZE, OUTPUTS_MAX_PAGES, type LibraryActions, type LibraryData } from './library';
 export { runThrottled, mapLimited, toBulkOutcome, BULK_GAP_MS, STOP_KINDS, type BulkOutcome, type ThrottleOptions, type ThrottleResult, type Settled } from './throttle';

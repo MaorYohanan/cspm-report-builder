@@ -3,16 +3,19 @@ import type { Role, UserRecord } from '../../../mocks';
 /** The signed-in admin of the MOCK world (matches the profile menu in the shell). Live: `useUsers().meId` (null with OAuth off). */
 export const ME_ID = 'u-01';
 
-export type GuardResult = 'ok' | 'self';
+export type GuardResult = 'ok' | 'self' | 'lastAdmin';
 
 /**
- * The only protection the server has (auth.py lines 175 and 195): you cannot change your own role or delete your own user.
- * There is NO last-admin check on the server, so none is mocked here (an admin may demote another admin).
+ * What the server refuses (auth.py): you cannot change your own role or delete your own user (`self`), and nobody can demote or delete the LAST admin
+ * (`lastAdmin`, BL-65: only when it would leave zero admins). The list already carries every role, so the screen can explain the case before the click;
+ * the server stays the judge (a stale list is answered with `last_admin`).
  */
 export function guardUserChange(users: readonly Pick<UserRecord, 'id' | 'role'>[], meId: string | null, userId: string, next: Role | 'delete'): GuardResult {
   const user = users.find((x) => x.id === userId);
-  if (!user || meId === null) return 'ok';
-  return userId === meId && (next === 'delete' || next !== user.role) ? 'self' : 'ok';
+  if (!user) return 'ok';
+  if (meId !== null && userId === meId && (next === 'delete' || next !== user.role)) return 'self';
+  const leavesAdmin = user.role === 'admin' && (next === 'delete' || next !== 'admin');
+  return leavesAdmin && users.filter((x) => x.role === 'admin').length <= 1 ? 'lastAdmin' : 'ok';
 }
 
 export type EmailProblem = 'empty' | 'invalid' | 'duplicate';

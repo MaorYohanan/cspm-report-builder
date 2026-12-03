@@ -15,9 +15,9 @@ import { fromQuery, readyResult, type DataResult } from './result';
  * Backend facts (auth.py 223-421):
  *  - name is required and unique by EXACT match after trim (409 `template_name_taken`, field `name`), title is required (field `title`),
  *    category (9 values) and severity (5 values) are validated (fields `category` / `severity`)
- *  - NO length checks server-side (name 200 / title 500 are DB columns; SQLite does not enforce them, Postgres answers 500): the form's limits are client-side
+ *  - the server checks the lengths too (name 200 / title 500 characters, the DB columns): 400 `too_long` with the field named (BL-66); the form keeps its own checks
  *  - description / impact / recommendations are optional; blank is stored NULL and returned as ""
- *  - a new template is always active; `setActive` is `PATCH {active}`; NO audit event for any template write
+ *  - a new template is always active; `setActive` is `PATCH {active}`; every write is audited (`template.create` / `update` / `toggle` / `delete`, BL-64)
  * Every write invalidates the admin list AND the active list (`invalidate.templateChanged`).
  */
 export interface TemplatesActions {
@@ -43,6 +43,8 @@ function useMockTemplates(): TemplatesData {
       const name = input.name.trim();
       if (!name) return reject(400, 'validation', 'template_name_empty', 'name');
       if (!input.title.trim()) return reject(400, 'validation', 'template_title_empty', 'title');
+      if (name.length > 200) return reject(400, 'validation', 'too_long', 'name');
+      if (input.title.trim().length > 500) return reject(400, 'validation', 'too_long', 'title');
       if (rows.some((t) => t.id !== ignoreId && t.name.trim() === name)) return reject(409, 'conflict', 'template_name_taken', 'name');
       return null;
     };

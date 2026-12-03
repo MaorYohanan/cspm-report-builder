@@ -23,7 +23,7 @@ const table = () => screen.findByRole('table', { name: T('scr.gov-filter-rules.c
 const rowOf = (id: number) => document.querySelector(`[data-row-id="${id}"]`) as HTMLElement;
 const rowCount = () => document.querySelectorAll('tbody tr[data-row-id]').length;
 const switchOf = (id: number) => within(rowOf(id)).getByRole('switch');
-const SAFE_REGEX_BODY = { error: 'ביטוי רגולרי לא תקין או לא בטוח' }; // the server's sentence (Hebrew): never displayed
+const SAFE_REGEX_BODY = { error: 'ביטוי רגולרי לא תקין או לא בטוח', code: 'regex_unsafe' }; // the server's sentence (Hebrew, never displayed) + its machine code
 const withRule = (id: number, patch: Partial<ExcludeRuleRaw>): ExcludeRuleRaw => ({ ...rule(id), ...patch });
 
 describe('filter rules in live mode: reads GET /api/wizi/exclude-rules', () => {

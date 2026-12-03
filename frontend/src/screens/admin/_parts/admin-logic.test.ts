@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, AUDIT_ACTION_LABELS, ENTITY_TYPE_LABELS } from '../../../lib/auditVocabulary';
+import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, AUDIT_ACTION_LABELS, ENTITY_TYPE_LABELS, LEGACY_AUDIT_ACTIONS, LEGACY_AUDIT_ENTITY_TYPES } from '../../../lib/auditVocabulary';
 import { messages } from '../../../i18n';
 import { AUDIT_EVENTS, USERS, type AuditEvent, type UserRecord } from '../../../mocks';
 import { RESTORE_LIMITS } from '../../../mocks/ext-governance-admin';
@@ -9,16 +9,25 @@ import { validateTemplate, EMPTY_TEMPLATE } from './templates';
 import { ME_ID, emailProblem, guardUserChange } from './users';
 
 describe('user guards', () => {
-  it('never lets you change or delete yourself (the only protection the server has)', () => {
+  it('never lets you change or delete yourself', () => {
     expect(guardUserChange(USERS, ME_ID, ME_ID, 'viewer')).toBe('self');
     expect(guardUserChange(USERS, ME_ID, ME_ID, 'delete')).toBe('self');
     expect(guardUserChange(USERS, ME_ID, ME_ID, 'admin')).toBe('ok'); // an unchanged role is not a change
   });
 
-  it('has NO last-admin rule: the server only blocks "yourself"', () => {
-    const onlyAdmin: UserRecord[] = USERS.map((u) => (u.id === 'u-10' ? { ...u, role: 'editor' as const } : u));
-    expect(guardUserChange(onlyAdmin, 'u-02', 'u-01', 'editor')).toBe('ok');
-    expect(guardUserChange(onlyAdmin, 'u-02', 'u-01', 'delete')).toBe('ok');
+  it('refuses to demote or delete the LAST admin (the server answers 400 last_admin), and only then', () => {
+    const admins = USERS.filter((u) => u.role === 'admin');
+    expect(admins.length).toBeGreaterThan(1);
+    expect(guardUserChange(USERS, 'u-02', admins[0]!.id, 'editor')).toBe('ok'); // another admin remains
+    const onlyAdmin: UserRecord[] = USERS.map((u) => (u.role === 'admin' && u.id !== 'u-01' ? { ...u, role: 'editor' as const } : u));
+    expect(onlyAdmin.filter((u) => u.role === 'admin')).toHaveLength(1);
+    expect(guardUserChange(onlyAdmin, 'u-02', 'u-01', 'editor')).toBe('lastAdmin');
+    expect(guardUserChange(onlyAdmin, 'u-02', 'u-01', 'delete')).toBe('lastAdmin');
+    expect(guardUserChange(onlyAdmin, null, 'u-01', 'viewer')).toBe('lastAdmin'); // OAuth off: nobody is "you"
+    expect(guardUserChange(onlyAdmin, 'u-02', 'u-01', 'admin')).toBe('ok'); // keeping the role is not a demotion
+    expect(guardUserChange(onlyAdmin, 'u-01', 'u-01', 'editor')).toBe('self'); // the self rule wins when it is you
+    const viewer = onlyAdmin.find((u) => u.role === 'viewer')!;
+    expect(guardUserChange(onlyAdmin, 'u-01', viewer.id, 'delete')).toBe('ok'); // a non-admin is never the last admin
   });
 
   it('validates new emails', () => {
@@ -42,31 +51,36 @@ describe('templates', () => {
 });
 
 describe('audit vocabulary', () => {
-  it('labels every one of the 16 real actions and 6 entity types in both languages (no raw ids on real data)', () => {
-    expect(AUDIT_ACTIONS).toHaveLength(16);
-    expect(AUDIT_ENTITY_TYPES).toHaveLength(6);
+  it('labels every one of the 23 real actions and 7 entity types in both languages (no raw ids on real data); the legacy ones match the legacy labels', () => {
+    expect(AUDIT_ACTIONS).toHaveLength(23);
+    expect(AUDIT_ENTITY_TYPES).toHaveLength(7);
     for (const lang of ['he', 'en'] as const) {
       for (const a of AUDIT_ACTIONS) {
         const text = messages[lang][`scr.admin-audit.action.${a}` as keyof (typeof messages)['he']];
-        expect(text, `${lang} ${a}`).toBe(AUDIT_ACTION_LABELS[a][lang]);
+        expect(text, `${lang} ${a}`).toBeTruthy();
       }
       for (const e of AUDIT_ENTITY_TYPES) {
         const text = messages[lang][`scr.admin-audit.entity.${e}` as keyof (typeof messages)['he']];
-        expect(text, `${lang} ${e}`).toBe(ENTITY_TYPE_LABELS[e][lang]);
+        expect(text, `${lang} ${e}`).toBeTruthy();
       }
+      for (const a of LEGACY_AUDIT_ACTIONS) expect(messages[lang][`scr.admin-audit.action.${a}` as keyof (typeof messages)['he']], `${lang} ${a}`).toBe(AUDIT_ACTION_LABELS[a][lang]);
+      for (const e of LEGACY_AUDIT_ENTITY_TYPES) expect(messages[lang][`scr.admin-audit.entity.${e}` as keyof (typeof messages)['he']], `${lang} ${e}`).toBe(ENTITY_TYPE_LABELS[e][lang]);
     }
   });
 
   it('an entity type the UI does not know renders raw instead of undefined', () => {
     expect(isKnownEntityType('finding')).toBe(true);
-    expect(isKnownEntityType('template')).toBe(false);
+    expect(isKnownEntityType('template')).toBe(true);
+    expect(isKnownEntityType('scan')).toBe(false);
   });
 
-  it('events that the backend never writes are not in the help text', () => {
+  it('events that the backend never writes (logins) are not in the help text; user and template changes are', () => {
     for (const lang of ['he', 'en'] as const) {
       const hint = messages[lang]['scr.admin-audit.empty.hint'];
-      expect(hint).not.toMatch(/login|sign-in|template|תבני|כניסה/i);
+      expect(hint).not.toMatch(/login|sign-in|כניסה/i);
     }
+    expect(messages.en['scr.admin-audit.empty.hint']).toMatch(/users added, deleted/);
+    expect(messages.en['scr.admin-audit.empty.hint']).toMatch(/template/);
   });
 });
 

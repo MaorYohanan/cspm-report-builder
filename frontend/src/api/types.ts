@@ -29,6 +29,8 @@ export interface HealthResponse {
   status: 'ok';
   ai_enabled: boolean;
   wizi_enabled: boolean;
+  /** BL-66: the CLEANUP_DAYS the server really applies to output files at startup; 0 = cleanup disabled (files are kept). Absent on an older server. */
+  output_retention_days?: number;
   ai_models?: string[];
   ai_default_model?: string;
 }
@@ -411,11 +413,11 @@ export interface UserWriteResponse {
   email: string;
   role: ApiRole;
 }
-/** PATCH /api/users/<id>: ONLY `role`. 400 "Cannot change your own role" when it is the signed-in user and the new role is not admin; 404 `{error: "Not found"}`. */
+/** PATCH /api/users/<id>: ONLY `role`. 400 `self_role_change` when it is the signed-in user and the new role is not admin, 400 `last_admin` when it would leave no admin; 404 `{error: "Not found"}`. Every 400 / 409 carries a `code` (BL-63). */
 export interface UpdateUserRequest {
   role: ApiRole;
 }
-/** DELETE /api/users/<id> -> 200. 400 "Cannot delete your own account". There is NO last-admin guard and NO audit event for add / delete. */
+/** DELETE /api/users/<id> -> 200. 400 `self_delete`, 400 `last_admin` (the only admin cannot be deleted). Writes a `user.delete` audit event (create: `user.create`). */
 export interface DeleteUserResponse {
   ok: true;
 }
@@ -428,8 +430,8 @@ export type ApiTemplateSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info
 /**
  * POST /api/admin/templates (admin) -> 201 with a `TemplateRaw` (the same shape as GET /api/admin/templates rows).
  * name (required, unique by EXACT match after trim -> 409 "Template with this name already exists"), category, severity, title (required) are
- * validated; description / impact / recommendations are optional plain text (stored NULL when blank, returned as ""). NO length checks server-side
- * (DB columns: name 200, title 500; SQLite does not enforce them, Postgres answers 500). New templates are always active.
+ * validated; description / impact / recommendations are optional plain text (stored NULL when blank, returned as ""). Length: name 200, title 500 characters
+ * (400 `too_long` with `field` and `limit`, BL-66). New templates are always active. Every 400 / 409 carries a `code` (BL-63).
  */
 export interface CreateTemplateRequest {
   name: string;
@@ -442,15 +444,20 @@ export interface CreateTemplateRequest {
 }
 /** PATCH /api/admin/templates/<id>: any subset, including `active` (the toggle). 404 `{error: "Not found"}`; 400 "Name cannot be empty" / "Title cannot be empty" / category / severity sentences. */
 export type UpdateTemplateRequest = Partial<CreateTemplateRequest> & { active?: boolean };
-/** DELETE /api/admin/templates/<id> -> 200. No audit event for any template write. */
+/** DELETE /api/admin/templates/<id> -> 200. Every template write is audited (`template.create` / `update` / `toggle` / `delete`). */
 export interface DeleteTemplateResponse {
   success: true;
 }
 
 /* ------------------------------------------------------------------ backup + restore (admin) */
-/** POST /api/admin/restore (admin): multipart field `backup` (a `.zip`, case-sensitive extension). 200 `{status: "success"}`. */
+/**
+ * POST /api/admin/restore (admin): multipart field `backup` (a `.zip`, case-sensitive extension). 200 `{status: "success"}`; with OAuth on, when the
+ * signed-in admin was missing from the restored users table (`inserted`) or was not an admin there (`promoted`) the server kept them as an admin and
+ * says so in `kept_admin` (BL-65). Failures carry a `code`: restore_no_file / restore_not_zip / restore_invalid (400), restore_failed / restore_partial (500).
+ */
 export interface RestoreResponse {
   status: 'success';
+  kept_admin?: 'inserted' | 'promoted';
 }
 
 /* ------------------------------------------------------------------ library (saved states + generated outputs) */

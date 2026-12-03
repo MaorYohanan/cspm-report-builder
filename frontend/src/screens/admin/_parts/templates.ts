@@ -3,7 +3,7 @@ import type { OrgTemplateInput, OrgTemplateLive } from '../../../api/domain';
 /** Editable fields = the fields the API stores (no priority, owner, technical details or policies). */
 export type TemplateDraft = OrgTemplateInput;
 
-/** The database columns (`FindingTemplate.name` String(200), `.title` String(500)): the server does not check them, Postgres would answer 500. */
+/** The database columns (`FindingTemplate.name` String(200), `.title` String(500)): the server checks them too (400 `too_long`, BL-66); the form checks first. */
 export const NAME_MAX = 200;
 export const TITLE_MAX = 500;
 
@@ -37,7 +37,7 @@ export interface TemplateErrors {
 
 /**
  * The name must be unique by EXACT match after trimming (the server compares `name == name`, auth.py lines 304 and 354, no case folding).
- * The 200 / 500 length limits are client-side only (the server does not check them) but a longer value would fail in the database.
+ * The 200 / 500 length limits are checked here first; the server repeats them (400 `too_long` with the field, shown under the same field).
  */
 export function validateTemplate(draft: TemplateDraft, all: readonly Pick<OrgTemplateLive, 'id' | 'name'>[], ignoreId: string | null): TemplateErrors {
   const name = draft.name.trim();

@@ -317,7 +317,7 @@ describe('row detail and unknown actions', () => {
   it('an action and an entity type this client does not know render RAW; plain-text and null details stay readable', async () => {
     const events = makeEvents(3, (_e, i) =>
       i === 0
-        ? { action: 'template.create', entity_type: 'template', entity_id: '4', details: 'plain text detail', source_ip: '10.0.0.9' }
+        ? { action: 'scan.start', entity_type: 'scan', entity_id: '4', details: 'plain text detail', source_ip: '10.0.0.9' }
         : i === 1
           ? { action: 'finding.delete', entity_type: 'finding', details: null }
           : {},
@@ -325,8 +325,8 @@ describe('row detail and unknown actions', () => {
     const { user } = setup([auditRoute(events)]);
     await table();
     const row = rows()[0]!;
-    expect(within(row).getByText('template.create')).toBeInTheDocument(); // raw key, no label and no "undefined"
-    expect(within(row).getByText('template')).toBeInTheDocument();
+    expect(within(row).getByText('scan.start')).toBeInTheDocument(); // raw key, no label and no "undefined"
+    expect(within(row).getByText('scan')).toBeInTheDocument();
     expect(screen.queryByText('undefined')).toBeNull();
     await user.click(screen.getByRole('button', { name: T('scr.admin-audit.expand', { id: '3' }) }));
     const panel = document.querySelector('#audit-details-3') as HTMLElement;

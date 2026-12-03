@@ -65,8 +65,8 @@ describe('useUsers', () => {
   it('live add: trims the e-mail, 201 has no created_at, the list re-reads; 400 / 409 / 429 are typed with the form field', async () => {
     api = installFetchMock([
       { method: 'POST', url: '/api/users', status: 201, body: { id: 9, email: 'x@example.com', role: 'viewer' }, times: 1 },
-      { method: 'POST', url: '/api/users', status: 400, body: { error: 'Invalid email' }, times: 1 },
-      { method: 'POST', url: '/api/users', status: 409, body: { error: 'User already exists' }, times: 1 },
+      { method: 'POST', url: '/api/users', status: 400, body: { error: 'Invalid email', code: 'user_invalid_email' }, times: 1 },
+      { method: 'POST', url: '/api/users', status: 409, body: { error: 'User already exists', code: 'user_exists' }, times: 1 },
       { method: 'POST', url: '/api/users', status: 429, body: { error: 'Rate limit exceeded' }, times: 1 },
       LIST,
       ME_OFF,
@@ -84,9 +84,9 @@ describe('useUsers', () => {
   it('live setRole / remove: PATCH {role} / DELETE; the self guards of the server are typed', async () => {
     api = installFetchMock([
       { method: 'PATCH', url: '/api/users/2', body: { id: 2, email: 'editor-a@example.com', role: 'viewer' } },
-      { method: 'PATCH', url: '/api/users/1', status: 400, body: { error: 'Cannot change your own role' } },
+      { method: 'PATCH', url: '/api/users/1', status: 400, body: { error: 'Cannot change your own role', code: 'self_role_change' } },
       { method: 'DELETE', url: '/api/users/3', body: { ok: true } },
-      { method: 'DELETE', url: '/api/users/1', status: 400, body: { error: 'Cannot delete your own account' } },
+      { method: 'DELETE', url: '/api/users/1', status: 400, body: { error: 'Cannot delete your own account', code: 'self_delete' } },
       { method: 'DELETE', url: '/api/users/4', status: 403, body: { error: 'Forbidden' } },
       LIST,
       ME_OFF,
@@ -156,8 +156,8 @@ describe('useOrgTemplates', () => {
 
   it('live errors: 409 duplicate name, 400 with a field, 403, 429 are typed', async () => {
     api = installFetchMock([
-      { method: 'POST', url: '/api/admin/templates', status: 409, body: { error: 'Template with this name already exists' }, times: 1 },
-      { method: 'POST', url: '/api/admin/templates', status: 400, body: { error: 'Title is required' }, times: 1 },
+      { method: 'POST', url: '/api/admin/templates', status: 409, body: { error: 'Template with this name already exists', code: 'template_name_taken' }, times: 1 },
+      { method: 'POST', url: '/api/admin/templates', status: 400, body: { error: 'Title is required', code: 'template_title_empty' }, times: 1 },
       { method: 'POST', url: '/api/admin/templates', status: 403, body: { error: 'Forbidden' }, times: 1 },
       { method: 'POST', url: '/api/admin/templates', status: 429, body: { error: 'Rate limit exceeded' }, times: 1 },
       LIST,
@@ -214,7 +214,7 @@ describe('useBackup / useLastBackup', () => {
     const { result } = renderHook(() => useBackup(), { wrapper: hookWrapper('mock').wrapper });
     const got = await result.current.actions.download();
     expect(got.filename).toMatch(/^cspm-backup-\d{4}-\d{2}-\d{2}-\d{6}\.zip$/);
-    await expect(result.current.actions.restore(new File(['x'], 'cspm-backup-ok.zip'))).resolves.toBeUndefined();
+    await expect(result.current.actions.restore(new File(['x'], 'cspm-backup-ok.zip'))).resolves.toEqual({ keptAdmin: null });
     expect(await rejection(result.current.actions.restore(new File(['x'], 'cspm-backup-corrupt.zip')))).toMatchObject({ status: 400, code: 'restore_invalid' });
     expect(await rejection(result.current.actions.restore(new File(['x'], 'cspm-backup-fails.zip')))).toMatchObject({ status: 500, code: 'restore_failed' });
     expect(api.calls).toEqual([]);
@@ -258,12 +258,12 @@ describe('useBackup / useLastBackup', () => {
     client.setQueryData(qk.users, []);
     client.setQueryData(qk.session, {});
     const { result } = renderHook(() => useBackup(), { wrapper });
-    let pending!: Promise<void>;
+    let pending!: Promise<{ keptAdmin: string | null }>;
     act(() => {
       pending = result.current.actions.restore(new File(['PK'], 'cspm-backup.zip'));
     });
     await waitFor(() => expect(result.current.restoring).toBe(true));
-    await act(() => pending);
+    expect(await act(() => pending)).toEqual({ keptAdmin: null });
     expect(result.current.restoring).toBe(false);
     expect(api.callsTo('POST', '/api/admin/restore')).toHaveLength(1);
     expect((api.callsTo('POST', '/api/admin/restore')[0]!.body as { backup: File }).backup.name).toBe('cspm-backup.zip');
@@ -271,12 +271,18 @@ describe('useBackup / useLastBackup', () => {
     expect(client.getQueryState(qk.session)?.isInvalidated).toBe(true);
   });
 
+  it('live restore success: the server says it kept the signed-in admin', async () => {
+    api = installFetchMock([{ method: 'POST', url: '/api/admin/restore', body: { status: 'success', kept_admin: 'inserted' } }]);
+    const { result } = renderHook(() => useBackup(), { wrapper: hookWrapper('live').wrapper });
+    expect(await act(() => result.current.actions.restore(new File(['PK'], 'b.zip')))).toEqual({ keptAdmin: 'inserted' });
+  });
+
   it('live restore errors: 400 invalid (nothing changed, cache untouched), 413, 500 failed, 500 PARTIAL (data restored: cache invalidated), 403, 429', async () => {
     api = installFetchMock([
-      { method: 'POST', url: '/api/admin/restore', status: 400, body: { error: 'קובץ ZIP פגום' }, times: 1 },
+      { method: 'POST', url: '/api/admin/restore', status: 400, body: { error: 'x', code: 'restore_invalid' }, times: 1 },
       { method: 'POST', url: '/api/admin/restore', status: 413, body: '<html>413</html>', times: 1 },
-      { method: 'POST', url: '/api/admin/restore', status: 500, body: { error: 'שחזור נכשל - שגיאה לא צפויה' }, times: 1 },
-      { method: 'POST', url: '/api/admin/restore', status: 500, body: { error: 'שחזור הושלם אך איפוס מספרים סידוריים נכשל' }, times: 1 },
+      { method: 'POST', url: '/api/admin/restore', status: 500, body: { error: 'x', code: 'restore_failed' }, times: 1 },
+      { method: 'POST', url: '/api/admin/restore', status: 500, body: { error: 'x', code: 'restore_partial' }, times: 1 },
       { method: 'POST', url: '/api/admin/restore', status: 403, body: { error: 'Forbidden' }, times: 1 },
       { method: 'POST', url: '/api/admin/restore', status: 429, body: { error: 'Rate limit exceeded' }, times: 1 },
     ]);
@@ -325,8 +331,25 @@ describe('useLibrary', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
   });
 
-  it('the retention fact: 30 days is the DEFAULT of CLEANUP_DAYS (no endpoint exposes the configured value)', () => {
+  it('the retention fact: 30 days is the DEFAULT of CLEANUP_DAYS (the mock shows it); live reads the real value from /api/health', () => {
     expect(LIBRARY_RETENTION_DEFAULT_DAYS).toBe(30);
+  });
+
+  it('live: retentionDays is the server value, null while unknown or when health fails or does not say', async () => {
+    const days = async (health: MockRoute): Promise<number | null> => {
+      api = installFetchMock([STATES, OUTPUTS, health]);
+      const { result } = renderHook(() => useLibrary(), { wrapper: hookWrapper('live').wrapper });
+      await ready(result);
+      if (health.status === 200 || health.status === undefined) await waitFor(() => expect(api.callsTo('GET', '/api/health').length).toBeGreaterThan(0));
+      await new Promise((r) => setTimeout(r, 30));
+      const value = result.current.retentionDays;
+      api.restore();
+      return value;
+    };
+    expect(await days({ url: '/api/health', body: { status: 'ok', ai_enabled: false, wizi_enabled: false, output_retention_days: 45 } })).toBe(45);
+    expect(await days({ url: '/api/health', body: { status: 'ok', ai_enabled: false, wizi_enabled: false, output_retention_days: 0 } })).toBe(0);
+    expect(await days({ url: '/api/health', body: { status: 'ok', ai_enabled: false, wizi_enabled: false } })).toBeNull();
+    expect(await days({ url: '/api/health', status: 500, body: { error: 'x' } })).toBeNull();
   });
 
   it('mock: the mock files; delete, bulk delete, upload; no network', async () => {
@@ -383,6 +406,7 @@ describe('useLibrary', () => {
       { method: 'DELETE', url: '/api/delete-output/gone.pdf', status: 404, body: { error: 'File not found' } },
       { method: 'DELETE', url: '/api/delete-output/locked.pdf', status: 403, body: { error: 'Forbidden' } },
       ME_OFF, // a 403 makes the session layer re-read /api/me
+      { url: '/api/health', body: { status: 'ok', ai_enabled: false, wizi_enabled: false } }, // the retention note reads it
       STATES,
       OUTPUTS,
     ]);

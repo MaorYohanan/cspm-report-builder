@@ -35,6 +35,8 @@ export interface Capabilities {
   wizEnabled: boolean;
   aiModels: string[];
   aiDefaultModel: string | null;
+  /** Days the server keeps output files before the startup cleanup deletes them; 0 = never cleaned; null = the server does not say. */
+  outputRetentionDays: number | null;
 }
 
 /* ------------------------------------------------------------------ products */

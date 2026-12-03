@@ -3,6 +3,7 @@
   "status": 200,
   "body": {
     "ai_enabled": false,
+    "output_retention_days": 0,
     "status": "ok",
     "wizi_enabled": false
   }

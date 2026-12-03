@@ -116,19 +116,24 @@ function ev(n: number, at: string, actor: string, action: AuditAction, entityId:
 const mem = (title: string, subscription: string, source: string, reason: string): AuditDetails => ({ title, subscription, source, reason });
 const rule = (field: string, operator: string, pattern: string, active: boolean) => ({ field, operator, pattern, active });
 
-/** Newest first. Only the 16 real actions; scans, logins, exports and template / user create-delete are never audited. */
+/** Newest first. Only the real actions (`AUDIT_ACTIONS`); scans, logins, exports and 403s are never audited. */
 export const AUDIT_EVENTS: readonly AuditEvent[] = [
   ev(30, '2026-11-30T10:02:11Z', DANA, 'exception.temporary', 'Internet-facing container with a named vulnerability: log4j-core 2.14.1', 'payments-platform', mem('Internet-facing container with a named vulnerability: log4j-core 2.14.1', 'acme-prod', 'temp_excepted', 'תיקון בגרסה 3.5')),
   ev(29, '2026-11-30T09:50:00Z', DANA, 'finding.delete', 'Compute instance allows project-wide SSH keys', 'payments-platform', mem('Compute instance allows project-wide SSH keys', 'acme-prod', 'deleted', '')),
   ev(28, '2026-11-29T15:02:00Z', ITAI, 'exception.add', 'Hard-coded database password found in application config', 'payments-platform', mem('Hard-coded database password found in application config', 'acme-preprod', 'excepted', 'מסד בדיקות מבודד')),
+  ev(31, '2026-11-29T11:40:00Z', DANA, 'template.update', 'tpl-05', null, { name: 'Open firewall', changed: ['title', 'description'], before: { title: 'VPC firewall rules should be restricted' }, after: { title: 'VPC firewall rules should restrict' } }),
   ev(27, '2026-11-29T08:15:00Z', YUVAL, 'exclude_rule.toggle', '7', null, { before: rule('title', 'contains', 'Default network', true), after: rule('title', 'contains', 'Default network', false) }),
   ev(26, '2026-11-28T08:52:48Z', 'system', 'exception.temporary_consumed', 'Container image with a named vulnerability: nginx 1.19.0', 'customer-portal', { title: 'Container image with a named vulnerability: nginx 1.19.0', subscription: 'acme-portal-prod', source: 'temp_excepted', reason: 'consumed' }),
+  ev(32, '2026-11-28T06:10:00Z', DANA, 'template.toggle', 'tpl-09', null, { name: 'Database snapshot with card data', changed: ['active'], before: { active: true }, after: { active: false } }),
   ev(25, '2026-11-27T14:48:00Z', URI, 'exclude_rule.create', '6', null, { after: rule('title', 'startsWith', 'Pod uses the default namespace', true) }),
+  ev(33, '2026-11-26T09:30:00Z', DANA, 'user.create', 'u-11', null, { email: 'new.analyst@acme.example', role: 'viewer' }),
   ev(24, '2026-11-26T07:05:12Z', DANA, 'user.role_change', 'u-08', null, { email: 'shira.alon@acme.example', before: 'editor', after: 'viewer' }),
   ev(23, '2026-11-25T11:22:00Z', MICHAL, 'exception.acknowledge', 'Messages do not contain payment data', 'payments-platform', mem('Messages do not contain payment data', 'acme-prod', 'acknowledged', 'הוכר: הודעות אינן מכילות נתוני תשלום')),
   ev(22, '2026-11-24T09:00:45Z', MICHAL, 'version.publish', '3.0', 'data-lake', { version: '3.0', risk_score: 7 }),
+  ev(34, '2026-11-23T10:00:00Z', DANA, 'template.create', 'tpl-11', null, { after: { name: 'Exposed admin port', category: 'NEXP', severity: 'high', title: 'Publicly exposed internal admin panel', active: true } }),
   ev(21, '2026-11-22T06:30:00Z', ITAI, 'exception.temporary', 'SIEM forwarding is not configured on host', 'payments-platform', mem('SIEM forwarding is not configured on host', 'acme-prod', 'temp_excepted', 'חריג זמני עד הטמעת SIEM')),
   ev(20, '2026-11-20T07:00:00Z', URI, 'version.publish', '2.3', 'auth-gateway', { version: '2.3', risk_score: 13 }),
+  ev(35, '2026-11-18T12:00:00Z', DANA, 'user.delete', 'u-09', null, { email: 'former.employee@acme.example', role: 'editor' }),
   ev(19, '2026-11-17T08:40:00Z', RONI, 'exception.temporary', 'Service account is used by multiple workloads', 'payments-platform', mem('Service account is used by multiple workloads', 'acme-prod', 'temp_excepted', 'חריג זמני עד מעבר לקבוצות')),
   ev(18, '2026-11-16T07:00:00Z', DANA, 'exclude_rule.update', '4', null, { before: rule('category', 'contains', 'EOLM', true), after: rule('category', 'regex', '^(EOLM|NEXP)$', true) }),
   ev(17, '2026-11-14T06:09:40Z', RONI, 'version.publish', '1.4', 'customer-portal', { version: '1.4', risk_score: 22 }),
@@ -144,11 +149,13 @@ export const AUDIT_EVENTS: readonly AuditEvent[] = [
   ev(7, '2026-10-30T09:12:00Z', DANA, 'product.delete', 'sandbox-poc', 'sandbox-poc', { name: 'sandbox-poc' }),
   ev(6, '2026-10-28T08:00:00Z', DANA, 'version.delete', '2.9', 'data-lake', { version: '2.9', status: 'draft' }),
   ev(5, '2026-10-22T12:00:00Z', MICHAL, 'exception.acknowledge', 'Service account has excessive permissions: roles/bigquery.admin', 'data-lake', mem('Service account has excessive permissions: roles/bigquery.admin', 'acme-data', 'acknowledged', 'הוכר: חשבון ETL')),
+  ev(36, '2026-10-20T08:00:00Z', DANA, 'template.delete', 'tpl-12', null, { before: { name: 'Old naming rule', category: 'CSPM', severity: 'low', title: 'Naming convention is not followed', active: false } }),
+  ev(37, '2026-10-12T05:30:01Z', DANA, 'user.restore_admin', null, null, { email: DANA, change: 'inserted' }),
   ev(4, '2026-10-12T05:30:00Z', DANA, 'system.restore', null, null, { backup_timestamp: '2026-10-12T05:20:11Z', row_counts: { users: 9, products: 8, snapshots: 19, findings: 377, product_memory_entries: 14 } }),
   ev(3, '2026-09-15T08:00:00Z', DANA, 'version.publish', '5.7', 'legacy-billing', { version: '5.7', risk_score: 45 }),
   ev(2, '2026-08-14T13:20:00Z', RONI, 'version.publish', '2.0', 'payments-platform', { version: '2.0', risk_score: 64 }),
   ev(1, '2026-07-21T09:00:00Z', 'app-token', 'exclude_rule.delete', '3', null, { before: rule('title', 'contains', 'Test', true) }),
 ];
 
-/** Action keys present in the fixtures (the full 16-action vocabulary is `AUDIT_ACTIONS` in `src/lib/auditVocabulary.ts`). */
+/** Action keys present in the fixtures (the full vocabulary is `AUDIT_ACTIONS` in `src/lib/auditVocabulary.ts`). */
 export const AUDIT_FIXTURE_ACTIONS: readonly AuditAction[] = [...new Set(AUDIT_EVENTS.map((e) => e.action))].sort();

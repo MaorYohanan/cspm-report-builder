@@ -20,8 +20,8 @@ const BY_KIND: Readonly<Record<ApiErrorKind, MessageKey>> = {
 };
 
 /**
- * Machine codes: the two the server sends (`draft_exists`, and `duplicate` for exclude rules) plus the ones `api/serverErrors.ts` derives from
- * the server's sentences for the governance / admin routes. A code wins over the status kind.
+ * Machine codes the server sends: `draft_exists`, and (BL-63) a `code` on every failure of the exclude-rule, user, organisation-template and restore
+ * routes (`api/serverErrors.ts` adds the form field of each). A code wins over the status kind.
  */
 const BY_CODE: Readonly<Record<string, MessageKey>> = {
   draft_exists: 'scr.api.err.code.draft_exists',
@@ -37,11 +37,15 @@ const BY_CODE: Readonly<Record<string, MessageKey>> = {
   user_exists: 'scr.api.err.code.user_exists',
   self_role_change: 'scr.api.err.code.self_role_change',
   self_delete: 'scr.api.err.code.self_delete',
+  last_admin: 'scr.api.err.code.last_admin',
   template_name_empty: 'scr.api.err.code.template_name_empty',
   template_title_empty: 'scr.api.err.code.template_title_empty',
   template_invalid_category: 'scr.api.err.code.template_invalid_category',
   template_invalid_severity: 'scr.api.err.code.template_invalid_severity',
   template_name_taken: 'scr.api.err.code.template_name_taken',
+  too_long: 'scr.api.err.code.too_long',
+  restore_no_file: 'scr.api.err.code.restore_no_file',
+  restore_not_zip: 'scr.api.err.code.restore_not_zip',
   restore_invalid: 'scr.api.err.code.restore_invalid',
   restore_failed: 'scr.api.err.code.restore_failed',
   restore_partial: 'scr.api.err.code.restore_partial',

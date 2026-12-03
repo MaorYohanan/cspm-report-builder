@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from flask import Blueprint, jsonify, request, send_file
+from flask import Blueprint, jsonify, request, send_file, session
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -30,6 +30,7 @@ from backend.models import (
     ReportSnapshot,
     User,
 )
+from backend.services import auth_service
 from backend.services.audit_service import list_events, record_event
 from backend.services.auth_service import require_role
 
@@ -224,12 +225,52 @@ def _reset_sequences() -> None:
     db.session.commit()
 
 
-def _audit_restore(metadata: dict) -> None:
+def _restore_error(message: str, code: str, status: int):
+    """BL-63: `error` keeps the Hebrew sentence (legacy UI); `code` is the machine-readable reason.
+
+    restore_no_file / restore_not_zip / restore_invalid: rejected, nothing was changed (400).
+    restore_failed: the transaction failed or was not applied (500).
+    restore_partial: the data WAS restored but the sequence reset failed (500).
+    """
+    return jsonify({"error": message, "code": code}), status
+
+
+def _keep_restoring_admin(actor_email: str | None) -> str | None:
+    """BL-65: a restore replaces the users table, so the admin who restores must not lose access.
+
+    Only with OAuth on and a signed-in session user: when that user is missing from the restored
+    users table, re-insert them as admin; when present but not admin, promote them. Runs inside the
+    restore transaction (flushed, committed together with the data). Returns "inserted" / "promoted"
+    / None (nothing to do). With OAuth off nothing changes.
+    """
+    if not auth_service._OAUTH_ENABLED or not actor_email:
+        return None
+    user = db.session.execute(db.select(User).where(User.email == actor_email)).scalar_one_or_none()
+    if user is None:
+        # An explicit id (max + 1): on PostgreSQL the sequence is only reset after the commit.
+        next_id = (db.session.execute(db.select(db.func.max(User.id))).scalar() or 0) + 1
+        db.session.add(User(id=next_id, email=actor_email, role="admin", created_at=datetime.now(timezone.utc)))
+        db.session.flush()
+        return "inserted"
+    if user.role != "admin":
+        user.role = "admin"
+        db.session.flush()
+        return "promoted"
+    return None
+
+
+def _audit_kept_admin(actor_email: str | None, change: str | None) -> None:
+    if change and actor_email:
+        record_event("user.restore_admin", "user", None, details={"email": actor_email, "change": change})
+
+
+def _audit_restore(metadata: dict, kept_admin: str | None = None) -> None:
     """BL-16: log the restore itself. The audit table is not part of _MODELS, so earlier
     audit rows survive the overwrite."""
     record_event("system.restore", "system", None, details={
         "backup_timestamp": metadata.get("timestamp"),
         "row_counts": metadata.get("row_counts"),
+        **({"kept_admin": kept_admin} if kept_admin else {}),
     })
 
 
@@ -326,14 +367,17 @@ def restore():
     """
     # Validate file upload
     if "backup" not in request.files:
-        return jsonify({"error": "לא הועלה קובץ גיבוי"}), 400
+        return _restore_error("לא הועלה קובץ גיבוי", "restore_no_file", 400)
 
     uploaded_file = request.files["backup"]
     if not uploaded_file.filename:
-        return jsonify({"error": "שם קובץ חסר"}), 400
+        return _restore_error("שם קובץ חסר", "restore_no_file", 400)
 
     if not uploaded_file.filename.endswith(".zip"):
-        return jsonify({"error": "פורמט קובץ לא חוקי - נדרש קובץ ZIP"}), 400
+        return _restore_error("פורמט קובץ לא חוקי - נדרש קובץ ZIP", "restore_not_zip", 400)
+
+    # BL-65: who is restoring (only meaningful with OAuth on); read before the session is touched
+    actor_email = session.get("user_email") if auth_service._OAUTH_ENABLED else None
 
     try:
         # Read uploaded file into memory
@@ -346,7 +390,7 @@ def restore():
         with zipfile.ZipFile(zip_buffer, "r") as zf:
             is_valid, error_msg = _validate_zip_safety(zf)
             if not is_valid:
-                return jsonify({"error": error_msg}), 400
+                return _restore_error(error_msg, "restore_invalid", 400)
 
             # Read and validate metadata
             try:
@@ -354,10 +398,10 @@ def restore():
                 metadata = json.loads(metadata_json)
             except (KeyError, json.JSONDecodeError, UnicodeDecodeError) as e:
                 _log.warning(f"Metadata validation failed: {e}")
-                return jsonify({"error": "מטא-דאטה של הגיבוי פגום או חסר"}), 400
+                return _restore_error("מטא-דאטה של הגיבוי פגום או חסר", "restore_invalid", 400)
 
             if "row_counts" not in metadata or "timestamp" not in metadata:
-                return jsonify({"error": "מטא-דאטה של הגיבוי לא שלם"}), 400
+                return _restore_error("מטא-דאטה של הגיבוי לא שלם", "restore_invalid", 400)
 
             # Read all JSON files into memory
             restore_data: dict[str, list[dict]] = {}
@@ -367,7 +411,7 @@ def restore():
                     restore_data[filename] = json.loads(data_json)
                 except (KeyError, json.JSONDecodeError, UnicodeDecodeError) as e:
                     _log.warning(f"Failed to read {filename}: {e}")
-                    return jsonify({"error": f"קובץ {filename} פגום או חסר"}), 400
+                    return _restore_error(f"קובץ {filename} פגום או חסר", "restore_invalid", 400)
 
         # Invalidate all active sessions before destructive operations
         _invalidate_all_sessions()
@@ -405,7 +449,10 @@ def restore():
                 # Row count mismatch indicates data corruption - trigger rollback
                 db.session.rollback()
                 _log.error("Restore failed: row count verification failed, transaction rolled back")
-                return jsonify({"error": "שחזור נכשל - אימות מספר שורות נכשל"}), 500
+                return _restore_error("שחזור נכשל - אימות מספר שורות נכשל", "restore_failed", 500)
+
+            # BL-65: keep the restoring admin signed in (same transaction as the data)
+            kept_admin = _keep_restoring_admin(actor_email)
 
             # Commit all changes
             db.session.commit()
@@ -417,24 +464,26 @@ def restore():
                 _reset_sequences()
             except Exception as e:
                 _log.error("Sequence reset failed after successful restore", exc_info=True)
-                _audit_restore(metadata)  # the data WAS restored, so the event is still real
-                return jsonify({"error": "שחזור הושלם אך איפוס מספרים סידוריים נכשל"}), 500
+                _audit_restore(metadata, kept_admin)  # the data WAS restored, so the event is still real
+                _audit_kept_admin(actor_email, kept_admin)
+                return _restore_error("שחזור הושלם אך איפוס מספרים סידוריים נכשל", "restore_partial", 500)
 
             _log.info(
                 f"Restore completed successfully from backup dated {metadata.get('timestamp')} "
                 f"({sum(metadata['row_counts'].values())} total rows)"
             )
 
-            _audit_restore(metadata)
-            return jsonify({"status": "success"}), 200
+            _audit_restore(metadata, kept_admin)
+            _audit_kept_admin(actor_email, kept_admin)
+            return jsonify({"status": "success", **({"kept_admin": kept_admin} if kept_admin else {})}), 200
 
         except SQLAlchemyError as e:
             db.session.rollback()
             _log.error("Restore failed, transaction rolled back", exc_info=True)
-            return jsonify({"error": "שחזור נכשל - שגיאה במסד הנתונים"}), 500
+            return _restore_error("שחזור נכשל - שגיאה במסד הנתונים", "restore_failed", 500)
 
     except zipfile.BadZipFile:
-        return jsonify({"error": "קובץ ZIP פגום"}), 400
+        return _restore_error("קובץ ZIP פגום", "restore_not_zip", 400)
     except Exception as e:
         _log.error("Restore failed", exc_info=True)
-        return jsonify({"error": "שחזור נכשל - שגיאה לא צפויה"}), 500
+        return _restore_error("שחזור נכשל - שגיאה לא צפויה", "restore_failed", 500)

@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { adaptLibrary } from '../api/adapters';
+import { adaptHealth, adaptLibrary } from '../api/adapters';
 import { pickByMode, useDataMode } from '../api/dataMode';
 import type { LibraryFileLive, LibraryListing } from '../api/domain';
-import { deleteOutput, deleteState, downloadOutput, downloadState, fetchStateFile, listOutputs, listStates, uploadState } from '../api/endpoints';
+import { deleteOutput, deleteState, downloadOutput, downloadState, fetchHealth, fetchStateFile, listOutputs, listStates, uploadState } from '../api/endpoints';
 import { ApiError } from '../api/errors';
 import { combine, fromQuery, readyResult, type DataResult } from './result';
 import { useApiClient, useApiQuery } from '../api/queryClient';
@@ -21,8 +21,8 @@ import { runThrottled, toBulkOutcome, type BulkOutcome, type ThrottleOptions } f
  * Reads (viewer): download, and the stored JSON of a state (`loadState`, what the library's "Load" feeds into the report).
  *
  * RETENTION: outputs older than `CLEANUP_DAYS` (default 30) are deleted when the SERVER STARTS (app.py `cleanup_old_files`, by file mtime);
- * saved states never expire. No endpoint exposes the configured number of days, so copy must say "30 days by default" or stay generic
- * (`LIBRARY_RETENTION_DEFAULT_DAYS`).
+ * saved states never expire. `GET /api/health` exposes the real number (`output_retention_days`, BL-66; 0 = cleanup disabled): `retentionDays`
+ * carries it, or null while it is unknown (not loaded yet, health failed, an older server) and the copy stays generic.
  *
  * Ids: a saved state's id is its 12-hex id, an OUTPUT's id is its FILE NAME (the delete and download routes take that).
  */
@@ -44,7 +44,11 @@ export interface LibraryActions {
   loadState: (file: LibraryFileLive) => Promise<unknown>;
 }
 
-export type LibraryData = DataResult<LibraryListing> & { actions: LibraryActions };
+export type LibraryData = DataResult<LibraryListing> & {
+  actions: LibraryActions;
+  /** Days an output file is kept before the startup cleanup deletes it; 0 = never cleaned up; null = unknown (generic copy). */
+  retentionDays: number | null;
+};
 
 /* ------------------------------------------------------------------ mock implementation */
 const MOCK_RATE_LIMIT_AFTER = 5;
@@ -86,7 +90,8 @@ function useMockLibrary(): LibraryData {
       loadState: () => Promise.resolve({}),
     };
   }, [files, rateHook]);
-  return { ...readyResult(data), actions };
+  // The mock server runs with the default retention (the demo shows the "N days" copy).
+  return { ...readyResult(data), actions, retentionDays: LIBRARY_RETENTION_DEFAULT_DAYS };
 }
 
 /* ------------------------------------------------------------------ live implementation */
@@ -113,6 +118,10 @@ function useLiveLibrary(enabled: boolean): LibraryData {
       return { files, total };
     },
   });
+  // The retention is a nice-to-have: its query is NOT part of the screen state (a failed health call keeps the generic copy).
+  const healthQuery = useApiQuery({ queryKey: qk.health, queryFn: ({ signal }) => fetchHealth(signal), enabled });
+  const healthRaw = healthQuery.data;
+  const retentionDays = useMemo(() => (healthRaw ? adaptHealth(healthRaw).outputRetentionDays : null), [healthRaw]);
   const rawStates = statesQuery.data;
   const rawOutputs = outputsQuery.data;
   const data = useMemo(() => (rawStates && rawOutputs ? adaptLibrary(rawStates, rawOutputs.files, rawOutputs.total) : undefined), [rawStates, rawOutputs]);
@@ -147,7 +156,7 @@ function useLiveLibrary(enabled: boolean): LibraryData {
       loadState: (file) => fetchStateFile(file.id),
     };
   }, [qc]);
-  return { ...combine([fromQuery(statesQuery), fromQuery(outputsQuery)], data), actions };
+  return { ...combine([fromQuery(statesQuery), fromQuery(outputsQuery)], data), actions, retentionDays };
 }
 
 /** Saved states and generated outputs. */

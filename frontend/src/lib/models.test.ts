@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tierForScore } from '../kit/data';
-import { AUDIT_ACTIONS, AUDIT_ACTION_LABELS, AUDIT_ENTITY_BY_ACTION, AUDIT_ENTITY_TYPES, ENTITY_TYPE_LABELS, isKnownAuditAction } from './auditVocabulary';
+import { AUDIT_ACTIONS, AUDIT_ACTION_LABELS, AUDIT_ENTITY_BY_ACTION, AUDIT_ENTITY_TYPES, ENTITY_TYPE_LABELS, LEGACY_AUDIT_ACTIONS, LEGACY_AUDIT_ENTITY_TYPES, isKnownAuditAction } from './auditVocabulary';
 import { findingHints, isFindingSaveable, validateFindingRequired } from './findingRules';
 import { MEMORY_AUDIT_ACTION_BY_SOURCE, MEMORY_KINDS, MEMORY_KIND_BY_SOURCE, MEMORY_SOURCES, MEMORY_SOURCE_BY_KIND, memoryEntryKey, memoryKind } from './memoryKinds';
 import {
@@ -243,18 +243,20 @@ describe('product memory model (backend mapping)', () => {
 });
 
 describe('audit vocabulary', () => {
-  it('is exactly the 16 actions the backend writes, plus their entity types', () => {
-    expect(AUDIT_ACTIONS).toHaveLength(16);
+  it('is the 16 legacy actions (the legacy screen labels exactly these) plus the 7 user / template actions of BL-64 / BL-65, with their entity types', () => {
+    expect(LEGACY_AUDIT_ACTIONS).toHaveLength(16);
+    expect(AUDIT_ACTIONS).toHaveLength(23);
+    expect(LEGACY_AUDIT_ENTITY_TYPES).toHaveLength(6);
     const legacy = backendFile('static', 'js', 'src', 'audit-log.js');
-    for (const a of AUDIT_ACTIONS) expect(legacy, a).toContain(`'${a}':`);
+    for (const a of LEGACY_AUDIT_ACTIONS) expect(legacy, a).toContain(`'${a}':`);
     const labels = [...legacy.matchAll(/^\s+'([a-z_.]+)': '/gm)].map((m) => m[1]);
-    expect(labels.sort()).toEqual([...AUDIT_ACTIONS].sort());
-    for (const a of AUDIT_ACTIONS) {
-      expect(AUDIT_ENTITY_TYPES).toContain(AUDIT_ENTITY_BY_ACTION[a]);
+    expect(labels.sort()).toEqual([...LEGACY_AUDIT_ACTIONS].sort());
+    for (const a of AUDIT_ACTIONS) expect(AUDIT_ENTITY_TYPES).toContain(AUDIT_ENTITY_BY_ACTION[a]);
+    for (const a of LEGACY_AUDIT_ACTIONS) {
       expect(AUDIT_ACTION_LABELS[a].he.length).toBeGreaterThan(0);
       expect(AUDIT_ACTION_LABELS[a].en.length).toBeGreaterThan(0);
     }
-    for (const t of AUDIT_ENTITY_TYPES) expect(ENTITY_TYPE_LABELS[t].en.length).toBeGreaterThan(0);
+    for (const t of LEGACY_AUDIT_ENTITY_TYPES) expect(ENTITY_TYPE_LABELS[t].en.length).toBeGreaterThan(0);
     expect(isKnownAuditAction('version.publish')).toBe(true);
     expect(isKnownAuditAction('scan.start')).toBe(false); // an invented action: not part of the vocabulary
   });

@@ -19,13 +19,14 @@ import { fromQuery, readyResult, type DataResult } from './result';
  * findings, product memory; NOT the Library files and NOT the audit table). The file name comes from `Content-Disposition`
  * (`cspm-backup-YYYY-MM-DD-HHMMSS.zip`, UTC). It writes a `system.backup` audit event. The bytes are only ever handed to the browser's download.
  *
- * Restore: `POST /api/admin/restore`, ONE multipart request (field `backup`), no progress. It REPLACES every table and answers 200, or:
- *   400 `restore_invalid`   rejected before anything changed (not a ZIP / files missing / corrupt / path traversal / symlink / > 500 MB expanded ...)
+ * Restore: `POST /api/admin/restore`, ONE multipart request (field `backup`), no progress. It REPLACES every table and answers 200, or (every failure has a `code`, BL-63):
+ *   400 `restore_no_file` / `restore_not_zip` / `restore_invalid`   rejected before anything changed (no file, not a ZIP, files missing / corrupt / path traversal / symlink / > 500 MB expanded ...)
  *   413 (kind `tooLarge`)   body over 50 MB: use `checkBackupFile` first
  *   500 `restore_failed`    failed on the server: do not claim "rolled back"; reload and check the data
  *   500 `restore_partial`   the data WAS restored but the follow-up (sequence reset) failed
- * The users table is replaced too: after a restore the signed-in admin may no longer exist (the next request is a 401 -> sign-in) or may have another
- * role. A successful (or partial) restore invalidates EVERYTHING cached, session included.
+ * The users table is replaced too, but with OAuth on the server keeps the signed-in admin (BL-65): a missing user is re-added as admin, a non-admin is promoted
+ * (`keptAdmin`: `inserted` | `promoted`, null when nothing was needed); other users get the accounts and roles of the backup. A successful (or partial) restore
+ * invalidates EVERYTHING cached, session included.
  */
 
 /** Flask `MAX_CONTENT_LENGTH` is 50 MiB for the WHOLE request body; a little headroom is kept for the multipart envelope. */
@@ -44,8 +45,13 @@ export function checkBackupFile(file: { name: string; size: number }): BackupFil
 export interface BackupActions {
   /** Fetches the ZIP and saves it (`save: false` only returns it: tests, previews). Rejects with an ApiError (403 for a non-admin ...). */
   download: (options?: { save?: boolean }) => Promise<{ filename: string; size: number; blob: Blob }>;
-  /** Uploads and restores. Resolves on success; rejects with `restore_invalid` / `restore_failed` / `restore_partial` / `tooLarge` ... */
-  restore: (file: File) => Promise<void>;
+  /** Uploads and restores. Resolves on success; rejects with `restore_*` codes / `tooLarge` ... */
+  restore: (file: File) => Promise<RestoreResult>;
+}
+
+/** What a successful restore says about the signed-in admin's own account (OAuth on only): `inserted` = was missing from the backup, `promoted` = was not an admin in it. */
+export interface RestoreResult {
+  keptAdmin: 'inserted' | 'promoted' | null;
 }
 
 export interface BackupData {
@@ -80,6 +86,7 @@ function useMockBackup(): BackupData {
           const verdict = serverVerdict(file.name);
           if (!verdict.ok) throw new ApiError({ status: 400, kind: 'validation', message: 'restore_invalid', code: 'restore_invalid' });
           if (verdict.willFail) throw new ApiError({ status: 500, kind: 'server', message: 'restore_failed', code: 'restore_failed' });
+          return { keptAdmin: null };
         } finally {
           setRestoring(false);
         }
@@ -111,8 +118,9 @@ function useLiveBackup(): BackupData {
       restore: async (file) => {
         setRestoring(true);
         try {
-          await restoreBackup(file);
+          const res = await restoreBackup(file);
           await invalidate.restored(qc);
+          return { keptAdmin: res.kept_admin ?? null };
         } catch (e) {
           // The data WAS replaced: nothing cached is true any more.
           if (isApiError(e) && e.code === 'restore_partial') await invalidate.restored(qc);

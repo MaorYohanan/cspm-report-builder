@@ -553,19 +553,23 @@ _Source: the smart-templates v4 work (branch `feature/smart-templates-v4`, spec 
 **Why:** `/api/generate-diff-summary` has no language parameter; the English UI shows a Hebrew narrative.
 **Effort:** Small
 
-### BL-63 · Machine-readable error codes on backup restore
+### BL-63 · Machine-readable error codes on backup restore  ✅ done 2026-12-03 (feature/ui-upgrade)
+**Done:** every failure of restore, users, finding templates and exclude rules carries an additive `code` next to the unchanged `error` sentence; `serverErrors.ts` now maps codes to form fields (no Hebrew marker left).
 **Why:** `POST /api/admin/restore` answers with Hebrew sentences only, so the new UI cannot tell "rejected, nothing changed" from "partial restore" except by matching text (one Hebrew marker in `frontend/src/api/serverErrors.ts`). A `code` field would remove it and allow per-reason messages.
 **Effort:** Small
 
-### BL-64 · Audit user add/delete and template writes
+### BL-64 · Audit user add/delete and template writes  ✅ done 2026-12-03 (feature/ui-upgrade)
+**Done:** `user.create`, `user.delete`, `template.create|update|toggle|delete` (and `user.restore_admin`) go through `record_event` after the commit; labels and filters added to the new Audit screen, delete-confirm copy corrected.
 **Why:** only a role change is audited today; user add/delete and organisation-template create/update/delete leave no trace (the Users screen cannot honestly say "everything is in the audit log").
 **Effort:** Small
 
-### BL-65 · Last-admin guard + restore lock-out protection
+### BL-65 · Last-admin guard + restore lock-out protection  ✅ done 2026-12-03 (feature/ui-upgrade)
+**Done:** demoting / deleting the last admin is 400 `last_admin` (Users screen explains it); with OAuth on a restore re-adds or promotes the signed-in admin inside the restore transaction (audited, answered as `kept_admin`).
 **Why:** the server blocks only self role-change / self-delete: another admin can demote the last admin, and a restore replaces the users table (the restoring admin can lose access). Suggest: refuse demoting/deleting the last admin; restore keeps the current admin.
 **Effort:** Small-Medium
 
-### BL-66 · Expose the output retention (CLEANUP_DAYS) and template length limits
+### BL-66 · Expose the output retention (CLEANUP_DAYS) and template length limits  ✅ done 2026-12-03 (feature/ui-upgrade)
+**Done:** `GET /api/health` returns `output_retention_days`; the Library prints "older than N days" (generic copy when absent); template create / update validate name 200 / title 500 (400 `too_long` + `field`).
 **Why:** the Library cannot state the retention period (no endpoint exposes it), and finding templates have no server-side length checks (DB columns 200/500: Postgres would 500 on longer values, SQLite ignores).
 **Effort:** Small
 

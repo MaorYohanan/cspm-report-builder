@@ -81,13 +81,17 @@ export function Library() {
  * Retention is stated generically (the server deletes old outputs when it starts; the period is not exposed by any endpoint).
  */
 function LibraryScreen() {
-  const { t, n, lang } = useI18n();
+  const { t, tp, n, lang } = useI18n();
   const navigate = useNavigate();
   const mode = useDataMode();
   const { canWrite } = useScreenState();
   const retry = useRetry();
   const source = useLibrary();
-  const { actions } = source;
+  const { actions, retentionDays } = source;
+  // The real retention comes from /api/health (BL-66); the generic wording stays while it is unknown (null).
+  const retentionTitle = t(retentionDays === 0 ? 'scr.library.retention.titleNever' : 'scr.library.retention.title');
+  const retentionBody = retentionDays === null ? t('scr.library.retention.generic') : retentionDays === 0 ? t('scr.library.retention.never') : tp('scr.library.retention.days', retentionDays);
+  const keepOutputs = retentionDays === null ? t('scr.library.keep.outputs') : retentionDays === 0 ? t('scr.library.keep.outputsNever') : tp('scr.library.keep.outputsDays', retentionDays);
   const alive = useRef(true);
   const bulkAbort = useRef<AbortController | null>(null);
   const uploadAbort = useRef<AbortController | null>(null);
@@ -231,8 +235,8 @@ function LibraryScreen() {
 
   const emptyLibrary = (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-5">
-      <Banner tone="info" title={t('scr.library.retention.title')}>
-        {t('scr.library.retention.generic')}
+      <Banner tone="info" title={retentionTitle}>
+        {retentionBody}
       </Banner>
       <UploadCard canWrite={canWrite} progress={uploadRun} onFiles={(files) => void onUpload(files)} />
       <p className="text-center text-md text-muted">{t('scr.library.emptyAll')}</p>
@@ -284,7 +288,7 @@ function LibraryScreen() {
             <Card title={t('scr.library.keep.title')}>
               <ul className="flex flex-col gap-2 text-sm text-muted">
                 <li>{t('scr.library.keep.states')}</li>
-                <li>{t('scr.library.keep.outputs')}</li>
+                <li>{keepOutputs}</li>
                 <li>{t('scr.library.keep.tip')}</li>
               </ul>
             </Card>

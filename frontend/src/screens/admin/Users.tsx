@@ -18,7 +18,7 @@ import { usePagedSorted, useRetry } from '../governance/_parts/common/hooks';
 import { useScreenState } from '../_lib';
 import { AdminGate } from './_parts/AdminGate';
 import { RoleHelp } from './_parts/RoleHelp';
-import { emailProblem, guardUserChange } from './_parts/users';
+import { emailProblem, guardUserChange, type GuardResult } from './_parts/users';
 
 const ROLE_RANK: Record<Role, number> = { admin: 0, editor: 1, viewer: 2 };
 const SORTERS = {
@@ -88,7 +88,7 @@ function UsersScreen() {
       else next.delete(id);
       return next;
     });
-  const guardMessage = (action: 'role' | 'delete') => t(`scr.admin-users.guard.self.${action}` as MessageKey);
+  const guardMessage = (guard: Exclude<GuardResult, 'ok'>, action: 'role' | 'delete') => t(`scr.admin-users.guard.${guard === 'self' ? 'self' : 'lastAdmin'}.${action}` as MessageKey);
 
   const add = async () => {
     if (adding) return;
@@ -120,7 +120,7 @@ function UsersScreen() {
     if (next === user.role) return;
     const guard = guardUserChange(users, meId, user.id, next);
     if (guard !== 'ok') {
-      await alert({ title: t('scr.admin-users.guard.title'), message: guardMessage('role'), tone: 'warning', okLabel: t('scr.admin-users.guard.ok') });
+      await alert({ title: t('scr.admin-users.guard.title'), message: guardMessage(guard, 'role'), tone: 'warning', okLabel: t('scr.admin-users.guard.ok') });
       return;
     }
     const ok = await confirm({
@@ -144,7 +144,7 @@ function UsersScreen() {
   const remove = async (user: UserLive) => {
     const guard = guardUserChange(users, meId, user.id, 'delete');
     if (guard !== 'ok') {
-      await alert({ title: t('scr.admin-users.guard.title'), message: guardMessage('delete'), tone: 'warning', okLabel: t('scr.admin-users.guard.ok') });
+      await alert({ title: t('scr.admin-users.guard.title'), message: guardMessage(guard, 'delete'), tone: 'warning', okLabel: t('scr.admin-users.guard.ok') });
       return;
     }
     const ok = await confirm({
@@ -184,7 +184,9 @@ function UsersScreen() {
       sortable: true,
       className: 'w-56',
       cell: (u) => {
-        const locked = u.id === meId;
+        const self = u.id === meId;
+        const lastAdmin = !self && guardUserChange(users, meId, u.id, 'viewer') === 'lastAdmin';
+        const locked = self || lastAdmin;
         return (
           <div className="flex flex-col gap-1">
             <div className="w-36">
@@ -197,7 +199,7 @@ function UsersScreen() {
                 options={ROLES.map((r) => ({ value: r, label: roleLabel(r) }))}
               />
             </div>
-            {locked && <span className="text-xs text-muted">{t('scr.admin-users.locked.self')}</span>}
+            {locked && <span className="text-xs text-muted">{t(self ? 'scr.admin-users.locked.self' : 'scr.admin-users.locked.lastAdmin')}</span>}
           </div>
         );
       },
@@ -218,7 +220,7 @@ function UsersScreen() {
       cell: (u) => {
         const guard = guardUserChange(users, meId, u.id, 'delete');
         return (
-          <Tooltip content={guard === 'ok' ? t('scr.ga.delete') : guardMessage('delete')}>
+          <Tooltip content={guard === 'ok' ? t('scr.ga.delete') : guardMessage(guard, 'delete')}>
             <span className="inline-flex">
               <IconButton size="sm" aria-label={t('scr.admin-users.deleteLabel', { name: u.email })} aria-disabled={guard !== 'ok' || pending.has(u.id) || undefined} onClick={() => void remove(u)}>
                 <GIcon name="trash" size={16} />

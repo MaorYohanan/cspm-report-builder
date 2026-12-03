@@ -107,15 +107,16 @@ describe('library: filtering, deleting and bulk select', () => {
 });
 
 describe('library: only what the endpoints give, honest retention, throttled bulk delete', () => {
-  it('there is no product, version, owner or date column, and the retention copy is generic (server start, no number of days)', async () => {
+  it('there is no product, version, owner or date column, and the retention copy names the days (the mock server has the default 30)', async () => {
     const { T } = mountScreen(PATH, 'en');
     const table = await screen.findByRole('table');
     const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent);
     expect(headers.join('|')).not.toMatch(/product|version|owner|created|days/i);
     expect(headers).toContain(T('scr.library.col.name'));
     expect(headers).toContain(T('scr.library.col.size'));
-    expect(screen.getByText(T('scr.library.keep.outputs'))).toHaveTextContent(/server starts/);
-    expect(screen.getByText(T('scr.library.keep.outputs')).textContent).not.toMatch(/\d|CLEANUP_DAYS/);
+    const keep = screen.getByText(T('scr.library.keep.outputsDays_other', { count: '30' }));
+    expect(keep).toHaveTextContent(/server starts.*older than 30 days/);
+    expect(keep.textContent).not.toMatch(/CLEANUP_DAYS/);
   });
 
   it('the upload takes report-state JSON only (no CSV), up to the server cap of 50 MB', async () => {

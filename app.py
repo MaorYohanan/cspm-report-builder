@@ -475,6 +475,8 @@ def api_health():
         "status": "ok",
         "ai_enabled": bool(ai_key),
         "wizi_enabled": wiz_enabled,
+        # BL-66: the retention cleanup_old_files() really applies at startup (0 = cleanup disabled, files are kept)
+        "output_retention_days": max(CLEANUP_DAYS, 0),
     }
     if ai_key:
         result["ai_models"] = GEMINI_MODELS

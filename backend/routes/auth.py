@@ -27,6 +27,25 @@ auth_bp = Blueprint("auth", __name__)
 _VALID_ROLES = {"viewer", "editor", "admin"}
 _VALID_CATEGORIES = {"CSPM", "KSPM", "DSPM", "VULN", "NEXP", "EAPM", "HSPM", "SECR", "EOLM"}
 _VALID_SEVERITIES = {"critical", "high", "medium", "low", "info"}
+# BL-66: the DB column limits (String(200) / String(500)); Postgres would answer 500 on a longer value.
+_TEMPLATE_LIMITS = {"name": FindingTemplate.name.type.length, "title": FindingTemplate.title.type.length}
+_TEMPLATE_TEXT_FIELDS = ("description", "impact", "recommendations")
+
+
+def _error(message: str, code: str, status: int, **extra):
+    """BL-63: `error` stays the human sentence (legacy UI); `code` is the machine-readable reason."""
+    return jsonify({"error": message, "code": code, **extra}), status
+
+
+def _too_long(field: str):
+    limit = _TEMPLATE_LIMITS[field]
+    return _error(f"{field.capitalize()} must be at most {limit} characters", "too_long", 400, field=field, limit=limit)
+
+
+def _admin_count() -> int:
+    return db.session.execute(
+        db.select(db.func.count()).select_from(User).where(User.role == "admin")
+    ).scalar() or 0
 
 
 # ---------------------------------------------------------------------------
@@ -144,19 +163,20 @@ def create_user():
     role = (data.get("role") or "").lower().strip()
 
     if not email or "@" not in email:
-        return jsonify({"error": "Invalid email"}), 400
+        return _error("Invalid email", "user_invalid_email", 400)
     if role not in _VALID_ROLES:
-        return jsonify({"error": f"Role must be one of: {', '.join(sorted(_VALID_ROLES))}"}), 400
+        return _error(f"Role must be one of: {', '.join(sorted(_VALID_ROLES))}", "user_invalid_role", 400)
 
     existing = db.session.execute(
         db.select(User).where(User.email == email)
     ).scalar_one_or_none()
     if existing:
-        return jsonify({"error": "User already exists"}), 409
+        return _error("User already exists", "user_exists", 409)
 
     user = User(email=email, role=role, created_at=datetime.now(UTC))
     db.session.add(user)
     db.session.commit()
+    record_event("user.create", "user", user.id, details={"email": user.email, "role": user.role})
     return jsonify({"id": user.id, "email": user.email, "role": user.role}), 201
 
 
@@ -170,11 +190,14 @@ def update_user(user_id: int):
     data = request.get_json(silent=True) or {}
     new_role = (data.get("role") or "").lower().strip()
     if new_role not in _VALID_ROLES:
-        return jsonify({"error": f"Role must be one of: {', '.join(sorted(_VALID_ROLES))}"}), 400
+        return _error(f"Role must be one of: {', '.join(sorted(_VALID_ROLES))}", "user_invalid_role", 400)
 
     # Prevent self-demotion
     if user.email == session.get("user_email") and new_role != "admin":
-        return jsonify({"error": "Cannot change your own role"}), 400
+        return _error("Cannot change your own role", "self_role_change", 400)
+    # BL-65: never leave zero admins (reachable with OAuth off or via the APP_TOKEN bearer)
+    if user.role == "admin" and new_role != "admin" and _admin_count() <= 1:
+        return _error("Cannot demote the last admin", "last_admin", 400)
 
     old_role = user.role
     user.role = new_role
@@ -193,16 +216,26 @@ def delete_user(user_id: int):
         return jsonify({"error": "Not found"}), 404
 
     if user.email == session.get("user_email"):
-        return jsonify({"error": "Cannot delete your own account"}), 400
+        return _error("Cannot delete your own account", "self_delete", 400)
+    if user.role == "admin" and _admin_count() <= 1:
+        return _error("Cannot delete the last admin", "last_admin", 400)
 
+    details = {"email": user.email, "role": user.role}
+    deleted_id = user.id
     db.session.delete(user)
     db.session.commit()
+    record_event("user.delete", "user", deleted_id, details=details)
     return jsonify({"ok": True})
 
 
 # ---------------------------------------------------------------------------
 # Finding Template management API (admin only)
 # ---------------------------------------------------------------------------
+
+
+def _template_audit_state(t: FindingTemplate) -> dict:
+    """BL-64: compact snapshot of a template for the audit log (the long texts are only named, never copied)."""
+    return {"name": t.name, "category": t.category, "severity": t.severity, "title": t.title, "active": t.active}
 
 
 def _template_to_dict(t: FindingTemplate) -> dict:
@@ -293,20 +326,24 @@ def create_template():
 
     # Validation
     if not name:
-        return jsonify({"error": "Name is required"}), 400
+        return _error("Name is required", "template_name_empty", 400)
     if not category or category not in _VALID_CATEGORIES:
-        return jsonify({"error": f"Category must be one of: {', '.join(sorted(_VALID_CATEGORIES))}"}), 400
+        return _error(f"Category must be one of: {', '.join(sorted(_VALID_CATEGORIES))}", "template_invalid_category", 400)
     if not severity or severity not in _VALID_SEVERITIES:
-        return jsonify({"error": f"Severity must be one of: {', '.join(sorted(_VALID_SEVERITIES))}"}), 400
+        return _error(f"Severity must be one of: {', '.join(sorted(_VALID_SEVERITIES))}", "template_invalid_severity", 400)
     if not title:
-        return jsonify({"error": "Title is required"}), 400
+        return _error("Title is required", "template_title_empty", 400)
+    if len(name) > _TEMPLATE_LIMITS["name"]:
+        return _too_long("name")
+    if len(title) > _TEMPLATE_LIMITS["title"]:
+        return _too_long("title")
 
     # Check for duplicate name
     existing = db.session.execute(
         db.select(FindingTemplate).where(FindingTemplate.name == name)
     ).scalar_one_or_none()
     if existing:
-        return jsonify({"error": "Template with this name already exists"}), 409
+        return _error("Template with this name already exists", "template_name_taken", 409)
 
     template = FindingTemplate(
         name=name,
@@ -321,6 +358,7 @@ def create_template():
     )
     db.session.add(template)
     db.session.commit()
+    record_event("template.create", "template", template.id, details={"after": _template_audit_state(template)})
 
     return jsonify({
         "id": template.id,
@@ -345,12 +383,16 @@ def update_template(template_id: int):
         return jsonify({"error": "Not found"}), 404
 
     data = request.get_json(silent=True) or {}
+    before = _template_audit_state(template)
+    before_texts = {k: getattr(template, k) for k in _TEMPLATE_TEXT_FIELDS}
 
     # Update fields if provided
     if "name" in data:
         name = (data["name"] or "").strip()
         if not name:
-            return jsonify({"error": "Name cannot be empty"}), 400
+            return _error("Name cannot be empty", "template_name_empty", 400)
+        if len(name) > _TEMPLATE_LIMITS["name"]:
+            return _too_long("name")
         # Check for duplicate name (excluding current template)
         existing = db.session.execute(
             db.select(FindingTemplate).where(
@@ -359,25 +401,27 @@ def update_template(template_id: int):
             )
         ).scalar_one_or_none()
         if existing:
-            return jsonify({"error": "Template with this name already exists"}), 409
+            return _error("Template with this name already exists", "template_name_taken", 409)
         template.name = name
 
     if "category" in data:
         category = (data["category"] or "").upper().strip()
         if category not in _VALID_CATEGORIES:
-            return jsonify({"error": f"Category must be one of: {', '.join(sorted(_VALID_CATEGORIES))}"}), 400
+            return _error(f"Category must be one of: {', '.join(sorted(_VALID_CATEGORIES))}", "template_invalid_category", 400)
         template.category = category
 
     if "severity" in data:
         severity = (data["severity"] or "").lower().strip()
         if severity not in _VALID_SEVERITIES:
-            return jsonify({"error": f"Severity must be one of: {', '.join(sorted(_VALID_SEVERITIES))}"}), 400
+            return _error(f"Severity must be one of: {', '.join(sorted(_VALID_SEVERITIES))}", "template_invalid_severity", 400)
         template.severity = severity
 
     if "title" in data:
         title = (data["title"] or "").strip()
         if not title:
-            return jsonify({"error": "Title cannot be empty"}), 400
+            return _error("Title cannot be empty", "template_title_empty", 400)
+        if len(title) > _TEMPLATE_LIMITS["title"]:
+            return _too_long("title")
         template.title = title
 
     if "description" in data:
@@ -392,7 +436,18 @@ def update_template(template_id: int):
     if "active" in data:
         template.active = bool(data["active"])
 
+    after = _template_audit_state(template)
+    changed = [k for k in after if before[k] != after[k]]
+    changed += [k for k in _TEMPLATE_TEXT_FIELDS if before_texts[k] != getattr(template, k)]
     db.session.commit()
+    if changed:
+        scalars = [k for k in changed if k in after]
+        record_event(
+            "template.toggle" if changed == ["active"] else "template.update",
+            "template", template.id,
+            details={"name": template.name, "changed": changed,
+                     "before": {k: before[k] for k in scalars}, "after": {k: after[k] for k in scalars}},
+        )
 
     return jsonify({
         "id": template.id,
@@ -416,6 +471,9 @@ def delete_template(template_id: int):
     if not template:
         return jsonify({"error": "Not found"}), 404
 
+    before = _template_audit_state(template)
+    deleted_id = template.id
     db.session.delete(template)
     db.session.commit()
+    record_event("template.delete", "template", deleted_id, details={"before": before})
     return jsonify({"success": True})

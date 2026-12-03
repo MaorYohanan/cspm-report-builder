@@ -549,3 +549,32 @@ def test_put_can_change_field_operator_pattern_and_active(real_client):
     assert bad.status_code == 400
     again = [r for r in real_client.get("/api/wizi/exclude-rules").get_json()["rules"] if r["id"] == rid][0]
     assert again["field"] == "title_resource"
+
+
+# ── BL-63: machine-readable `code` next to the unchanged `error` sentence ────
+@pytest.mark.parametrize("body,code", [
+    ({"field": "bogus"}, "rule_bad_field"),
+    ({"operator": "bogus"}, "rule_bad_operator"),
+    ({"pattern": "  "}, "pattern_empty"),
+    ({"pattern": "x" * 501}, "pattern_too_long"),
+    ({"field": "title_path", "pattern": "not json"}, "pair_malformed"),
+    ({"operator": "regex", "pattern": "(a+)+$"}, "regex_unsafe"),
+])
+def test_create_rule_errors_carry_a_code(real_client, body, code):
+    r = _post(real_client, **body)
+    assert r.status_code == 400
+    assert r.get_json()["code"] == code
+    assert r.get_json()["error"]            # the sentence is still there for the legacy UI
+
+
+def test_update_rule_errors_and_duplicate_carry_a_code(real_client):
+    rid = _post(real_client).get_json()["rule"]["id"]
+    other = _post(real_client, pattern="Other").get_json()["rule"]["id"]
+    put = lambda body, rule_id=rid: real_client.put(f"/api/wizi/exclude-rules/{rule_id}", json=body)
+    assert put({"field": "bogus"}).get_json()["code"] == "rule_bad_field"
+    assert put({"operator": "bogus"}).get_json()["code"] == "rule_bad_operator"
+    assert put({"pattern": ""}).get_json()["code"] == "pattern_empty"
+    dup = put({"pattern": "Other"})
+    assert dup.status_code == 409 and dup.get_json()["code"] == "duplicate" and dup.get_json()["error"] == "duplicate"
+    assert _post(real_client).get_json()["code"] == "duplicate"
+    assert other != rid

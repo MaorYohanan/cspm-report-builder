@@ -33,6 +33,7 @@ let api: FetchMock;
 
 beforeEach(() => {
   localStorage.clear();
+  localStorage.setItem('products-view-mode', 'grid'); // the table is the default view; this test looks for the cards
   act(() => {
     usePrefs.setState({ theme: 'studio', density: 'comfortable', lang: 'en' });
     useProductsStore.getState().reset();

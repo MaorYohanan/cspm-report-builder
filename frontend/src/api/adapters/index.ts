@@ -102,7 +102,14 @@ export function adaptMe(status: number, body: MeResponse | null): Session {
 }
 
 export function adaptHealth(h: HealthResponse): Capabilities {
-  return { aiEnabled: h.ai_enabled, wizEnabled: h.wizi_enabled, aiModels: h.ai_models ?? [], aiDefaultModel: h.ai_default_model ?? null };
+  const days = h.output_retention_days;
+  return {
+    aiEnabled: h.ai_enabled,
+    wizEnabled: h.wizi_enabled,
+    aiModels: h.ai_models ?? [],
+    aiDefaultModel: h.ai_default_model ?? null,
+    outputRetentionDays: typeof days === 'number' && Number.isFinite(days) && days >= 0 ? Math.trunc(days) : null,
+  };
 }
 
 /* ------------------------------------------------------------------ products + pipeline */

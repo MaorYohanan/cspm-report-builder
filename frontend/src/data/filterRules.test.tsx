@@ -98,9 +98,9 @@ describe('useFilterRules: live mode', () => {
 
   it('400 with a field: the pattern problem is typed (code + field) and mapped under the right form fields', async () => {
     api = installFetchMock([
-      { method: 'POST', url: '/api/wizi/exclude-rules', status: 400, body: { error: 'pattern must be non-empty' }, times: 1 },
-      { method: 'POST', url: '/api/wizi/exclude-rules', status: 400, body: { error: 'ביטוי רגולרי לא תקין או לא בטוח' }, times: 1 },
-      { method: 'POST', url: '/api/wizi/exclude-rules', status: 400, body: { error: "operator must be one of ['contains', 'regex', 'startsWith']" }, times: 1 },
+      { method: 'POST', url: '/api/wizi/exclude-rules', status: 400, body: { error: 'pattern must be non-empty', code: 'pattern_empty' }, times: 1 },
+      { method: 'POST', url: '/api/wizi/exclude-rules', status: 400, body: { error: 'unsafe regex sentence', code: 'regex_unsafe' }, times: 1 },
+      { method: 'POST', url: '/api/wizi/exclude-rules', status: 400, body: { error: "operator must be one of ['contains', 'regex', 'startsWith']", code: 'rule_bad_operator' }, times: 1 },
       LIST,
       ME,
     ]);
@@ -153,7 +153,7 @@ describe('useFilterRules: live mode', () => {
 
   it('a refused toggle (400 regex_unsafe) and a 429 roll the switch back', async () => {
     api = installFetchMock([
-      { method: 'PUT', url: '/api/wizi/exclude-rules/2', status: 400, body: { error: 'ביטוי רגולרי לא תקין או לא בטוח' }, times: 1 },
+      { method: 'PUT', url: '/api/wizi/exclude-rules/2', status: 400, body: { error: 'unsafe regex sentence', code: 'regex_unsafe' }, times: 1 },
       { method: 'PUT', url: '/api/wizi/exclude-rules/2', status: 429, body: { error: 'Rate limit exceeded' }, times: 1 },
       LIST,
       ME,
@@ -179,7 +179,7 @@ describe('useFilterRules: live mode', () => {
     const put = (id: number, status = 200, body: unknown = { rule: { ...recorded().rules[id - 1]!, active: false } }): MockRoute => ({ method: 'PUT', url: `/api/wizi/exclude-rules/${id}`, status, body });
     api = installFetchMock([
       put(1),
-      put(2, 400, { error: 'ביטוי רגולרי לא תקין או לא בטוח' }),
+      put(2, 400, { error: 'unsafe regex sentence', code: 'regex_unsafe' }),
       put(3),
       put(4, 429, { error: 'Rate limit exceeded' }),
       LIST,

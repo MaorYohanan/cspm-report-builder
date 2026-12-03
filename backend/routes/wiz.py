@@ -881,8 +881,10 @@ _VALID_FIELDS    = {'title', 'category', 'path'} | set(_PAIR_KEYS)
 _VALID_OPERATORS = {'startsWith', 'contains', 'regex'}
 
 
-def _pattern_error(field: str, pattern: str, operator: str = None):
-    """Return an error message for an invalid field/pattern combination, else None.
+def _pattern_problem(field: str, pattern: str, operator: str = None):
+    """Return (code, message) for an invalid field/pattern combination, else None.
+
+    The machine `code` is additive: the legacy UI keeps reading the `error` sentence (BL-63).
 
     A 'title_resource' / 'title_path' / 'title_namespace' rule stores its two patterns as JSON in the
     single pattern column: {"title": "...", "resource"|"path"|"namespace": "..."} — both must be
@@ -892,9 +894,9 @@ def _pattern_error(field: str, pattern: str, operator: str = None):
     same static validator the server-side pipeline matcher uses (compile + ReDoS/dialect checks).
     """
     if not pattern:
-        return 'pattern must be non-empty'
+        return 'pattern_empty', 'pattern must be non-empty'
     if len(pattern) > 500:
-        return 'pattern must be ≤500 characters'
+        return 'pattern_too_long', 'pattern must be ≤500 characters'
     if field in _PAIR_KEYS:
         second = _PAIR_KEYS[field]
         try:
@@ -903,15 +905,21 @@ def _pattern_error(field: str, pattern: str, operator: str = None):
             parts = None
         if (not isinstance(parts, dict) or set(parts) != {'title', second}
                 or not all(isinstance(v, str) and v.strip() for v in parts.values())):
-            return f'{field} pattern must be {{"title": ..., "{second}": ...}} with both non-empty'
+            return 'pair_malformed', f'{field} pattern must be {{"title": ..., "{second}": ...}} with both non-empty'
     if operator == 'regex':
         from backend.services.exclude_matching import regex_error
         parts = list(parts.values()) if field in _PAIR_KEYS else [pattern]
         for part in parts:
             reason = regex_error(part)
             if reason:
-                return 'ביטוי רגולרי לא תקין או לא בטוח (קינון כמתים, חלופות תחת כמת, הסתכלות/הפניה לאחור או יותר מדי כמתים); פשטו את הביטוי'
+                return 'regex_unsafe', 'ביטוי רגולרי לא תקין או לא בטוח (קינון כמתים, חלופות תחת כמת, הסתכלות/הפניה לאחור או יותר מדי כמתים); פשטו את הביטוי'
     return None
+
+
+def _pattern_error(field: str, pattern: str, operator: str = None):
+    """Return an error message for an invalid field/pattern combination, else None."""
+    problem = _pattern_problem(field, pattern, operator)
+    return problem[1] if problem else None
 
 
 def _find_duplicate(field: str, operator: str, pattern: str, exclude_id=None):
@@ -927,7 +935,7 @@ def _find_duplicate(field: str, operator: str, pattern: str, exclude_id=None):
 
 
 def _duplicate_response(rule: ExcludeRule):
-    return jsonify({'error': 'duplicate', 'rule': _rule_to_dict(rule)}), 409
+    return jsonify({'error': 'duplicate', 'code': 'duplicate', 'rule': _rule_to_dict(rule)}), 409
 
 
 def _rule_audit_state(rule: ExcludeRule) -> dict:
@@ -969,12 +977,12 @@ def api_exclude_rules_create():
     active   = bool(data.get('active', True))
 
     if field not in _VALID_FIELDS:
-        return jsonify({'error': f"field must be one of {sorted(_VALID_FIELDS)}"}), 400
+        return jsonify({'error': f"field must be one of {sorted(_VALID_FIELDS)}", 'code': 'rule_bad_field'}), 400
     if operator not in _VALID_OPERATORS:
-        return jsonify({'error': f"operator must be one of {sorted(_VALID_OPERATORS)}"}), 400
-    err = _pattern_error(field, pattern, operator)
-    if err:
-        return jsonify({'error': err}), 400
+        return jsonify({'error': f"operator must be one of {sorted(_VALID_OPERATORS)}", 'code': 'rule_bad_operator'}), 400
+    problem = _pattern_problem(field, pattern, operator)
+    if problem:
+        return jsonify({'error': problem[1], 'code': problem[0]}), 400
 
     dup = _find_duplicate(field, operator, pattern)
     if dup is not None:
@@ -1007,22 +1015,22 @@ def api_exclude_rules_update(rule_id: int):
     if 'field' in data:
         field = (data['field'] or '').strip()
         if field not in _VALID_FIELDS:
-            return jsonify({'error': f"field must be one of {sorted(_VALID_FIELDS)}"}), 400
+            return jsonify({'error': f"field must be one of {sorted(_VALID_FIELDS)}", 'code': 'rule_bad_field'}), 400
         rule.field = field
 
     if 'operator' in data:
         operator = (data['operator'] or '').strip()
         if operator not in _VALID_OPERATORS:
-            return jsonify({'error': f"operator must be one of {sorted(_VALID_OPERATORS)}"}), 400
+            return jsonify({'error': f"operator must be one of {sorted(_VALID_OPERATORS)}", 'code': 'rule_bad_operator'}), 400
         rule.operator = operator
 
     if 'pattern' in data:
         rule.pattern = (data['pattern'] or '').strip()
 
-    err = _pattern_error(rule.field, rule.pattern, rule.operator)
-    if err:
+    problem = _pattern_problem(rule.field, rule.pattern, rule.operator)
+    if problem:
         db.session.rollback()
-        return jsonify({'error': err}), 400
+        return jsonify({'error': problem[1], 'code': problem[0]}), 400
     dup = _find_duplicate(rule.field, rule.operator, rule.pattern, exclude_id=rule.id)
     if dup is not None:
         db.session.rollback()

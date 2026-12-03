@@ -1,14 +1,14 @@
 import { ApiError, isApiError } from './errors';
 
 /**
- * The server sends a machine code only for `draft_exists` and `duplicate` (exclude rules); every other error is a sentence (English,
- * or ONE Hebrew sentence in a few places). The admin / governance routes need typed errors, so each endpoint function runs its failures
- * through one of the PURE classifiers below: `(status, message, code) -> {code?, field?}`. Classification is by the English sentence
- * prefixes read from the route code; where the only other possibility on a status is a Hebrew sentence, it is classified by
- * ELIMINATION (no Hebrew in the SPA code). An unrecognised sentence keeps the plain status-based `kind` and the generic message.
+ * The server sends a machine `code` (additive, next to the unchanged `error` sentence) on every failure of the exclude-rule, user,
+ * organisation-template and restore routes (BL-63): `toApiError` (client.ts) already puts it on the ApiError. The admin / governance
+ * routes only need to know which FORM field a code belongs to, and a status-based fallback for an answer without a code (a proxy page,
+ * an older server). Each endpoint function runs its failures through one of the PURE classifiers below:
+ * `(status, message, code) -> {code?, field?}`. The sentence (`message`) is never parsed.
  *
  * `field` names are the FORM fields of the screen, not the API's: rules `type | operator | pattern`, users `email | role`,
- * templates `name | category | severity | title`.
+ * templates `name | category | severity | title`. A code the server sends with its own `field` (`too_long`) keeps that field.
  */
 export interface Refinement {
   code?: string;
@@ -30,69 +30,72 @@ export function refineError(e: unknown, classify: Classifier): never {
 /** Runs a request and refines its failure. */
 export const refined = <T>(request: Promise<T>, classify: Classifier): Promise<T> => request.catch((e: unknown) => refineError(e, classify));
 
-/* ------------------------------------------------------------------ exclude rules (wiz.py ~884-1065) */
+/** Builds a classifier from `code -> form field` (`null` = a code without a field). A code it does not know is left as the status kind. */
+const byCode =
+  (fields: Readonly<Record<string, string | null>>): Classifier =>
+  (_status, _message, code) => {
+    if (code === undefined || !(code in fields)) return null;
+    const field = fields[code];
+    return field ? { code, field } : { code };
+  };
+
+/* ------------------------------------------------------------------ exclude rules (wiz.py) */
 export const RULE_ERROR_CODES = ['duplicate', 'rule_bad_field', 'rule_bad_operator', 'pattern_empty', 'pattern_too_long', 'pair_malformed', 'regex_unsafe'] as const;
 export type RuleErrorCode = (typeof RULE_ERROR_CODES)[number];
 
-export const classifyRuleError: Classifier = (status, message, code) => {
-  if (status === 409 && code === 'duplicate') return { code: 'duplicate', field: 'pattern' };
-  if (status !== 400) return null;
-  if (/^field must be one of/.test(message)) return { code: 'rule_bad_field', field: 'type' };
-  if (/^operator must be one of/.test(message)) return { code: 'rule_bad_operator', field: 'operator' };
-  if (message === 'pattern must be non-empty') return { code: 'pattern_empty', field: 'pattern' };
-  if (/^pattern must be \W*500 characters/.test(message)) return { code: 'pattern_too_long', field: 'pattern' };
-  if (/^\w+ pattern must be \{/.test(message)) return { code: 'pair_malformed', field: 'pattern' };
-  // The only other 400 of these routes is the Hebrew "invalid or unsafe regular expression" sentence.
-  return { code: 'regex_unsafe', field: 'pattern' };
-};
+export const classifyRuleError: Classifier = byCode({
+  duplicate: 'pattern',
+  rule_bad_field: 'type',
+  rule_bad_operator: 'operator',
+  pattern_empty: 'pattern',
+  pattern_too_long: 'pattern',
+  pair_malformed: 'pattern',
+  regex_unsafe: 'pattern',
+});
 
-/* ------------------------------------------------------------------ users (auth.py 128-200) */
-export const USER_ERROR_CODES = ['user_invalid_email', 'user_invalid_role', 'user_exists', 'self_role_change', 'self_delete'] as const;
+/* ------------------------------------------------------------------ users (auth.py) */
+export const USER_ERROR_CODES = ['user_invalid_email', 'user_invalid_role', 'user_exists', 'self_role_change', 'self_delete', 'last_admin'] as const;
 export type UserErrorCode = (typeof USER_ERROR_CODES)[number];
 
-export const classifyUserError: Classifier = (status, message) => {
-  if (status === 409 && message === 'User already exists') return { code: 'user_exists', field: 'email' };
-  if (status !== 400) return null;
-  if (message === 'Invalid email') return { code: 'user_invalid_email', field: 'email' };
-  if (/^Role must be one of/.test(message)) return { code: 'user_invalid_role', field: 'role' };
-  if (message === 'Cannot change your own role') return { code: 'self_role_change' };
-  if (message === 'Cannot delete your own account') return { code: 'self_delete' };
-  return null;
-};
+export const classifyUserError: Classifier = byCode({
+  user_invalid_email: 'email',
+  user_invalid_role: 'role',
+  user_exists: 'email',
+  self_role_change: null,
+  self_delete: null,
+  last_admin: null,
+});
 
-/* ------------------------------------------------------------------ organisation templates (auth.py 280-421) */
-export const TEMPLATE_ERROR_CODES = ['template_name_empty', 'template_title_empty', 'template_invalid_category', 'template_invalid_severity', 'template_name_taken'] as const;
+/* ------------------------------------------------------------------ organisation templates (auth.py) */
+export const TEMPLATE_ERROR_CODES = ['template_name_empty', 'template_title_empty', 'template_invalid_category', 'template_invalid_severity', 'template_name_taken', 'too_long'] as const;
 export type TemplateErrorCode = (typeof TEMPLATE_ERROR_CODES)[number];
 
-export const classifyTemplateError: Classifier = (status, message) => {
-  if (status === 409 && message === 'Template with this name already exists') return { code: 'template_name_taken', field: 'name' };
-  if (status !== 400) return null;
-  if (message === 'Name is required' || message === 'Name cannot be empty') return { code: 'template_name_empty', field: 'name' };
-  if (message === 'Title is required' || message === 'Title cannot be empty') return { code: 'template_title_empty', field: 'title' };
-  if (/^Category must be one of/.test(message)) return { code: 'template_invalid_category', field: 'category' };
-  if (/^Severity must be one of/.test(message)) return { code: 'template_invalid_severity', field: 'severity' };
-  return null;
-};
+/** `too_long` names its own field (`name` | `title`) in the response body: it is not repeated here. */
+export const classifyTemplateError: Classifier = byCode({
+  template_name_empty: 'name',
+  template_title_empty: 'title',
+  template_invalid_category: 'category',
+  template_invalid_severity: 'severity',
+  template_name_taken: 'name',
+  too_long: null,
+});
 
 /* ------------------------------------------------------------------ restore (admin.py restore()) */
 /**
- * Every answer of POST /api/admin/restore, all Hebrew sentences without a code:
- *   400  no file / no file name / not a .zip / bad ZIP / missing or corrupt backup files / too many files / path traversal / symlink /
- *        uncompressed size over 500 MB / bad metadata                                  -> `restore_invalid` (nothing was changed)
- *   500  anything else                                                                  -> `restore_failed`
- *   500  "restore completed but the sequence reset failed": the DATA WAS RESTORED       -> `restore_partial`
- *   413  Flask's HTML page (body over 50 MB)                                            -> kind `tooLarge`, no code
- * `restore_failed` must never claim "rolled back": the unexpected-exception branch is not rolled back explicitly, and the sentence cannot
- * be told apart from the DB-error branch. Only `restore_partial` needs the Hebrew marker, written as escapes (no Hebrew in the SPA code).
+ * Every answer of POST /api/admin/restore carries a code:
+ *   400  `restore_no_file` (no file / no file name), `restore_not_zip` (not a .zip / a corrupt ZIP), `restore_invalid` (too many files, missing or
+ *        corrupt backup files, path traversal, symlink, over 500 MB expanded, bad metadata)      -> nothing was changed
+ *   500  `restore_failed`   failed on the server (row-count check, database error, unexpected). Never claim "rolled back"
+ *   500  `restore_partial`  the DATA WAS RESTORED but the sequence reset failed
+ *   413  Flask's HTML page (body over 50 MB): kind `tooLarge`, no code
+ * Without a code (a proxy error page, an older server) the status decides: 400 -> `restore_invalid`, 5xx -> `restore_failed`.
  */
-export const RESTORE_ERROR_CODES = ['restore_invalid', 'restore_failed', 'restore_partial'] as const;
+export const RESTORE_ERROR_CODES = ['restore_no_file', 'restore_not_zip', 'restore_invalid', 'restore_failed', 'restore_partial'] as const;
 export type RestoreErrorCode = (typeof RESTORE_ERROR_CODES)[number];
 
-/** "completed, but" (the first words of the Hebrew sentence the server sends when only the sequence reset failed). */
-const RESTORE_PARTIAL_MARKER = '\u05d4\u05d5\u05e9\u05dc\u05dd \u05d0\u05da';
-
-export const classifyRestoreError: Classifier = (status, message) => {
+export const classifyRestoreError: Classifier = (status, _message, code) => {
+  if (code !== undefined && (RESTORE_ERROR_CODES as readonly string[]).includes(code)) return null;
   if (status === 400) return { code: 'restore_invalid' };
-  if (status >= 500) return { code: message.includes(RESTORE_PARTIAL_MARKER) ? 'restore_partial' : 'restore_failed' };
+  if (status >= 500) return { code: 'restore_failed' };
   return null;
 };

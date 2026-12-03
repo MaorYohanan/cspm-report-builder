@@ -17,7 +17,7 @@ import { fromQuery, readyResult, type DataResult } from './result';
  * and nothing else. Backend facts (auth.py):
  *  - the e-mail is lower-cased and trimmed by the server; it must contain "@" (400 `user_invalid_email`); a duplicate is 409 `user_exists`
  *  - a role change is `PATCH {role}`; changing YOUR OWN role to anything but admin is 400 `self_role_change`; deleting YOURSELF is 400 `self_delete`
- *  - there is NO last-admin guard (an admin can demote or delete any other admin) and only a role change writes an audit event
+ *  - demoting or deleting the LAST admin is 400 `last_admin` (BL-65); every failure carries a `code` (BL-63); create, delete and role change are audited (BL-64)
  *  - with OAuth off nobody is signed in: `meId` is null and the self guards never fire
  * `meId` = the id of the signed-in user in this list (matched by e-mail), the key for the screen's own "you" guard.
  */
@@ -53,11 +53,14 @@ function useMockUsers(): UsersData {
         const user = users.find((u) => u.id === id);
         if (!user) return mockReject(404, 'notFound', 'not_found');
         if (id === ME_ID && role !== 'admin') return mockReject(400, 'validation', 'self_role_change');
+        if (user.role === 'admin' && role !== 'admin' && users.filter((u) => u.role === 'admin').length <= 1) return mockReject(400, 'validation', 'last_admin');
         setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, role } : u)));
         return Promise.resolve();
       },
       remove: (id) => {
         if (id === ME_ID) return mockReject(400, 'validation', 'self_delete');
+        const target = users.find((u) => u.id === id);
+        if (target?.role === 'admin' && users.filter((u) => u.role === 'admin').length <= 1) return mockReject(400, 'validation', 'last_admin');
         setUsers((prev) => prev.filter((u) => u.id !== id));
         return Promise.resolve();
       },

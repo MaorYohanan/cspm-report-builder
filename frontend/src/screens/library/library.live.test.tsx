@@ -178,18 +178,52 @@ describe('library in live mode: data comes from /api/list-states and /api/list-o
     expect(rowOf('bbbbbbbbbbbb')).toHaveTextContent('Q3 2026');
   });
 
-  it('retention copy is generic: server start, saved states never expire, no number of days', async () => {
-    setup([], { states: [], outputs: [] });
+  const health = (days?: number): MockRoute => ({ url: '/api/health', body: { status: 'ok', ai_enabled: false, wizi_enabled: false, ...(days === undefined ? {} : { output_retention_days: days }) } });
+
+  it('retention copy without the number (an older server does not send it): generic, no days, no CLEANUP_DAYS', async () => {
+    setup([health()], { states: [], outputs: [] });
     const banner = await screen.findByText(T('scr.library.retention.generic'));
+    await waitFor(() => expect(api.callsTo('GET', '/api/health').length).toBeGreaterThan(0));
     expect(banner.textContent ?? '').not.toMatch(/\d|CLEANUP_DAYS/);
   });
 
-  it('the "what is kept" card states the retention without a number', async () => {
-    setup();
+  it('the "what is kept" card without the number stays generic', async () => {
+    setup([health()]);
     await table();
+    await waitFor(() => expect(api.callsTo('GET', '/api/health').length).toBeGreaterThan(0));
     const text = screen.getByText(T('scr.library.keep.outputs')).textContent ?? '';
     expect(text).toMatch(/server starts/);
     expect(text).not.toMatch(/\d|CLEANUP_DAYS/);
+  });
+
+  it('a failed health call keeps the generic copy and the library works', async () => {
+    setup([{ url: '/api/health', status: 500, body: { error: 'x' } }]);
+    await table();
+    expect(screen.getByText(T('scr.library.keep.outputs'))).toBeInTheDocument();
+  });
+
+  it('the real retention (output_retention_days) is printed: "older than 45 days", in the card and in the empty-library note', async () => {
+    setup([health(45)]);
+    await table();
+    const li = await screen.findByText(T('scr.library.keep.outputsDays_other', { count: '45' }));
+    expect(li.textContent).toMatch(/older than 45 days/);
+    expect(screen.queryByText(T('scr.library.keep.outputs'))).toBeNull();
+    api.restore();
+    document.body.innerHTML = '';
+    setup([health(45)], { states: [], outputs: [] });
+    expect(await screen.findByText(T('scr.library.retention.days_other', { count: '45' }))).toHaveTextContent(/older than 45 days/);
+  });
+
+  it('1 day is singular, and 0 means the cleanup is off (kept until deleted, no "older than")', async () => {
+    setup([health(1)]);
+    await table();
+    expect((await screen.findByText(T('scr.library.keep.outputsDays_one', { count: '1' }))).textContent).toMatch(/older than 1 day\.$/);
+    api.restore();
+    document.body.innerHTML = '';
+    setup([health(0)]);
+    await table();
+    const li = await screen.findByText(T('scr.library.keep.outputsNever'));
+    expect(li.textContent).not.toMatch(/older than/);
   });
 
   it('loading -> skeleton, then the table', async () => {

@@ -89,8 +89,17 @@ describe('session and capabilities (/api/me, /api/health)', () => {
   });
 
   it('health: AI flags and model list only when enabled', () => {
-    expect(adaptHealth(fixtureBody<HealthResponse>('health.ai-off'))).toEqual({ aiEnabled: false, wizEnabled: false, aiModels: [], aiDefaultModel: null });
-    expect(adaptHealth(fixtureBody<HealthResponse>('health.ai-on'))).toEqual({ aiEnabled: true, wizEnabled: true, aiModels: ['gemini-2.5-flash', 'gemini-2.5-pro'], aiDefaultModel: 'gemini-2.5-flash' });
+    expect(adaptHealth(fixtureBody<HealthResponse>('health.ai-off'))).toMatchObject({ aiEnabled: false, wizEnabled: false, aiModels: [], aiDefaultModel: null });
+    expect(adaptHealth(fixtureBody<HealthResponse>('health.ai-on'))).toMatchObject({ aiEnabled: true, wizEnabled: true, aiModels: ['gemini-2.5-flash', 'gemini-2.5-pro'], aiDefaultModel: 'gemini-2.5-flash' });
+  });
+
+  it('health: the output retention is the server number, null when it is absent or not a number (an older server)', () => {
+    const base = { status: 'ok', ai_enabled: false, wizi_enabled: false } as const;
+    expect(adaptHealth({ ...base, output_retention_days: 30 }).outputRetentionDays).toBe(30);
+    expect(adaptHealth({ ...base, output_retention_days: 0 }).outputRetentionDays).toBe(0);
+    expect(adaptHealth(base).outputRetentionDays).toBeNull();
+    expect(adaptHealth({ ...base, output_retention_days: -1 }).outputRetentionDays).toBeNull();
+    expect(adaptHealth({ ...base, output_retention_days: 'x' as never }).outputRetentionDays).toBeNull();
   });
 });
 

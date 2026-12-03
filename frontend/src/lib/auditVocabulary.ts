@@ -1,7 +1,8 @@
 /**
- * The REAL audit vocabulary: the 16 actions the backend writes (`record_event` call sites; legacy labels in
- * static/js/src/audit-log.js ACTION_LABELS, English in i18n.js). Nothing else is ever logged: user create/delete, template
- * changes, logins, exports, scans and 403s are NOT audited (decision 3: no backend additions now).
+ * The REAL audit vocabulary: the actions the backend writes (`record_event` call sites). The first 16 are the original set (legacy
+ * labels in static/js/src/audit-log.js ACTION_LABELS, English in i18n.js: `LEGACY_AUDIT_ACTIONS`); BL-64 / BL-65 added the user
+ * create / delete, the restore-kept-admin event and the organisation-template writes, whose labels live only in the i18n catalogues
+ * (the legacy screen shows their raw key). Nothing else is ever logged: logins, exports, scans and 403s are NOT audited.
  *
  * API entry (`event_to_dict`, backend/services/audit_service.py): id, timestamp (UTC ISO "...Z"), actor (an e-mail,
  * "system", "app-token" or "anonymous"), action, entity_type, entity_id (nullable), product_id (nullable), details
@@ -9,7 +10,7 @@
  * The API returns NO role and NO outcome (`actor_role` is stored but omitted). Filters are exact-match, one action at a
  * time, `date_from` / `date_to` (YYYY-MM-DD, inclusive) and server paging (page_size 1..100, default 25).
  */
-export const AUDIT_ACTIONS = [
+export const LEGACY_AUDIT_ACTIONS = [
   'version.publish',
   'version.delete',
   'product.delete',
@@ -27,13 +28,28 @@ export const AUDIT_ACTIONS = [
   'system.backup',
   'system.restore',
 ] as const;
+export type LegacyAuditAction = (typeof LEGACY_AUDIT_ACTIONS)[number];
+
+/** BL-64 / BL-65: user and organisation-template writes (`template.toggle` = only `active` changed; `user.restore_admin` = a restore re-added / promoted the restoring admin). */
+export const AUDIT_ACTIONS = [
+  ...LEGACY_AUDIT_ACTIONS,
+  'user.create',
+  'user.delete',
+  'user.restore_admin',
+  'template.create',
+  'template.update',
+  'template.toggle',
+  'template.delete',
+] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-/** Entity types written by those call sites (`version`, `product`, `finding`, `exclude_rule`, `user`, `system`). */
-export const AUDIT_ENTITY_TYPES = ['version', 'product', 'finding', 'exclude_rule', 'user', 'system'] as const;
+/** Entity types written by those call sites (`version`, `product`, `finding`, `exclude_rule`, `user`, `system`, `template`). */
+export const LEGACY_AUDIT_ENTITY_TYPES = ['version', 'product', 'finding', 'exclude_rule', 'user', 'system'] as const;
+export type LegacyAuditEntityType = (typeof LEGACY_AUDIT_ENTITY_TYPES)[number];
+export const AUDIT_ENTITY_TYPES = [...LEGACY_AUDIT_ENTITY_TYPES, 'template'] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
-/** Which entity type each action logs. `entity_id` is: version string, product id, finding TITLE, rule id, user id, backup filename (restore: null). */
+/** Which entity type each action logs. `entity_id` is: version string, product id, finding TITLE, rule id, user id, template id, backup filename (restore, restore_admin: null). */
 export const AUDIT_ENTITY_BY_ACTION: Readonly<Record<AuditAction, AuditEntityType>> = {
   'version.publish': 'version',
   'version.delete': 'version',
@@ -51,10 +67,17 @@ export const AUDIT_ENTITY_BY_ACTION: Readonly<Record<AuditAction, AuditEntityTyp
   'user.role_change': 'user',
   'system.backup': 'system',
   'system.restore': 'system',
+  'user.create': 'user',
+  'user.delete': 'user',
+  'user.restore_admin': 'user',
+  'template.create': 'template',
+  'template.update': 'template',
+  'template.toggle': 'template',
+  'template.delete': 'template',
 };
 
-/** Hebrew label (legacy audit-log.js) and English label (legacy i18n.js) of every action. */
-export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, { he: string; en: string }>> = {
+/** Hebrew label (legacy audit-log.js) and English label (legacy i18n.js) of every LEGACY action; the newer actions are labelled in the catalogues only. */
+export const AUDIT_ACTION_LABELS: Readonly<Record<LegacyAuditAction, { he: string; en: string }>> = {
   'version.publish': { he: 'פרסום גרסה', en: 'Version published' },
   'version.delete': { he: 'מחיקת גרסה', en: 'Version deleted' },
   'product.delete': { he: 'מחיקת מוצר', en: 'Product deleted' },
@@ -73,7 +96,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, { he: string; en:
   'system.restore': { he: 'שחזור מערכת', en: 'System restore' },
 };
 
-export const ENTITY_TYPE_LABELS: Readonly<Record<AuditEntityType, { he: string; en: string }>> = {
+export const ENTITY_TYPE_LABELS: Readonly<Record<LegacyAuditEntityType, { he: string; en: string }>> = {
   version: { he: 'גרסה', en: 'Version' },
   product: { he: 'מוצר', en: 'Product' },
   finding: { he: 'ממצא', en: 'Finding' },

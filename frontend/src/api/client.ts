@@ -90,11 +90,15 @@ export function toApiError(status: number, body: unknown): ApiError {
   const obj = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : null;
   const rawError = obj && typeof obj.error === 'string' ? obj.error : undefined;
   const rawMessage = obj && typeof obj.message === 'string' ? obj.message : undefined;
-  // The server puts a machine code in `error` only for `draft_exists`; every other `error` is a sentence.
-  const code = rawError && CODE_RE.test(rawError) ? rawError : undefined;
+  // A machine code is the `code` key (the admin / governance routes, BL-63) or, for `draft_exists` and the old `duplicate`, the `error` value itself;
+  // every other `error` is a sentence.
+  const rawCode = obj && typeof obj.code === 'string' ? obj.code : undefined;
+  const code = rawCode && CODE_RE.test(rawCode) ? rawCode : rawError && CODE_RE.test(rawError) ? rawError : undefined;
   const message = rawMessage ?? rawError ?? (typeof body === 'string' && body ? body.slice(0, 200) : `HTTP ${status}`);
   let field: string | undefined;
   if (status === 400 && rawError) field = NAMED_FIELD_RE.exec(rawError)?.[1] ?? MISSING_FIELD_RE.exec(rawError)?.[1];
+  // A code that names its own field (`too_long` on a template): the body says which one.
+  if (status === 400 && rawCode && obj && typeof obj.field === 'string' && CODE_RE.test(obj.field)) field = obj.field;
   // Flask's own 413 page and the proxy's plain-text errors have no JSON; the status alone decides the kind.
   return new ApiError({ status, kind: kindOfStatus(status), message, ...(code ? { code } : {}), ...(field ? { field } : {}), body });
 }

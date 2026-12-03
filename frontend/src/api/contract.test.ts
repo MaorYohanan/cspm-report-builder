@@ -18,8 +18,8 @@ describe('recorded responses match the raw types', () => {
   });
 
   it('/api/health', () => {
-    expect(keys(fixtureBody('health.ai-off'))).toEqual(sorted(['status', 'ai_enabled', 'wizi_enabled']));
-    expect(keys(fixtureBody('health.ai-on'))).toEqual(sorted(['status', 'ai_enabled', 'wizi_enabled', 'ai_models', 'ai_default_model']));
+    expect(keys(fixtureBody('health.ai-off'))).toEqual(sorted(['status', 'ai_enabled', 'wizi_enabled', 'output_retention_days']));
+    expect(keys(fixtureBody('health.ai-on'))).toEqual(sorted(['status', 'ai_enabled', 'wizi_enabled', 'output_retention_days', 'ai_models', 'ai_default_model']));
   });
 
   it('/api/products (list rows are partial) and /api/products/<id>', () => {

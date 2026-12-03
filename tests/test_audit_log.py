@@ -678,3 +678,110 @@ def test_ip_migration_up_down_idempotent(tmp_path):
         assert conn.execute(text("SELECT COUNT(*) FROM audit_events")).scalar() == 1
     _run(engine, mig.downgrade)  # idempotent
     engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# BL-64: user create / delete and finding-template writes are audited
+# ---------------------------------------------------------------------------
+
+@patch("backend.services.auth_service._OAUTH_ENABLED", True)
+def test_user_create_and_delete_logged_with_actor(client):
+    _db.session.add(User(email="a@x.com", role="admin"))
+    _db.session.commit()
+    _login(client, "a@x.com", "admin")
+    r = client.post("/api/users", json={"email": "New@x.com", "role": "editor"})
+    assert r.status_code == 201
+    uid = r.get_json()["id"]
+    ev = _events(action="user.create")
+    assert len(ev) == 1
+    assert (ev[0].actor, ev[0].actor_role, ev[0].entity_type, ev[0].entity_id) == ("a@x.com", "admin", "user", str(uid))
+    assert json.loads(ev[0].details) == {"email": "new@x.com", "role": "editor"}
+
+    assert client.delete(f"/api/users/{uid}").status_code == 200
+    ev = _events(action="user.delete")
+    assert len(ev) == 1
+    assert (ev[0].actor, ev[0].entity_id) == ("a@x.com", str(uid))
+    assert json.loads(ev[0].details) == {"email": "new@x.com", "role": "editor"}
+
+
+@patch("backend.services.auth_service._OAUTH_ENABLED", True)
+def test_failed_user_writes_are_not_logged(client):
+    me = User(email="a@x.com", role="admin")
+    _db.session.add(me)
+    _db.session.commit()
+    _login(client, "a@x.com", "admin")
+    assert client.post("/api/users", json={"email": "bad", "role": "viewer"}).status_code == 400
+    assert client.post("/api/users", json={"email": "a@x.com", "role": "viewer"}).status_code == 409
+    assert client.delete("/api/users/999").status_code == 404
+    assert client.delete(f"/api/users/{me.id}").status_code == 400   # self
+    assert _events(action="user.create") == [] and _events(action="user.delete") == []
+
+
+def test_last_admin_refusals_are_not_logged(client):
+    _db.session.add(User(email="only@x.com", role="admin"))
+    _db.session.commit()
+    uid = _db.session.query(User).one().id
+    assert client.patch(f"/api/users/{uid}", json={"role": "viewer"}).get_json()["code"] == "last_admin"
+    assert client.delete(f"/api/users/{uid}").get_json()["code"] == "last_admin"
+    assert _events() == []
+
+
+_TPL = {"name": "t1", "category": "CSPM", "severity": "high", "title": "T", "description": "secret-ish body text"}
+
+
+@patch("backend.services.auth_service._OAUTH_ENABLED", True)
+def test_template_create_update_toggle_delete_logged(client):
+    _db.session.add(User(email="a@x.com", role="admin"))
+    _db.session.commit()
+    _login(client, "a@x.com", "admin")
+
+    r = client.post("/api/admin/templates", json=_TPL)
+    assert r.status_code == 201
+    tid = r.get_json()["id"]
+    ev = _events(action="template.create")
+    assert len(ev) == 1 and (ev[0].actor, ev[0].entity_type, ev[0].entity_id) == ("a@x.com", "template", str(tid))
+    assert json.loads(ev[0].details) == {"after": {"name": "t1", "category": "CSPM", "severity": "high",
+                                                    "title": "T", "active": True}}
+    assert "secret-ish" not in ev[0].details          # long texts are never copied
+
+    # a real edit -> template.update with only the changed scalars; a text edit is named, not copied
+    assert client.patch(f"/api/admin/templates/{tid}", json={"title": "T2", "description": "new text"}).status_code == 200
+    ev = _events(action="template.update")
+    assert len(ev) == 1
+    d = json.loads(ev[0].details)
+    assert d == {"name": "t1", "changed": ["title", "description"], "before": {"title": "T"}, "after": {"title": "T2"}}
+    assert "new text" not in ev[0].details
+
+    # only `active` changed -> template.toggle
+    assert client.patch(f"/api/admin/templates/{tid}", json={"active": False}).status_code == 200
+    ev = _events(action="template.toggle")
+    assert len(ev) == 1
+    assert json.loads(ev[0].details) == {"name": "t1", "changed": ["active"], "before": {"active": True}, "after": {"active": False}}
+
+    # no real change -> nothing logged
+    assert client.patch(f"/api/admin/templates/{tid}", json={"title": "T2", "active": False}).status_code == 200
+    assert len(_events(action="template.update")) == 1 and len(_events(action="template.toggle")) == 1
+
+    assert client.delete(f"/api/admin/templates/{tid}").status_code == 200
+    ev = _events(action="template.delete")
+    assert len(ev) == 1 and ev[0].entity_id == str(tid)
+    assert json.loads(ev[0].details)["before"]["name"] == "t1"
+
+
+def test_failed_template_writes_are_not_logged(client):
+    assert client.post("/api/admin/templates", json={**_TPL, "name": "n" * 201}).get_json()["code"] == "too_long"
+    assert client.post("/api/admin/templates", json={**_TPL, "title": ""}).status_code == 400
+    tid = client.post("/api/admin/templates", json=_TPL).get_json()["id"]
+    assert len(_events(action="template.create")) == 1
+    assert client.post("/api/admin/templates", json=_TPL).status_code == 409
+    assert client.patch(f"/api/admin/templates/{tid}", json={"title": "t" * 501}).status_code == 400
+    assert client.patch("/api/admin/templates/999", json={"title": "x"}).status_code == 404
+    assert client.delete("/api/admin/templates/999").status_code == 404
+    assert [e.action for e in _events()] == ["template.create"]
+
+
+def test_template_write_succeeds_when_the_audit_write_fails(client):
+    with patch.object(audit_service, "sanitize_details", side_effect=RuntimeError("boom")):
+        r = client.post("/api/admin/templates", json=_TPL)
+    assert r.status_code == 201
+    assert _events() == []

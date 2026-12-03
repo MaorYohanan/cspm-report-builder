@@ -733,3 +733,153 @@ class TestTempMemoryRoundTrip:
             ).scalar_one()
             assert plain.consumed_at is None
 
+
+
+# ---------------------------------------------------------------------------
+# BL-63 / BL-65: machine-readable codes and "restore keeps the signed-in admin"
+# ---------------------------------------------------------------------------
+
+_EMPTY_BACKUP_FILES = ["finding_templates.json", "exclude_rules.json", "report_snapshots.json",
+                       "findings.json", "product_memory.json", "products.json"]
+
+
+def _backup_zip(users: list[dict], row_counts: dict | None = None) -> io.BytesIO:
+    counts = {"users": len(users), "products": 0, "finding_templates": 0, "exclude_rules": 0,
+              "report_snapshots": 0, "findings": 0, "product_memory_entries": 0}
+    counts.update(row_counts or {})
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("backup_info.json", json.dumps(
+            {"timestamp": datetime.now(timezone.utc).isoformat(), "system_version": None, "row_counts": counts}))
+        zf.writestr("users.json", json.dumps(users))
+        for name in _EMPTY_BACKUP_FILES:
+            zf.writestr(name, "[]")
+    buf.seek(0)
+    return buf
+
+
+def _user_row(uid: int, email: str, role: str) -> dict:
+    return {"id": uid, "email": email, "role": role, "created_at": datetime.now(timezone.utc).isoformat()}
+
+
+def _post_restore(client, payload, name="b.zip"):
+    return client.post("/api/admin/restore", data={"backup": (payload, name)}, content_type="multipart/form-data")
+
+
+def _audit_actions():
+    from backend.models import AuditEvent
+    return [e.action for e in _db.session.execute(_db.select(AuditEvent).order_by(AuditEvent.id)).scalars()]
+
+
+class TestRestoreErrorCodes:
+    """Every failure of POST /api/admin/restore carries a `code`; the Hebrew `error` text is unchanged."""
+
+    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    def test_rejections_carry_codes_and_keep_hebrew_error(self, client):
+        r = client.post("/api/admin/restore", data={}, content_type="multipart/form-data")
+        assert (r.status_code, r.json["code"]) == (400, "restore_no_file")
+        assert r.json["error"] == "לא הועלה קובץ גיבוי"
+
+        r = _post_restore(client, io.BytesIO(b"x"), name="b.txt")
+        assert (r.status_code, r.json["code"]) == (400, "restore_not_zip")
+        assert r.json["error"] == "פורמט קובץ לא חוקי - נדרש קובץ ZIP"
+
+        r = _post_restore(client, io.BytesIO(b"not a zip"))
+        assert (r.status_code, r.json["code"]) == (400, "restore_not_zip")
+        assert r.json["error"] == "קובץ ZIP פגום"
+
+        bad = io.BytesIO()
+        with zipfile.ZipFile(bad, "w") as zf:
+            zf.writestr("backup_info.json", "{}")
+        bad.seek(0)
+        r = _post_restore(client, bad)
+        assert (r.status_code, r.json["code"]) == (400, "restore_invalid")
+        assert r.json["error"].startswith("חסרים קבצים נדרשים")
+
+    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    def test_row_count_mismatch_is_restore_failed(self, client):
+        r = _post_restore(client, _backup_zip([_user_row(1, "a@x.com", "admin")], {"users": 5}))
+        assert (r.status_code, r.json["code"]) == (500, "restore_failed")
+        assert r.json["error"] == "שחזור נכשל - אימות מספר שורות נכשל"
+
+    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    def test_unexpected_error_is_restore_failed(self, client):
+        with patch("backend.routes.admin._invalidate_all_sessions", side_effect=RuntimeError("boom")):
+            r = _post_restore(client, _backup_zip([_user_row(1, "a@x.com", "admin")]))
+        assert (r.status_code, r.json["code"]) == (500, "restore_failed")
+
+    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    def test_sequence_reset_failure_is_restore_partial_and_data_is_restored(self, client, app):
+        with patch("backend.routes.admin._reset_sequences", side_effect=RuntimeError("seq")):
+            r = _post_restore(client, _backup_zip([_user_row(1, "kept@x.com", "admin")]))
+        assert (r.status_code, r.json["code"]) == (500, "restore_partial")
+        assert r.json["error"].startswith("שחזור הושלם אך")
+        assert _db.session.execute(_db.select(User)).scalar_one().email == "kept@x.com"
+        assert "system.restore" in _audit_actions()
+
+
+class TestRestoreKeepsSigningAdmin:
+    """BL-65: with OAuth on, a restore never locks the restoring admin out."""
+
+    @pytest.fixture(autouse=True)
+    def _secret(self, app):
+        app.config["SECRET_KEY"] = "test"
+
+    @staticmethod
+    def _sign_in(client, email="me@x.com"):
+        with client.session_transaction() as s:
+            s["user_email"] = email
+            s["user_role"] = "admin"
+
+    @patch("backend.services.auth_service._OAUTH_ENABLED", True)
+    def test_missing_admin_is_reinserted_as_admin_and_audited(self, client, app):
+        _db.session.add(User(email="me@x.com", role="admin"))
+        _db.session.commit()
+        self._sign_in(client)
+        r = _post_restore(client, _backup_zip([_user_row(1, "other@x.com", "admin"), _user_row(7, "v@x.com", "viewer")]))
+        assert r.status_code == 200
+        assert r.json == {"status": "success", "kept_admin": "inserted"}
+        users = {u.email: u for u in _db.session.execute(_db.select(User)).scalars()}
+        assert set(users) == {"other@x.com", "v@x.com", "me@x.com"}
+        assert users["me@x.com"].role == "admin" and users["me@x.com"].id == 8  # max(id) + 1
+        # the session still works: the next admin-only call is allowed
+        assert client.get("/api/admin/audit-log").status_code == 200
+        actions = _audit_actions()
+        assert "system.restore" in actions and "user.restore_admin" in actions
+
+    @patch("backend.services.auth_service._OAUTH_ENABLED", True)
+    def test_non_admin_in_backup_is_promoted(self, client):
+        _db.session.add(User(email="me@x.com", role="admin"))
+        _db.session.commit()
+        self._sign_in(client)
+        r = _post_restore(client, _backup_zip([_user_row(1, "me@x.com", "viewer")]))
+        assert r.json == {"status": "success", "kept_admin": "promoted"}
+        assert _db.session.execute(_db.select(User)).scalar_one().role == "admin"
+        assert "user.restore_admin" in _audit_actions()
+
+    @patch("backend.services.auth_service._OAUTH_ENABLED", True)
+    def test_already_admin_in_backup_changes_nothing(self, client):
+        _db.session.add(User(email="me@x.com", role="admin"))
+        _db.session.commit()
+        self._sign_in(client)
+        r = _post_restore(client, _backup_zip([_user_row(1, "me@x.com", "admin")]))
+        assert r.json == {"status": "success"}
+        assert "user.restore_admin" not in _audit_actions()
+
+    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    def test_oauth_off_changes_nothing(self, client):
+        self._sign_in(client)  # a stale session value must be ignored without OAuth
+        r = _post_restore(client, _backup_zip([_user_row(1, "other@x.com", "viewer")]))
+        assert r.json == {"status": "success"}
+        assert [u.email for u in _db.session.execute(_db.select(User)).scalars()] == ["other@x.com"]
+        assert "user.restore_admin" not in _audit_actions()
+
+    @patch("backend.services.auth_service._OAUTH_ENABLED", True)
+    def test_rejected_restore_changes_nothing(self, client):
+        _db.session.add(User(email="me@x.com", role="admin"))
+        _db.session.commit()
+        self._sign_in(client)
+        r = _post_restore(client, io.BytesIO(b"nope"))
+        assert (r.status_code, r.json["code"]) == (400, "restore_not_zip")
+        assert [u.email for u in _db.session.execute(_db.select(User)).scalars()] == ["me@x.com"]
+        assert "user.restore_admin" not in _audit_actions()

@@ -113,11 +113,34 @@ describe('users in live mode', () => {
     expect(api.callsTo('DELETE', '/api/users/1')).toHaveLength(0); // never sent
   });
 
-  it('OAuth off: nobody is signed in, so no row is locked', async () => {
+  it('OAuth off: nobody is signed in, so nobody is "You"; only the LAST admin is locked (with the reason)', async () => {
     setupUsers([], { url: '/api/me', body: { oauth_enabled: false, authenticated: true } });
     await table();
     expect(screen.queryByText(T('scr.admin-users.you'))).toBeNull();
-    for (const u of recordedUsers()) expect(screen.getByRole('combobox', { name: T('scr.admin-users.roleOf', { name: u.email }) })).toBeEnabled();
+    expect(screen.queryByText(T('scr.admin-users.locked.self'))).toBeNull();
+    for (const u of recordedUsers()) {
+      const select = screen.getByRole('combobox', { name: T('scr.admin-users.roleOf', { name: u.email }) });
+      if (u.role === 'admin') expect(select).toBeDisabled();
+      else expect(select).toBeEnabled();
+    }
+    expect(screen.getByText(T('scr.admin-users.locked.lastAdmin'))).toBeInTheDocument();
+  });
+
+  it('the last admin: delete is explained before any request is sent', async () => {
+    const { user } = setupUsers([], { url: '/api/me', body: { oauth_enabled: false, authenticated: true } });
+    await table();
+    await user.click(screen.getByRole('button', { name: T('scr.admin-users.deleteLabel', { name: ME_ADMIN }) }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent(T('scr.admin-users.guard.lastAdmin.delete'));
+    expect(api.callsTo('DELETE', '/api/users/1')).toHaveLength(0); // never sent
+  });
+
+  it('a second admin lifts the last-admin lock', async () => {
+    const two = recordedUsers().map((u) => (u.id === 2 ? { ...u, role: 'admin' } : u));
+    setup('/admin/users', [{ url: '/api/users', body: two }, { url: '/api/me', body: { oauth_enabled: false, authenticated: true } }]);
+    await table();
+    expect(screen.queryByText(T('scr.admin-users.locked.lastAdmin'))).toBeNull();
+    expect(screen.getByRole('combobox', { name: T('scr.admin-users.roleOf', { name: ME_ADMIN }) })).toBeEnabled();
   });
 
   it('loading -> skeleton, then the table', async () => {
@@ -218,7 +241,7 @@ describe('users in live mode', () => {
     });
 
     it('409 (someone added the same address meanwhile): the server verdict under the field, nothing added, the form keeps the text', async () => {
-      const { user } = setupUsers([{ method: 'POST', url: '/api/users', status: 409, body: { error: 'User already exists' } }]);
+      const { user } = setupUsers([{ method: 'POST', url: '/api/users', status: 409, body: { error: 'User already exists', code: 'user_exists' } }]);
       await table();
       await user.type(emailBox(), 'late@example.com');
       await user.click(screen.getByRole('button', { name: T('scr.admin-users.add.submit') }));
@@ -230,7 +253,7 @@ describe('users in live mode', () => {
     });
 
     it('400 from the server (an address it refuses): shown under the field in our words, never the server sentence', async () => {
-      const { user } = setupUsers([{ method: 'POST', url: '/api/users', status: 400, body: { error: 'Invalid email' } }]);
+      const { user } = setupUsers([{ method: 'POST', url: '/api/users', status: 400, body: { error: 'Invalid email', code: 'user_invalid_email' } }]);
       await table();
       await user.type(emailBox(), 'odd@example.com');
       await user.click(screen.getByRole('button', { name: T('scr.admin-users.add.submit') }));
@@ -271,11 +294,36 @@ describe('users in live mode', () => {
     });
 
     it('the server self-guard (400) still maps to a message if it ever fires (OAuth off: the screen does not know who you are)', async () => {
-      const { user } = setupUsers([{ method: 'PATCH', url: '/api/users/1', status: 400, body: { error: 'Cannot change your own role' } }], { url: '/api/me', body: { oauth_enabled: false, authenticated: true } });
+      const { user } = setupUsers([{ method: 'PATCH', url: '/api/users/2', status: 400, body: { error: 'Cannot change your own role', code: 'self_role_change' } }], { url: '/api/me', body: { oauth_enabled: false, authenticated: true } });
       await table();
-      await pickRole(user, ME_ADMIN, T('scr.ga.role.viewer'));
+      await pickRole(user, 'editor-a@example.com', T('scr.ga.role.viewer'));
       await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: T('scr.admin-users.role.confirm') }));
       expect(await screen.findByText(T('scr.api.err.code.self_role_change'))).toBeInTheDocument();
+    });
+
+    it('a stale list: the server still answers last_admin, shown in our words (role change and delete)', async () => {
+      const two = recordedUsers().map((u) => (u.id === 2 ? { ...u, role: 'admin' } : u)); // the screen thinks there are two admins
+      const { user } = setup('/admin/users', [
+        { method: 'PATCH', url: '/api/users/2', status: 400, body: { error: 'Cannot demote the last admin', code: 'last_admin' } },
+        { method: 'DELETE', url: '/api/users/2', status: 400, body: { error: 'Cannot delete the last admin', code: 'last_admin' } },
+        { url: '/api/users', body: two },
+        { url: '/api/me', body: { oauth_enabled: false, authenticated: true } },
+      ]);
+      await table();
+      await pickRole(user, 'editor-a@example.com', T('scr.ga.role.viewer'));
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: T('scr.admin-users.role.confirm') }));
+      expect(await screen.findByText(T('scr.api.err.code.last_admin'))).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: T('scr.admin-users.deleteLabel', { name: 'editor-a@example.com' }) }));
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: T('scr.admin-users.delete.confirm') }));
+      await waitFor(() => expect(api.callsTo('DELETE', '/api/users/2')).toHaveLength(1));
+      expect(screen.queryByText('Cannot delete the last admin')).toBeNull();
+    });
+
+    it('the delete confirmation says the deletion is recorded in the audit log (it is: user.delete)', async () => {
+      const { user } = setupUsers();
+      await table();
+      await user.click(screen.getByRole('button', { name: T('scr.admin-users.deleteLabel', { name: 'viewer@example.com' }) }));
+      expect(await screen.findByRole('alertdialog')).toHaveTextContent(T('scr.admin-users.delete.audit'));
     });
 
     it('DELETE after a danger confirmation, then the list is re-read without the user', async () => {
@@ -308,11 +356,6 @@ describe('users in live mode', () => {
       expect(screen.getByText('viewer@example.com')).toBeInTheDocument();
     });
 
-    it('the copy does not claim a last-admin guard or an audit entry for add / delete', async () => {
-      setupUsers();
-      await table();
-      expect(document.body.textContent ?? '').not.toMatch(/last admin|only admin/i);
-    });
   });
 });
 
@@ -422,8 +465,20 @@ describe('organisation templates in live mode', () => {
       expect(api.callsTo('POST', '/api/admin/templates')).toHaveLength(0);
     });
 
+    it('the server too_long (400, field named) lands under that field in our words, never the server sentence', async () => {
+      const { user } = setupTemplates([{ method: 'POST', url: '/api/admin/templates', status: 400, body: { error: 'Title must be at most 500 characters', code: 'too_long', field: 'title', limit: 500 } }]);
+      await table();
+      const d = await openNew(user);
+      fill(d, 'Fits our check', 'A title');
+      await user.click(d.getByRole('button', { name: T('scr.admin-templates.drawer.create') }));
+      expect(await d.findByText(T('scr.api.err.code.too_long'))).toBeInTheDocument();
+      expect(d.queryByText('Title must be at most 500 characters')).toBeNull();
+      expect(api.callsTo('POST', '/api/admin/templates')).toHaveLength(1);
+      expect(screen.getByRole('dialog', { name: T('scr.admin-templates.drawer.newTitle') })).toBeInTheDocument();
+    });
+
     it('an existing name is refused in the browser (exact match after trim); the server 409 also lands under the name field', async () => {
-      const { user } = setupTemplates([{ method: 'POST', url: '/api/admin/templates', status: 409, body: { error: 'Template with this name already exists' } }]);
+      const { user } = setupTemplates([{ method: 'POST', url: '/api/admin/templates', status: 409, body: { error: 'Template with this name already exists', code: 'template_name_taken' } }]);
       await table();
       const d = await openNew(user);
       fill(d, ' Example template ', 'Some title');
@@ -717,7 +772,7 @@ describe('backup and restore in live mode', () => {
     });
 
     it('400 restore_invalid: rejected, nothing changed (one verdict, no per-reason list); the file can be changed and tried again', async () => {
-      const { user } = setupBackup([{ method: 'POST', url: '/api/admin/restore', status: 400, body: { error: SERVER_ERROR_TEXT } }]);
+      const { user } = setupBackup([{ method: 'POST', url: '/api/admin/restore', status: 400, body: { error: SERVER_ERROR_TEXT, code: 'restore_invalid' } }]);
       await downloadButton();
       await choose(user, zipFile());
       await confirmRestore(user);
@@ -726,6 +781,38 @@ describe('backup and restore in live mode', () => {
       expect(screen.queryByText(SERVER_ERROR_TEXT)).toBeNull();
       expect(screen.queryByTestId('reject-reasons')).toBeNull();
       expect(restoreButton()).toBeEnabled();
+    });
+
+    it.each([
+      ['restore_no_file', 'scr.api.err.code.restore_no_file'],
+      ['restore_not_zip', 'scr.api.err.code.restore_not_zip'],
+    ] as const)('400 %s: also "rejected, nothing changed", with the message of its own code', async (code, key) => {
+      const { user } = setupBackup([{ method: 'POST', url: '/api/admin/restore', status: 400, body: { error: SERVER_ERROR_TEXT, code } }]);
+      await downloadButton();
+      await choose(user, zipFile());
+      await confirmRestore(user);
+      const title = await screen.findByText(T('scr.admin-backup.restore.rejected'));
+      expect(title.closest('[role=alert]')).toHaveTextContent(T(key));
+      expect(screen.queryByText(SERVER_ERROR_TEXT)).toBeNull();
+      expect(restoreButton()).toBeEnabled();
+    });
+
+    it.each(['inserted', 'promoted'] as const)('success with kept_admin %s: the result says the signed-in admin was kept', async (kept) => {
+      const { user } = setupBackup([{ method: 'POST', url: '/api/admin/restore', body: { status: 'success', kept_admin: kept } }]);
+      await downloadButton();
+      await choose(user, zipFile());
+      await confirmRestore(user);
+      const title = await screen.findByText(T('scr.admin-backup.done.title'));
+      expect(title.closest('[role=status]')).toHaveTextContent(T(`scr.admin-backup.done.keptAdmin.${kept}` as MessageKey));
+    });
+
+    it('success without kept_admin: no claim about the account', async () => {
+      const { user } = setupBackup([{ method: 'POST', url: '/api/admin/restore', body: { status: 'success' } }]);
+      await downloadButton();
+      await choose(user, zipFile());
+      await confirmRestore(user);
+      const title = await screen.findByText(T('scr.admin-backup.done.title'));
+      expect(title.closest('[role=status]')?.textContent).not.toMatch(/added back|kept as an admin/);
     });
 
     it('413 (Flask HTML page): refused before it ran, with the size limit and "nothing changed"', async () => {
@@ -740,7 +827,7 @@ describe('backup and restore in live mode', () => {
     });
 
     it('500 restore_failed: says to reload and check the data; NEVER claims a rollback; no second restore without a new file', async () => {
-      const { user } = setupBackup([{ method: 'POST', url: '/api/admin/restore', status: 500, body: { error: SERVER_ERROR_TEXT } }]);
+      const { user } = setupBackup([{ method: 'POST', url: '/api/admin/restore', status: 500, body: { error: SERVER_ERROR_TEXT, code: 'restore_failed' } }]);
       await downloadButton();
       await choose(user, zipFile());
       await confirmRestore(user);
@@ -754,8 +841,7 @@ describe('backup and restore in live mode', () => {
     });
 
     it('500 restore_partial (the data WAS restored): a warning with Reload, and the caches are re-read', async () => {
-      const partialSentence = 'שחזור הושלם אך איפוס מספרים סדרתיים נכשל';
-      const { user } = setupBackup([{ method: 'POST', url: '/api/admin/restore', status: 500, body: { error: partialSentence } }]);
+      const { user } = setupBackup([{ method: 'POST', url: '/api/admin/restore', status: 500, body: { error: SERVER_ERROR_TEXT, code: 'restore_partial' } }]);
       await downloadButton();
       await choose(user, zipFile());
       const meBefore = api.callsTo('GET', '/api/me').length;

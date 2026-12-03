@@ -8,8 +8,8 @@ import { isApiError, type ApiError } from './errors';
 import { RESTORE_ERROR_CODES, RULE_ERROR_CODES, TEMPLATE_ERROR_CODES, USER_ERROR_CODES, classifyRestoreError, classifyRuleError, classifyTemplateError, classifyUserError } from './serverErrors';
 
 /*
- * Every sentence below is the EXACT text of the route code (wiz.py ~884-1065, auth.py 128-421, admin.py restore()). The classifier turns the
- * status + sentence into a machine `code` and a form `field`; a sentence it does not know keeps the plain status kind.
+ * The server sends `{error: "<sentence>", code: "<machine code>"}` on every failure of the exclude-rule, user, template and restore routes (BL-63):
+ * `toApiError` puts the code on the ApiError, the classifier adds the FORM field of the screen. The sentence is never parsed.
  */
 let api: FetchMock;
 afterEach(() => api?.restore());
@@ -29,26 +29,35 @@ const errorOf = async (p: Promise<unknown>): Promise<ApiError> => {
   throw new Error('expected an ApiError');
 };
 
+describe('toApiError reads the machine code', () => {
+  it('the `code` key wins; `error` stays the message; the old code-in-`error` form (draft_exists, duplicate) still works', () => {
+    expect(toApiError(409, { error: 'User already exists', code: 'user_exists' })).toMatchObject({ code: 'user_exists', message: 'User already exists' });
+    expect(toApiError(409, { error: 'draft_exists', message: 'sentence' })).toMatchObject({ code: 'draft_exists', message: 'sentence' });
+    expect(toApiError(400, { error: 'A sentence with spaces' }).code).toBeUndefined();
+    expect(toApiError(400, { error: 'A sentence', code: 'Not A Code' }).code).toBeUndefined();
+  });
+
+  it('a 400 that names its own field (too_long) carries it', () => {
+    expect(toApiError(400, { error: 'Name must be at most 200 characters', code: 'too_long', field: 'name', limit: 200 })).toMatchObject({ code: 'too_long', field: 'name' });
+    expect(toApiError(409, { error: 'x', code: 'duplicate', field: 'name' }).field).toBeUndefined();
+  });
+});
+
 describe('classifyRuleError', () => {
-  const rule = (status: number, message: string, code?: string) => classifyRuleError(status, message, code);
+  const rule = (status: number, code?: string) => classifyRuleError(status, 'sentence', code);
 
-  it('maps the English validation sentences to a code and the form field', () => {
-    expect(rule(400, "field must be one of ['category', 'path', 'title', 'title_namespace', 'title_path', 'title_resource']")).toEqual({ code: 'rule_bad_field', field: 'type' });
-    expect(rule(400, "operator must be one of ['contains', 'regex', 'startsWith']")).toEqual({ code: 'rule_bad_operator', field: 'operator' });
-    expect(rule(400, 'pattern must be non-empty')).toEqual({ code: 'pattern_empty', field: 'pattern' });
-    expect(rule(400, 'pattern must be ≤500 characters')).toEqual({ code: 'pattern_too_long', field: 'pattern' });
-    expect(rule(400, 'title_path pattern must be {"title": ..., "path": ...} with both non-empty')).toEqual({ code: 'pair_malformed', field: 'pattern' });
-    expect(rule(400, 'title_namespace pattern must be {"title": ..., "namespace": ...} with both non-empty')).toEqual({ code: 'pair_malformed', field: 'pattern' });
+  it('maps every server code to the form field of the rule drawer', () => {
+    expect(rule(400, 'rule_bad_field')).toEqual({ code: 'rule_bad_field', field: 'type' });
+    expect(rule(400, 'rule_bad_operator')).toEqual({ code: 'rule_bad_operator', field: 'operator' });
+    for (const code of ['pattern_empty', 'pattern_too_long', 'pair_malformed', 'regex_unsafe']) expect(rule(400, code)).toEqual({ code, field: 'pattern' });
+    expect(rule(409, 'duplicate')).toEqual({ code: 'duplicate', field: 'pattern' });
   });
 
-  it('the one other 400 is the Hebrew regex sentence: classified by elimination (no Hebrew in the SPA code)', () => {
-    expect(rule(400, 'ביטוי רגולרי לא תקין או לא בטוח')).toEqual({ code: 'regex_unsafe', field: 'pattern' });
-  });
-
-  it('409 duplicate keeps the server code and points at the pattern field; other statuses are untouched', () => {
-    expect(rule(409, 'duplicate', 'duplicate')).toEqual({ code: 'duplicate', field: 'pattern' });
-    expect(rule(404, 'Rule not found')).toBeNull();
-    expect(rule(500, 'Internal error')).toBeNull();
+  it('an answer without a known code keeps the plain status kind (no sentence is parsed)', () => {
+    expect(rule(400)).toBeNull();
+    expect(rule(400, 'something_new')).toBeNull();
+    expect(rule(404)).toBeNull();
+    expect(rule(500)).toBeNull();
   });
 
   it('every code has a catalogue message in both languages', () => {
@@ -62,12 +71,13 @@ describe('classifyRuleError', () => {
 });
 
 describe('classifyUserError', () => {
-  it('maps the sentences of auth.py', () => {
-    expect(classifyUserError(400, 'Invalid email', undefined)).toEqual({ code: 'user_invalid_email', field: 'email' });
-    expect(classifyUserError(400, 'Role must be one of: admin, editor, viewer', undefined)).toEqual({ code: 'user_invalid_role', field: 'role' });
-    expect(classifyUserError(409, 'User already exists', undefined)).toEqual({ code: 'user_exists', field: 'email' });
-    expect(classifyUserError(400, 'Cannot change your own role', undefined)).toEqual({ code: 'self_role_change' });
-    expect(classifyUserError(400, 'Cannot delete your own account', undefined)).toEqual({ code: 'self_delete' });
+  it('maps the codes of auth.py', () => {
+    expect(classifyUserError(400, 's', 'user_invalid_email')).toEqual({ code: 'user_invalid_email', field: 'email' });
+    expect(classifyUserError(400, 's', 'user_invalid_role')).toEqual({ code: 'user_invalid_role', field: 'role' });
+    expect(classifyUserError(409, 's', 'user_exists')).toEqual({ code: 'user_exists', field: 'email' });
+    expect(classifyUserError(400, 's', 'self_role_change')).toEqual({ code: 'self_role_change' });
+    expect(classifyUserError(400, 's', 'self_delete')).toEqual({ code: 'self_delete' });
+    expect(classifyUserError(400, 's', 'last_admin')).toEqual({ code: 'last_admin' });
     expect(classifyUserError(404, 'Not found', undefined)).toBeNull();
     expect(classifyUserError(400, 'something new', undefined)).toBeNull();
   });
@@ -82,14 +92,13 @@ describe('classifyUserError', () => {
 });
 
 describe('classifyTemplateError', () => {
-  it('maps the sentences of auth.py', () => {
-    expect(classifyTemplateError(400, 'Name is required', undefined)).toEqual({ code: 'template_name_empty', field: 'name' });
-    expect(classifyTemplateError(400, 'Name cannot be empty', undefined)).toEqual({ code: 'template_name_empty', field: 'name' });
-    expect(classifyTemplateError(400, 'Title is required', undefined)).toEqual({ code: 'template_title_empty', field: 'title' });
-    expect(classifyTemplateError(400, 'Title cannot be empty', undefined)).toEqual({ code: 'template_title_empty', field: 'title' });
-    expect(classifyTemplateError(400, 'Category must be one of: CSPM, DSPM', undefined)).toEqual({ code: 'template_invalid_category', field: 'category' });
-    expect(classifyTemplateError(400, 'Severity must be one of: critical, high', undefined)).toEqual({ code: 'template_invalid_severity', field: 'severity' });
-    expect(classifyTemplateError(409, 'Template with this name already exists', undefined)).toEqual({ code: 'template_name_taken', field: 'name' });
+  it('maps the codes of auth.py', () => {
+    expect(classifyTemplateError(400, 's', 'template_name_empty')).toEqual({ code: 'template_name_empty', field: 'name' });
+    expect(classifyTemplateError(400, 's', 'template_title_empty')).toEqual({ code: 'template_title_empty', field: 'title' });
+    expect(classifyTemplateError(400, 's', 'template_invalid_category')).toEqual({ code: 'template_invalid_category', field: 'category' });
+    expect(classifyTemplateError(400, 's', 'template_invalid_severity')).toEqual({ code: 'template_invalid_severity', field: 'severity' });
+    expect(classifyTemplateError(409, 's', 'template_name_taken')).toEqual({ code: 'template_name_taken', field: 'name' });
+    expect(classifyTemplateError(400, 's', 'too_long')).toEqual({ code: 'too_long' }); // the field comes from the body
     expect(classifyTemplateError(404, 'Not found', undefined)).toBeNull();
   });
 
@@ -103,59 +112,46 @@ describe('classifyTemplateError', () => {
 });
 
 describe('classifyRestoreError: every answer of POST /api/admin/restore', () => {
-  // The Hebrew sentences of admin.py, as the server sends them (they are only ever INPUT of the classifier).
-  const SENTENCES_400 = [
-    'לא הועלה קובץ גיבוי',
-    'שם קובץ חסר',
-    'פורמט קובץ לא חוקי - נדרש קובץ ZIP',
-    'קובץ ZIP מכיל יותר מדי קבצים (מקסימום: 100)',
-    'חסרים קבצים נדרשים בגיבוי: findings.json',
-    'שם קובץ לא חוקי בגיבוי: ../x',
-    'גיבוי מכיל קישור סימבולי (לא נתמך): x',
-    'גודל גיבוי גדול מדי (612.4 MB, מקסימום: 500 MB)',
-    'מטא-דאטה של הגיבוי פגום או חסר',
-    'מטא-דאטה של הגיבוי לא שלם',
-    'קובץ users.json פגום או חסר',
-    'קובץ ZIP פגום',
-  ];
-  const SENTENCES_500 = ['שחזור נכשל - אימות מספר שורות נכשל', 'שחזור נכשל - שגיאה במסד הנתונים', 'שחזור נכשל - שגיאה לא צפויה'];
-  const PARTIAL = 'שחזור הושלם אך איפוס מספרים סידוריים נכשל';
-
-  it('every 400 is restore_invalid (nothing was changed)', () => {
-    for (const s of SENTENCES_400) expect(classifyRestoreError(400, s, undefined), s).toEqual({ code: 'restore_invalid' });
+  it('the server codes are kept as they are', () => {
+    for (const code of RESTORE_ERROR_CODES) expect(classifyRestoreError(code === 'restore_failed' || code === 'restore_partial' ? 500 : 400, 'x', code), code).toBeNull();
   });
 
-  it('a 500 is restore_failed, except the one where the data WAS restored', () => {
-    for (const s of SENTENCES_500) expect(classifyRestoreError(500, s, undefined), s).toEqual({ code: 'restore_failed' });
-    expect(classifyRestoreError(500, PARTIAL, undefined)).toEqual({ code: 'restore_partial' });
+  it('without a code the status decides: 400 -> restore_invalid, 5xx -> restore_failed (never "partial": it cannot be known)', () => {
+    expect(classifyRestoreError(400, 'x', undefined)).toEqual({ code: 'restore_invalid' });
+    expect(classifyRestoreError(500, 'x', undefined)).toEqual({ code: 'restore_failed' });
     expect(classifyRestoreError(502, 'Bad gateway', undefined)).toEqual({ code: 'restore_failed' });
   });
 
-  it('413 / 403 / 429 stay plain status kinds (no code)', () => {
+  it('401 / 403 / 413 / 429 stay plain status kinds (no code)', () => {
     for (const status of [401, 403, 413, 429]) expect(classifyRestoreError(status, 'x', undefined)).toBeNull();
   });
 
   it('every code has a catalogue message in both languages', () => {
     for (const code of RESTORE_ERROR_CODES) {
       const key = errorMessageKey({ kind: 'server', code });
+      expect(key, code).toBe(`scr.api.err.code.${code}`);
       expect(messages.he[key], `he ${code}`).toBeTruthy();
       expect(messages.en[key], `en ${code}`).toBeTruthy();
     }
   });
 
-  it('through the endpoint: a 400 body, the HTML 413 page and the partial 500 reach the caller typed', async () => {
+  it('through the endpoint: coded bodies, the HTML 413 page and a codeless 5xx reach the caller typed', async () => {
     const file = new File(['zip'], 'backup.zip', { type: 'application/zip' });
     api = installFetchMock([
-      { method: 'POST', url: '/api/admin/restore', status: 400, body: { error: SENTENCES_400[8] }, times: 1 },
+      { method: 'POST', url: '/api/admin/restore', status: 400, body: { error: 'sentence', code: 'restore_not_zip' }, times: 1 },
+      { method: 'POST', url: '/api/admin/restore', status: 400, body: { error: 'sentence', code: 'restore_invalid' }, times: 1 },
       { method: 'POST', url: '/api/admin/restore', status: 413, body: '<!doctype html><title>413 Request Entity Too Large</title>', times: 1 },
-      { method: 'POST', url: '/api/admin/restore', status: 500, body: { error: PARTIAL }, times: 1 },
-      { method: 'POST', url: '/api/admin/restore', status: 500, body: { error: SENTENCES_500[2] }, times: 1 },
+      { method: 'POST', url: '/api/admin/restore', status: 500, body: { error: 'sentence', code: 'restore_partial' }, times: 1 },
+      { method: 'POST', url: '/api/admin/restore', status: 500, body: { error: 'sentence', code: 'restore_failed' }, times: 1 },
+      { method: 'POST', url: '/api/admin/restore', status: 500, body: { error: 'a sentence from an older server' }, times: 1 },
       { method: 'POST', url: '/api/admin/restore', status: 403, body: { error: 'Forbidden' }, times: 1 },
       { method: 'POST', url: '/api/admin/restore', status: 429, body: { error: 'Rate limit exceeded' }, times: 1 },
     ]);
+    expect(await errorOf(restoreBackup(file))).toMatchObject({ status: 400, kind: 'validation', code: 'restore_not_zip' });
     expect(await errorOf(restoreBackup(file))).toMatchObject({ status: 400, kind: 'validation', code: 'restore_invalid' });
     expect(await errorOf(restoreBackup(file))).toMatchObject({ status: 413, kind: 'tooLarge', code: undefined });
     expect(await errorOf(restoreBackup(file))).toMatchObject({ status: 500, kind: 'server', code: 'restore_partial' });
+    expect(await errorOf(restoreBackup(file))).toMatchObject({ status: 500, kind: 'server', code: 'restore_failed' });
     expect(await errorOf(restoreBackup(file))).toMatchObject({ status: 500, kind: 'server', code: 'restore_failed' });
     expect(await errorOf(restoreBackup(file))).toMatchObject({ status: 403, kind: 'forbidden' });
     expect(await errorOf(restoreBackup(file))).toMatchObject({ status: 429, kind: 'rateLimit' });
@@ -165,8 +161,8 @@ describe('classifyRestoreError: every answer of POST /api/admin/restore', () => 
 describe('the endpoint functions refine real failures', () => {
   it('exclude rules: 400 pattern errors carry code + field, 409 duplicate keeps the existing rule in `body`', async () => {
     api = installFetchMock([
-      { method: 'POST', url: '/api/wizi/exclude-rules', status: 400, body: { error: 'pattern must be non-empty' }, times: 1 },
-      { method: 'POST', url: '/api/wizi/exclude-rules', status: 409, body: { error: 'duplicate', rule: { id: 4, field: 'title', operator: 'contains', pattern: 'x', active: true, created_at: null } }, times: 1 },
+      { method: 'POST', url: '/api/wizi/exclude-rules', status: 400, body: { error: 'pattern must be non-empty', code: 'pattern_empty' }, times: 1 },
+      { method: 'POST', url: '/api/wizi/exclude-rules', status: 409, body: { error: 'duplicate', code: 'duplicate', rule: { id: 4, field: 'title', operator: 'contains', pattern: 'x', active: true, created_at: null } }, times: 1 },
       { method: 'PUT', url: '/api/wizi/exclude-rules/4', status: 404, body: { error: 'Rule not found' } },
     ]);
     const body = { field: 'title' as const, operator: 'contains' as const, pattern: '' };
@@ -178,22 +174,31 @@ describe('the endpoint functions refine real failures', () => {
     expect(await errorOf(updateExcludeRule(4, { active: true }))).toMatchObject({ kind: 'notFound' });
   });
 
-  it('users and templates: the sentences become codes', async () => {
+  it('users and templates: the server codes get their form field', async () => {
     api = installFetchMock([
-      { method: 'POST', url: '/api/users', status: 409, body: { error: 'User already exists' } },
-      { method: 'PATCH', url: '/api/users/1', status: 400, body: { error: 'Cannot change your own role' } },
-      { method: 'DELETE', url: '/api/users/1', status: 400, body: { error: 'Cannot delete your own account' } },
-      { method: 'POST', url: '/api/admin/templates', status: 409, body: { error: 'Template with this name already exists' } },
-      { method: 'PATCH', url: '/api/admin/templates/3', status: 400, body: { error: 'Title cannot be empty' } },
+      { method: 'POST', url: '/api/users', status: 409, body: { error: 'User already exists', code: 'user_exists' } },
+      { method: 'PATCH', url: '/api/users/1', status: 400, body: { error: 'Cannot change your own role', code: 'self_role_change' } },
+      { method: 'PATCH', url: '/api/users/2', status: 400, body: { error: 'Cannot demote the last admin', code: 'last_admin' } },
+      { method: 'DELETE', url: '/api/users/1', status: 400, body: { error: 'Cannot delete your own account', code: 'self_delete' } },
+      { method: 'DELETE', url: '/api/users/2', status: 400, body: { error: 'Cannot delete the last admin', code: 'last_admin' } },
+      { method: 'POST', url: '/api/admin/templates', status: 409, body: { error: 'Template with this name already exists', code: 'template_name_taken' } },
+      { method: 'PATCH', url: '/api/admin/templates/3', status: 400, body: { error: 'Title cannot be empty', code: 'template_title_empty' } },
+      { method: 'PATCH', url: '/api/admin/templates/4', status: 400, body: { error: 'Title must be at most 500 characters', code: 'too_long', field: 'title', limit: 500 } },
     ]);
     expect(await errorOf(createUser({ email: 'a@example.com', role: 'viewer' }))).toMatchObject({ kind: 'conflict', code: 'user_exists', field: 'email' });
     expect(await errorOf(updateUser(1, { role: 'viewer' }))).toMatchObject({ kind: 'validation', code: 'self_role_change' });
+    expect(await errorOf(updateUser(2, { role: 'viewer' }))).toMatchObject({ kind: 'validation', code: 'last_admin' });
     expect(await errorOf(deleteUser(1))).toMatchObject({ kind: 'validation', code: 'self_delete' });
+    const last = await errorOf(deleteUser(2));
+    expect(last).toMatchObject({ kind: 'validation', code: 'last_admin' });
+    expect(errorMessageKey(last)).toBe('scr.api.err.code.last_admin');
     expect(await errorOf(createTemplate({ name: 'n', category: 'CSPM', severity: 'low', title: 't' }))).toMatchObject({ kind: 'conflict', code: 'template_name_taken', field: 'name' });
     expect(await errorOf(updateTemplate(3, { title: '' }))).toMatchObject({ kind: 'validation', code: 'template_title_empty', field: 'title' });
+    expect(await errorOf(updateTemplate(4, { title: 'x' }))).toMatchObject({ kind: 'validation', code: 'too_long', field: 'title' });
   });
 
-  it('toApiError alone does not know these sentences (the refinement is the endpoint functions\' job)', () => {
-    expect(toApiError(409, { error: 'User already exists' }).code).toBeUndefined();
+  it('an old server (no code) leaves users and templates with the plain status kind', async () => {
+    api = installFetchMock([{ method: 'POST', url: '/api/users', status: 409, body: { error: 'User already exists' } }]);
+    expect(await errorOf(createUser({ email: 'a@example.com', role: 'viewer' }))).toMatchObject({ kind: 'conflict', code: undefined });
   });
 });

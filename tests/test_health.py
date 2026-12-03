@@ -110,3 +110,20 @@ class TestApiHealth:
         """/api/health must return 200 without any auth token."""
         response = health_client.get("/api/health")
         assert response.status_code == 200
+
+
+    # BL-66: the retention the startup cleanup really applies
+    def test_output_retention_days_is_the_cleanup_value(self, health_client, monkeypatch):
+        import app as app_module
+
+        monkeypatch.setattr(app_module, "CLEANUP_DAYS", 45)
+        assert health_client.get("/api/health").get_json()["output_retention_days"] == 45
+
+    def test_output_retention_days_default_and_disabled(self, health_client, monkeypatch):
+        import app as app_module
+
+        assert health_client.get("/api/health").get_json()["output_retention_days"] == app_module.CLEANUP_DAYS
+        monkeypatch.setattr(app_module, "CLEANUP_DAYS", 0)      # cleanup_old_files() keeps everything
+        assert health_client.get("/api/health").get_json()["output_retention_days"] == 0
+        monkeypatch.setattr(app_module, "CLEANUP_DAYS", -3)
+        assert health_client.get("/api/health").get_json()["output_retention_days"] == 0

@@ -86,10 +86,11 @@ export const invalidate = {
     Promise.all([qc.invalidateQueries({ queryKey: qk.memory(productId) }), qc.invalidateQueries({ queryKey: qk.memoryAll })]),
   /** An exclude-rule write (create / update / toggle / delete): the list and the audit log (`exclude_rule.*` events). */
   ruleChanged: (qc: QueryClient): Promise<unknown> => Promise.all([qc.invalidateQueries({ queryKey: qk.excludeRules }), qc.invalidateQueries({ queryKey: qk.auditAll })]),
-  /** A user write: the list, and the audit log (only a role change is audited). */
+  /** A user write: the list, and the audit log (create, delete and role change are audited). */
   userChanged: (qc: QueryClient): Promise<unknown> => Promise.all([qc.invalidateQueries({ queryKey: qk.users }), qc.invalidateQueries({ queryKey: qk.auditAll })]),
-  /** A template write: the admin list AND the active list the findings dropdown reads (no audit event exists for templates). */
-  templateChanged: (qc: QueryClient): Promise<unknown> => Promise.all([qc.invalidateQueries({ queryKey: qk.adminTemplates }), qc.invalidateQueries({ queryKey: qk.templates })]),
+  /** A template write: the admin list AND the active list the findings dropdown reads, and the audit log (`template.*` events). */
+  templateChanged: (qc: QueryClient): Promise<unknown> =>
+    Promise.all([qc.invalidateQueries({ queryKey: qk.adminTemplates }), qc.invalidateQueries({ queryKey: qk.templates }), qc.invalidateQueries({ queryKey: qk.auditAll })]),
   /** A saved state / output was uploaded or deleted (no audit event). */
   libraryChanged: (qc: QueryClient): Promise<unknown> => qc.invalidateQueries({ queryKey: qk.library.all }),
   /** A backup was downloaded: it writes a `system.backup` audit event. */

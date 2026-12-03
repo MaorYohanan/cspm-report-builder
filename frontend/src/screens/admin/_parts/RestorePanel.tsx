@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { messageKeyOf } from '../../../api/errorMessages';
-import { checkBackupFile, useBackup, BACKUP_UPLOAD_MAX_BYTES } from '../../../data';
+import { checkBackupFile, useBackup, BACKUP_UPLOAD_MAX_BYTES, type RestoreResult } from '../../../data';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { Badge, Banner } from '../../../kit/data';
 import { Button, FileDropZone, Input, Field } from '../../../kit/forms';
@@ -16,10 +16,10 @@ import { CONFIRM_WORD, SAMPLE_FILES, confirmMatches, restoreOutcome } from './ba
 /**
  * Restore is ONE blocking request (`POST /api/admin/restore`, a multipart upload answered after the whole transaction), so
  * there are no steps, no percentages and no per-table counts: a spinner while it runs, then success or what the API can say
- * about the failure (`restoreOutcome`: the server sends one sentence and no code, so there is no per-reason list). The server does
- * NOT promise a rollback on failure, so the copy never claims one.
+ * about the failure (`restoreOutcome` + the message of the error code). The server does NOT promise a rollback on failure, so the
+ * copy never claims one. On success it may say the server kept the signed-in admin (`keptAdmin`, BL-65).
  */
-type Result = { kind: 'done' } | { kind: 'error'; error: unknown };
+type Result = { kind: 'done'; keptAdmin: RestoreResult['keptAdmin'] } | { kind: 'error'; error: unknown };
 
 /** A File with a given size (the demo samples are empty files that claim a size). */
 function sampleFile(name: string, size: number): File {
@@ -59,9 +59,9 @@ export function RestorePanel() {
     setConfirmOpen(false);
     setResult(null);
     try {
-      await actions.restore(file);
+      const { keptAdmin } = await actions.restore(file);
       setFiles([]);
-      setResult({ kind: 'done' });
+      setResult({ kind: 'done', keptAdmin });
     } catch (e) {
       setResult({ kind: 'error', error: e });
     }
@@ -152,7 +152,10 @@ export function RestorePanel() {
 
       {result?.kind === 'done' && (
         <Banner tone="success" title={t('scr.admin-backup.done.title')} action={reload}>
-          <span className="text-sm">{t('scr.admin-backup.done.body')}</span>
+          <span className="text-sm">
+            {t('scr.admin-backup.done.body')}
+            {result.keptAdmin && ` ${t(`scr.admin-backup.done.keptAdmin.${result.keptAdmin}` as MessageKey)}`}
+          </span>
         </Banner>
       )}
       {result?.kind === 'error' && outcome === 'partial' && (

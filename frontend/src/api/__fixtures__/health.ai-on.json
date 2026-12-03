@@ -8,6 +8,7 @@
       "gemini-2.5-flash",
       "gemini-2.5-pro"
     ],
+    "output_retention_days": 0,
     "status": "ok",
     "wizi_enabled": true
   }

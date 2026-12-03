@@ -30,9 +30,9 @@ export type RejectReason = 'traversal' | 'missing' | 'size' | 'symlink' | 'tooMa
 export type Reject = { reason: RejectReason; detail?: string };
 
 /**
- * What the API can say about a restore that did not succeed. The server sends one sentence per failure and no code, so only these
- * outcomes are known (the per-reason list of the mock screen cannot exist live):
- *  - `rejected`: 400, refused before anything changed (the data is as it was)
+ * What the API can say about a restore that did not succeed. Every failure carries a `code` (BL-63) but the screen only needs these
+ * outcomes (the per-reason list of the mock screen cannot exist live; the message under the banner is the code's own):
+ *  - `rejected`: 400 (`restore_no_file` / `restore_not_zip` / `restore_invalid`), refused before anything changed (the data is as it was)
  *  - `refused`:  413 / 401 / 403 / 429, stopped before the restore ran (nothing changed)
  *  - `failed`:   500, failed on the server: the data may or may not have been touched (never claim a rollback)
  *  - `partial`:  500, the data WAS restored but the follow-up (sequence reset) failed
@@ -43,7 +43,7 @@ export type RestoreOutcome = 'rejected' | 'refused' | 'failed' | 'partial' | 'un
 
 export function restoreOutcome(e: unknown): RestoreOutcome {
   const err = e as { code?: string; kind?: string } | null;
-  if (err?.code === 'restore_invalid') return 'rejected';
+  if (err?.code === 'restore_invalid' || err?.code === 'restore_no_file' || err?.code === 'restore_not_zip') return 'rejected';
   if (err?.code === 'restore_partial') return 'partial';
   if (err?.code === 'restore_failed') return 'failed';
   if (err?.kind === 'tooLarge' || err?.kind === 'forbidden' || err?.kind === 'unauthorized' || err?.kind === 'rateLimit') return 'refused';
