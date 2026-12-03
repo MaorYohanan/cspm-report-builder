@@ -32,8 +32,6 @@ export function TypeRegistry({ selected, onChange, disabled }: TypeRegistryProps
   const { t, n, lang } = useI18n();
   const available = new Set(wizTypesFor('bulk').map((x) => x.id));
   const pickable = WIZ_QUERY_TYPES.filter((x) => available.has(x.id));
-  // "All" skips a type Wiz cannot scope to the chosen subscription (legacy bulk never ran it); it can still be ticked by hand.
-  const scopedOnly = pickable.filter((x) => !WIZ_UNSCOPED.has(x.id));
   const toggle = (id: WizQueryTypeId, on: boolean) => onChange(on ? new Set([...selected, id]) : new Set([...selected].filter((x) => x !== id)));
 
   return (
@@ -42,7 +40,7 @@ export function TypeRegistry({ selected, onChange, disabled }: TypeRegistryProps
       subtitle={t('scr.report-wiz-import.types.subtitle', { count: n(selected.size), total: n(pickable.length) })}
       actions={
         <span className="flex gap-3 text-sm font-medium">
-          <button type="button" disabled={disabled} className="text-accent hover:underline disabled:text-subtle disabled:no-underline" onClick={() => onChange(new Set(scopedOnly.map((x) => x.id)))}>
+          <button type="button" disabled={disabled} className="text-accent hover:underline disabled:text-subtle disabled:no-underline" onClick={() => onChange(new Set(pickable.map((x) => x.id)))}>
             {t('scr.report-wiz-import.types.all')}
           </button>
           <button type="button" disabled={disabled} className="text-accent hover:underline disabled:text-subtle disabled:no-underline" onClick={() => onChange(new Set())}>

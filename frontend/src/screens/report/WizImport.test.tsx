@@ -197,12 +197,12 @@ describe('wiz import: bulk', () => {
     expect(start).toBeEnabled();
   });
 
-  it('"All" skips the type Wiz cannot scope to a subscription, which is labelled', async () => {
+  it('"All" selects every bulk type, including the one Wiz cannot scope to a subscription, which stays labelled', async () => {
     const { user, T } = mountScreen(PATH, 'en');
     await user.click(await screen.findByRole('button', { name: T('scr.report-wiz-import.types.all') }));
-    expect(screen.getByTestId('bulk-selected-count')).toHaveTextContent(String(wizTypesFor('bulk').length - 1));
+    expect(screen.getByTestId('bulk-selected-count')).toHaveTextContent(String(wizTypesFor('bulk').length));
     expect(screen.getByText(T('scr.report-wiz-import.cap.unscoped'))).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: /Software supply chain findings/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Software supply chain findings/ })).toBeChecked();
   });
 
   it('shows the built-in filter as an always-on row, even before a run', async () => {

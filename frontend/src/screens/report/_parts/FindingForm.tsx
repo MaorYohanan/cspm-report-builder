@@ -275,7 +275,8 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose, dra
         </FormSection>
 
         <FormSection title={t('scr.report-finding-edit.section.technical')} description={t('scr.report-finding-edit.technical.hint')} columns={1}>
-          <div className="flex flex-col gap-2">
+          {/* The technical lines are mostly English identifiers and values: the editor runs left to right (label, value, controls), like the table in the detail pane. */}
+          <div className="flex flex-col gap-2" dir="ltr" data-testid="technical-editor">
             <div className="flex flex-col gap-2" role="list" aria-label={t('scr.report-finding-edit.section.technical')}>
             {v.technical.map((r, i) => (
               <div key={r.key} role="listitem" className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-2">

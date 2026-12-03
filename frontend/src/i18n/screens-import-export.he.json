@@ -510,7 +510,7 @@
   "scr.report-wiz-import.scope.unresolvedTitle": "המנוי לא נמצא ב-Wiz",
   "scr.report-wiz-import.scope.unresolved": "המנוי \"{name}\" לא נמצא בחשבונות הענן. התוצאות עלולות להיות לא מסוננות.",
   "scr.report-wiz-import.cap.unscoped": "לא מוגבל למנוי",
-  "scr.report-wiz-import.cap.unscopedHint": "ב-Wiz אין שדה מנוי לסוג הזה: השאילתה מחזירה נתונים של כל הדייר, לא רק של המנוי שנבחר. לכן הוא לא נבחר ב\"הכול\".",
+  "scr.report-wiz-import.cap.unscopedHint": "ב-Wiz אין שדה מנוי לסוג הזה: השאילתה מחזירה נתונים של כל הדייר, לא רק של המנוי שנבחר.",
   "scr.report-wiz-import.bulk.run.noScope": "לא נבחר מנוי",
   "scr.report-wiz-import.bulk.run.needScope": "ייבוא מרוכז דורש מנוי: בלעדיו השרת מחזיר שגיאה. בחרו או הקלידו מנוי בשורה העליונה.",
   "scr.report-wiz-import.bulk.defaults.noFilter": "חשיפות רשת ושרשרת אספקת תוכנה: ללא סינון חומרה וסטטוס (Wiz לא תומך).",

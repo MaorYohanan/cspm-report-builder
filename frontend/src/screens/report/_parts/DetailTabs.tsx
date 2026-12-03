@@ -32,7 +32,7 @@ export function ReadingText({ children, linked = false }: { children: ReactNode;
  */
 export function TechnicalTab({ finding }: { finding: WorkFinding }) {
   return (
-    <dl className="overflow-hidden rounded-md border border-hairline bg-surface" data-testid="technical-list">
+    <dl dir="ltr" className="overflow-hidden rounded-md border border-hairline bg-surface text-start" data-testid="technical-list">
       {finding.technical.map((l, i) => (
         <div key={`${l.label}-${i}`} className={`grid ${l.label ? 'grid-cols-[minmax(7rem,10rem)_minmax(0,1fr)]' : 'grid-cols-1'} ${i > 0 ? 'border-t border-hairline' : ''}`}>
           {l.label ? <dt className="bg-sunken px-3 py-2 text-sm font-semibold text-muted">{l.label}</dt> : null}

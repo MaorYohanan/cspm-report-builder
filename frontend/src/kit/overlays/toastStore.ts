@@ -7,7 +7,7 @@ export interface ToastAction {
 
 export interface ToastOptions {
   action?: ToastAction;
-  /** Milliseconds before auto-dismiss. Default 30 000 (as in the legacy UI). Use Infinity to keep it until closed. */
+  /** Milliseconds before auto-dismiss. Default AND maximum 15 000: every pop-up notification disappears within 15 seconds (a longer value or Infinity is capped). */
   duration?: number;
   /** Secondary line under the message. */
   description?: string;
@@ -25,7 +25,8 @@ export interface ToastItem {
 }
 
 export const MAX_TOASTS = 5;
-export const DEFAULT_TOAST_DURATION = 30_000;
+/** Every toast disappears within this time (user decision 2026-12-03; the legacy UI used 30 s). */
+export const DEFAULT_TOAST_DURATION = 15_000;
 
 let items: ToastItem[] = [];
 let seq = 0;
@@ -49,7 +50,7 @@ function push(kind: ToastKind, message: string, opts: ToastOptions = {}): string
     message,
     description: opts.description,
     action: opts.action,
-    duration: opts.duration ?? DEFAULT_TOAST_DURATION,
+    duration: Math.min(opts.duration ?? DEFAULT_TOAST_DURATION, DEFAULT_TOAST_DURATION),
   };
   const existing = items.findIndex((t) => t.id === id);
   if (existing >= 0) items[existing] = item;

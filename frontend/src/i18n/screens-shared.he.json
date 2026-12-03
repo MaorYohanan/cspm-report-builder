@@ -108,5 +108,7 @@
   "scr.session.offline.title": "השרת אינו זמין",
   "scr.session.offline.body": "לא ניתן לטעון נתונים והרשאות ולכן העריכה כבויה. הפעילו את השרת ונסו שוב.",
   "scr.session.offline.retry": "נסה שוב",
-  "scr.session.offline.name": "לא מחובר"
+  "scr.session.offline.name": "לא מחובר",
+  "app.notifications.markRead": "סימון כנקרא",
+  "app.notifications.markUnread": "סימון כלא נקרא"
 }

@@ -510,7 +510,7 @@
   "scr.report-wiz-import.scope.unresolvedTitle": "Subscription not found in Wiz",
   "scr.report-wiz-import.scope.unresolved": "The subscription \"{name}\" was not found in the cloud accounts. Results may be unfiltered.",
   "scr.report-wiz-import.cap.unscoped": "Not scoped to a subscription",
-  "scr.report-wiz-import.cap.unscopedHint": "Wiz has no subscription field for this type: the query returns data of the whole tenant, not only the chosen subscription. That is why \"All\" skips it.",
+  "scr.report-wiz-import.cap.unscopedHint": "Wiz has no subscription field for this type: the query returns data of the whole tenant, not only the chosen subscription.",
   "scr.report-wiz-import.bulk.run.noScope": "No subscription",
   "scr.report-wiz-import.bulk.run.needScope": "Bulk import needs a subscription (the server answers with an error without one). Pick or type one in the bar above.",
   "scr.report-wiz-import.bulk.defaults.noFilter": "Network exposures and software supply chain: no severity or status filter (Wiz does not support one).",

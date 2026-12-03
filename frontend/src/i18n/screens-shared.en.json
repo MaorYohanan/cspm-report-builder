@@ -108,5 +108,7 @@
   "scr.session.offline.title": "The server is not reachable",
   "scr.session.offline.body": "Data and permissions cannot load, so editing is turned off. Start the backend and try again.",
   "scr.session.offline.retry": "Try again",
-  "scr.session.offline.name": "Not connected"
+  "scr.session.offline.name": "Not connected",
+  "app.notifications.markRead": "Mark as read",
+  "app.notifications.markUnread": "Mark as unread"
 }

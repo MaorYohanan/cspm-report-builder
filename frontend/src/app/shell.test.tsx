@@ -6,6 +6,7 @@ import { AI_DEFAULT_MODEL, AI_MODEL_STORAGE_KEY, AI_MODELS, useAiSettings } from
 import { initPrefs, usePrefs } from '../lib/prefs';
 import { NOTIFICATIONS, PALETTE_ENTRIES, SHORTCUTS, TODAY, countByScanStatus } from '../mocks';
 import { overdueNotificationsFrom } from '../mocks/shell';
+import { notificationKey } from './shellStore';
 import { routes } from '../router';
 import { pipelineRowsFrom } from '../screens/overview/_parts/pipelineRows';
 import { useProductsStore } from '../screens/products/_parts/store';
@@ -29,7 +30,7 @@ beforeEach(() => {
   localStorage.clear();
   act(() => {
     usePrefs.setState({ theme: 'studio', density: 'comfortable', lang: 'he' });
-    useShellStore.setState({ paletteOpen: false, shortcutsOpen: false, readNotificationIds: new Set(NOTIFICATIONS.filter((n) => n.read).map((n) => n.id)) });
+    useShellStore.setState({ paletteOpen: false, shortcutsOpen: false, readNotificationIds: new Set(NOTIFICATIONS.filter((n) => n.read).map(notificationKey)) });
   });
   initPrefs();
 });
@@ -90,6 +91,33 @@ describe('global shell wiring', () => {
     expect(within(pop).getAllByRole('listitem')).toHaveLength(NOTIFICATIONS.length);
     await user.click(within(pop).getByRole('button', { name: 'סימון הכול כנקרא' }));
     expect(await screen.findByRole('button', { name: 'התראות' })).toBeInTheDocument();
+  });
+
+  it('each alert has a circle (filled = unread, empty = read) that flips it; opening an alert reads it; the state is remembered', async () => {
+    localStorage.removeItem('cspm2_notif_read');
+    useShellStore.setState({ readNotificationIds: new Set() }); // everything unread
+    const user = userEvent.setup();
+    setup('/mock/overview/dashboard');
+    const total = NOTIFICATIONS.length;
+    await user.click(await screen.findByRole('button', { name: new RegExp(`התראות: ${total} חדשות`) }));
+    const pop = await screen.findByRole('dialog', { name: 'התראות' });
+    const rows = () => within(pop).getAllByRole('listitem');
+    expect(rows().every((r) => r.getAttribute('data-unread') === 'true')).toBe(true);
+    // the circle of the first alert marks it read (and does not open it)
+    await user.click(within(rows()[0]!).getByRole('switch', { name: /סימון כנקרא/ }));
+    expect(rows()[0]!.getAttribute('data-unread')).toBe('false');
+    expect(await screen.findByRole('button', { name: new RegExp(`התראות: ${total - 1} חדשות`) })).toBeInTheDocument();
+    // ... and flips it back to unread
+    await user.click(within(rows()[0]!).getByRole('switch', { name: /סימון כלא נקרא/ }));
+    expect(rows()[0]!.getAttribute('data-unread')).toBe('true');
+    // clicking the alert itself reads it
+    await user.click(within(rows()[1]!).getAllByRole('button')[1]!);
+    expect(JSON.parse(localStorage.getItem('cspm2_notif_read') ?? '[]')).toHaveLength(1);
+    // "mark all as read" reads the rest; the choice is stored for the next visit
+    const again = await screen.findByRole('dialog', { name: 'התראות' });
+    const markAll = within(again).queryByRole('button', { name: 'סימון הכול כנקרא' });
+    if (markAll) await user.click(markAll);
+    expect(JSON.parse(localStorage.getItem('cspm2_notif_read') ?? '[]')).toHaveLength(total);
   });
 
   it('opens the shortcuts help from the profile menu with the fixture list', async () => {

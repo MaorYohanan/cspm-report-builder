@@ -43,18 +43,20 @@ describe('Toasts', () => {
     expect(screen.getAllByText(/^Message \d$/)).toHaveLength(5);
   });
 
-  it('auto-dismisses after 30 seconds by default and honours a custom duration', async () => {
+  it('auto-dismisses after 15 seconds by default, honours a shorter duration and caps a longer one (or Infinity) at 15 seconds', async () => {
     renderKit(<ToastHost />, { lang: 'en', advanceTimers: vi.advanceTimersByTime });
     act(() => {
       toast.success('Default');
       toast.warning('Short', { duration: 2000 });
+      toast.info('Capped', { duration: Infinity });
     });
     await screen.findByText('Default');
     await advance(2500);
     expect(screen.queryByText('Short')).not.toBeInTheDocument();
     expect(screen.getByText('Default')).toBeInTheDocument();
-    await advance(29_000);
+    await advance(13_000);
     expect(screen.queryByText('Default')).not.toBeInTheDocument();
+    expect(screen.queryByText('Capped')).not.toBeInTheDocument();
   });
 
   it('is closable and runs its action', async () => {
