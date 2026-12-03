@@ -31,6 +31,7 @@ import { DetailPane, type DetailActions } from './DetailPane';
 import { FilterRuleDialog, ReasonDialog } from './Dialogs';
 import { ExpandBar } from './ExpandBar';
 import { useExpandMode } from './expandMode';
+import { parseRenumberPref, RENUMBER_PREFS, RENUMBER_PREF_KEY } from './renumberPref';
 import { DuplicatesDialog } from './DuplicatesDialog';
 import { FindingsHints } from './FindingsHints';
 import { ActiveFilters, FindingsToolbar } from './FindingsToolbar';
@@ -118,6 +119,8 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
   const [page, setPage] = useState(1);
   const [groupPref, setGroupPref] = useStoredString('cspm2_findings_group', '0');
   const [hiddenColsPref, setHiddenColsPref] = useStoredString('cspm2_findings_hidden_cols', '');
+  const [renumberPrefRaw, setRenumberPref] = useStoredString(RENUMBER_PREF_KEY, 'ask');
+  const renumberPref = parseRenumberPref(renumberPrefRaw);
   const [groupedNow, setGroupedNow] = useState<boolean | null>(search.get('group') === '1' ? true : null);
   const grouped = groupedNow ?? groupPref === '1';
   const setGrouped = (on: boolean) => {
@@ -251,6 +254,20 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
       options: (['none', 'severity', 'id', 'title', 'category', 'owner', 'priority'] as const).map((k) => ({ value: k, label: t(`scr.report-findings.sort.${k}`) })),
     },
     { id: 'sort-desc', type: 'checkbox', label: t('scr.report-findings.sort.desc'), checked: sorting[0]?.desc ?? false, disabled: sorting.length === 0, onCheckedChange: (d) => sorting[0] && setSorting([{ id: sorting[0].id, desc: d }]) },
+    // LIVE only (the mock workspace never renumbers): what a delete does to the ids it leaves a gap in.
+    ...(ws.renumber
+      ? ([
+          { id: 'sep-renumber', type: 'separator' },
+          { id: 'lbl-renumber', type: 'label', label: t('scr.report-findings.renumberAfterDelete.menu') },
+          {
+            id: 'renumber-pref',
+            type: 'radio',
+            value: renumberPref,
+            onValueChange: (v: string) => setRenumberPref(parseRenumberPref(v)),
+            options: RENUMBER_PREFS.map((p) => ({ value: p, label: t(`scr.report-findings.renumberAfterDelete.pref.${p}`) })),
+          },
+        ] satisfies MenuEntry[])
+      : []),
     { id: 'sep-density', type: 'separator' },
     { id: 'lbl-density', type: 'label', label: t('scr.report-findings.toolbar.view.density') },
     {

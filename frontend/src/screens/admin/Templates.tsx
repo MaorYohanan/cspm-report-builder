@@ -17,6 +17,7 @@ import { LtrTitle, NoResults, ResultsBar, Toolbar } from '../governance/_parts/c
 import { useFmt } from '../governance/_parts/common/format';
 import { useOpenParam, usePagedSorted, useRetry } from '../governance/_parts/common/hooks';
 import { AdminGate } from './_parts/AdminGate';
+import { BuiltinTemplates } from './_parts/BuiltinTemplates';
 import { TemplateDrawer } from './_parts/TemplateDrawer';
 import { draftOfTemplate, type TemplateDraft } from './_parts/templates';
 
@@ -271,6 +272,8 @@ function TemplatesScreen() {
               />
             </>
           )}
+          {/* Read-only list of the templates built into the app (text + smart), with a way to take an editable static copy. */}
+          <BuiltinTemplates onCopy={(seed) => setDrawer((d) => ({ open: true, session: d.session + 1, editingId: null, seed }))} />
         </div>
       </StateGate>
       <TemplateDrawer open={drawerOpen} session={drawer.session} onOpenChange={(open) => setDrawer((d) => ({ ...d, open }))} template={editing} seed={drawer.seed} all={items} onSave={save} />

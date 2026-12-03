@@ -3,10 +3,12 @@ import { confirm, promptText, toast } from '../../../kit/overlays';
 import { isTypingTarget } from '../../../kit/shared/isTypingTarget';
 import { NOW, type ExceptionKind } from '../../../mocks';
 import type { MemoryAction, MemoryPlan } from '../../../lib/report/memorySync';
+import { renumberIds } from '../../../lib/report/findingEdit';
 import type { DetailActions } from './DetailPane';
 import { overlayOpen } from './dom';
 import { blockedKinds } from './formModel';
 import type { WorkFinding } from './model';
+import { readRenumberPref } from './renumberPref';
 import { dismissStateOf, usePendingMemory, type MemorySync } from './useMemorySync';
 import type { WorkspaceCtx } from './workspaceCtx';
 
@@ -26,7 +28,7 @@ interface UndoStep {
  * (snapshot, write, roll back on failure, apply nothing locally on failure). The toast's Undo runs the inverse memory effects.
  */
 export function useDismissActions(ctx: WorkspaceCtx) {
-  const { list, ws, byId, active, activeId, setActiveId, setSelected, neighbourOf, memoryLine, memory: sync, canWrite, t, tp, n } = ctx;
+  const { list, ws, byId, active, activeId, selected, setActiveId, setSelected, neighbourOf, memoryLine, memory: sync, canWrite, t, tp, n } = ctx;
   usePendingMemory(canWrite, true);
   const [dismissOpen, setDismissOpen] = useState(false);
   const [reason, setReason] = useState<{ kind: ExceptionKind; ids: string[] } | null>(null);
@@ -158,6 +160,36 @@ export function useDismissActions(ctx: WorkspaceCtx) {
     else if (ids.includes(active?.id ?? activeId ?? '')) setActiveId(next);
     undoToast(memoryLine(tp('scr.report-findings.toast.deleted', ids.length), plans.map((p) => p.note)), snapshot, steps, sync.productId);
     void sync.send(plans.flatMap((p) => p.effects));
+    if (!opts.all) void closeIdGap(ids);
+  };
+
+  /**
+   * LIVE: a delete leaves a hole in the numbering (CSPM-001, 002, 004). By the user's preference the ids are renumbered at once
+   * (`auto`), a dialog offers it (`ask`, default) or nothing happens (`never`). Either way the delete toast's Undo still restores
+   * the report exactly as it was before the delete (its snapshot predates the renumber).
+   */
+  const closeIdGap = async (deletedIds: readonly string[]) => {
+    if (!ws.renumber) return; // the mock workspace never renumbers
+    const gone = new Set(deletedIds);
+    const remaining = list.filter((f) => !gone.has(f.id));
+    if (remaining.length === 0 || renumberIds(remaining).changed === 0) return;
+    const pref = readRenumberPref();
+    if (pref === 'never') return;
+    if (pref === 'ask') {
+      const yes = await confirm({
+        title: t('scr.report-findings.renumberAfterDelete.title'),
+        message: [t('scr.report-findings.renumberAfterDelete.body'), t('scr.report-findings.renumberAfterDelete.hint')],
+        confirmLabel: t('scr.report-findings.renumber.confirm'),
+        cancelLabel: t('scr.report-findings.renumberAfterDelete.keep'),
+      });
+      if (!yes) return;
+    }
+    const idMap = ws.renumber();
+    if (idMap.size === 0) return;
+    if (selected.size > 0) setSelected(new Set([...selected].map((id) => idMap.get(id) ?? id)));
+    const open = activeId;
+    if (open && idMap.has(open)) setActiveId(idMap.get(open) ?? null);
+    toast.info(tp('scr.report-findings.toast.renumbered', idMap.size));
   };
 
   /** `remember: false` = a filter rule already keeps the finding out of future imports, so no `deleted` memory entry (legacy `removeFinding(f, false)`). */

@@ -15,5 +15,13 @@
   "scr.report-findings.toast.renumbered_one": "מזהה אחד מוספר מחדש",
   "scr.report-findings.toast.renumbered_two": "שני מזהים מוספרו מחדש",
   "scr.report-findings.toast.renumbered_other": "{count} מזהים מוספרו מחדש",
-  "scr.report-finding-edit.toast.draftRestored": "נפתח מחדש הממצא שערכת לפני רענון הדף"
+  "scr.report-finding-edit.toast.draftRestored": "נפתח מחדש הממצא שערכת לפני רענון הדף",
+  "scr.report-findings.renumberAfterDelete.title": "לסגור את הפער במספור?",
+  "scr.report-findings.renumberAfterDelete.body": "המחיקה השאירה פער במספור (למשל CSPM-001, CSPM-002, CSPM-004). מספור מחדש גורם לכל קטגוריה לרוץ 001, 002, 003 ... לפי סדר הרשימה.",
+  "scr.report-findings.renumberAfterDelete.hint": "המזהים מודפסים ב-PDF ובגרסאות שמורות. ביטול בהודעת המחיקה מחזיר הכול, כולל המזהים. אפשר גם לבחור בתפריט התצוגה לעשות זאת תמיד, או אף פעם.",
+  "scr.report-findings.renumberAfterDelete.keep": "להשאיר את המזהים",
+  "scr.report-findings.renumberAfterDelete.menu": "אחרי מחיקת ממצא",
+  "scr.report-findings.renumberAfterDelete.pref.ask": "לשאול אותי על מספור מחדש",
+  "scr.report-findings.renumberAfterDelete.pref.auto": "מספור מחדש אוטומטי",
+  "scr.report-findings.renumberAfterDelete.pref.never": "להשאיר את המזהים כפי שהם"
 }

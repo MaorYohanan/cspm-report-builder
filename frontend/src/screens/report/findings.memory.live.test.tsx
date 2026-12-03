@@ -56,6 +56,7 @@ beforeEach(() => {
   resetDialogs();
   resetReportStore();
   localStorage.clear();
+  localStorage.setItem('cspm2_renumber_after_delete', 'never'); // these tests are about the delete itself: no renumber dialog after it
   sessionStorage.clear();
   liveReportDoc.getState().reset();
   mockReportDoc.getState().reset();

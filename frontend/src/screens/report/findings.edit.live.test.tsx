@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { liveReportDoc, mockReportDoc } from '../../data/report';
 import { messages, type MessageKey } from '../../i18n';
 import { toast } from '../../kit/overlays';
+import { resetDialogs } from '../../kit/overlays/dialogStore';
 import { initPrefs, usePrefs } from '../../lib/prefs';
 import { STORAGE_KEYS, type LegacyFinding, type LegacySnapshot } from '../../lib/report/legacy';
 import { routes } from '../../router';
@@ -46,6 +47,7 @@ beforeEach(() => {
   toast.dismiss();
   resetReportStore();
   localStorage.clear();
+  localStorage.setItem('cspm2_renumber_after_delete', 'never'); // these tests are about the delete itself: no renumber dialog after it
   sessionStorage.clear();
   liveReportDoc.getState().reset();
   mockReportDoc.getState().reset();
@@ -53,6 +55,7 @@ beforeEach(() => {
   initPrefs();
 });
 afterEach(() => {
+  resetDialogs();
   api?.restore();
   liveReportDoc.getState().dispose();
   liveReportDoc.getState().reset();
@@ -158,7 +161,7 @@ describe('add / edit through the form (live document + autosave)', () => {
 });
 
 describe('delete, duplicate, undo', () => {
-  it('delete removes one finding, renumbers NOTHING (D2), and Undo puts it back where it was', async () => {
+  it('delete removes one finding, renumbers NOTHING when the preference says keep (D2), and Undo puts it back where it was', async () => {
     DEFAULT_SEED();
     const { user } = setup('/report/findings?finding=CSPM-002');
     await detail();
@@ -170,6 +173,46 @@ describe('delete, duplicate, undo', () => {
     await user.click(await screen.findByRole('button', { name: T('scr.report-findings.toast.undo') }));
     await waitFor(() => expect(storedIds()).toEqual(['CSPM-001', 'CSPM-002', 'CSPM-003', 'EAPM-001']));
     expect(storedFinding('CSPM-002').title).toBe('Synthetic CSPM-002');
+  });
+
+  const deleteSecond = async (user: ReturnType<typeof userEvent.setup>) => {
+    await detail();
+    await openMore(user);
+    await user.click(await screen.findByRole('menuitem', { name: T('scr.report-findings.detail.delete') }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: T('common.delete') }));
+    await waitFor(() => expect(storedIds()).toContain('CSPM-003'));
+  };
+
+  it('after a delete that leaves a gap the default ASKS: "Keep the ids" leaves the numbering, a new finding then takes the number after the highest', async () => {
+    localStorage.removeItem('cspm2_renumber_after_delete');
+    DEFAULT_SEED();
+    const { user } = setup('/report/findings?finding=CSPM-002');
+    await deleteSecond(user);
+    const ask = await screen.findByRole('alertdialog', { name: T('scr.report-findings.renumberAfterDelete.title') });
+    await user.click(within(ask).getByRole('button', { name: T('scr.report-findings.renumberAfterDelete.keep') }));
+    expect(storedIds()).toEqual(['CSPM-001', 'CSPM-003', 'EAPM-001']);
+  });
+
+  it('... "Renumber" closes the gap (every category runs 001, 002 ...) and Undo of the delete restores the ids exactly as they were', async () => {
+    localStorage.removeItem('cspm2_renumber_after_delete');
+    DEFAULT_SEED();
+    const { user } = setup('/report/findings?finding=CSPM-002');
+    await deleteSecond(user);
+    const ask = await screen.findByRole('alertdialog', { name: T('scr.report-findings.renumberAfterDelete.title') });
+    await user.click(within(ask).getByRole('button', { name: T('scr.report-findings.renumber.confirm') }));
+    await waitFor(() => expect(storedIds()).toEqual(['CSPM-001', 'CSPM-002', 'EAPM-001']));
+    await user.click(await screen.findByRole('button', { name: T('scr.report-findings.toast.undo') }));
+    await waitFor(() => expect(storedIds()).toEqual(['CSPM-001', 'CSPM-002', 'CSPM-003', 'EAPM-001']));
+  });
+
+  it('with "Renumber automatically" the ids are closed up at once, no dialog', async () => {
+    localStorage.setItem('cspm2_renumber_after_delete', 'auto');
+    DEFAULT_SEED();
+    const { user } = setup('/report/findings?finding=CSPM-002');
+    await deleteSecond(user).catch(() => undefined);
+    await waitFor(() => expect(storedIds()).toEqual(['CSPM-001', 'CSPM-002', 'EAPM-001']));
+    expect(screen.queryByRole('alertdialog', { name: T('scr.report-findings.renumberAfterDelete.title') })).toBeNull();
   });
 
   it('duplicate is an immediate deep clone with the next free id, right after the original (exception, evidence, notes, _ fields kept)', async () => {

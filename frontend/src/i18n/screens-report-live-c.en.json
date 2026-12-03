@@ -15,5 +15,13 @@
   "scr.report-findings.toast.renumbered_one": "1 id renumbered",
   "scr.report-findings.toast.renumbered_two": "2 ids renumbered",
   "scr.report-findings.toast.renumbered_other": "{count} ids renumbered",
-  "scr.report-finding-edit.toast.draftRestored": "Reopened the finding you were editing before the page was reloaded"
+  "scr.report-finding-edit.toast.draftRestored": "Reopened the finding you were editing before the page was reloaded",
+  "scr.report-findings.renumberAfterDelete.title": "Close the gap in the ids?",
+  "scr.report-findings.renumberAfterDelete.body": "The delete left a gap in the numbering (for example CSPM-001, CSPM-002, CSPM-004). Renumbering makes every category run 001, 002, 003 ... in list order.",
+  "scr.report-findings.renumberAfterDelete.hint": "Ids are printed in the PDF and in saved versions. Undo on the delete message puts everything back, ids included. You can also choose to always do this, or never, in the View menu.",
+  "scr.report-findings.renumberAfterDelete.keep": "Keep the ids",
+  "scr.report-findings.renumberAfterDelete.menu": "After deleting a finding",
+  "scr.report-findings.renumberAfterDelete.pref.ask": "Ask me about renumbering",
+  "scr.report-findings.renumberAfterDelete.pref.auto": "Renumber automatically",
+  "scr.report-findings.renumberAfterDelete.pref.never": "Keep the ids as they are"
 }
