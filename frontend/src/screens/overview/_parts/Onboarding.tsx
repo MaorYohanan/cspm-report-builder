@@ -40,7 +40,7 @@ export function Onboarding({ canWrite }: { canWrite: boolean }) {
             <LinkButton variant="primary" size="lg" to={hrefFor('products-registry')} iconStart={<Icon name="plus" width={18} height={18} />}>
               {t('scr.overview.onboarding.cta')}
             </LinkButton>
-            <LinkButton size="lg" to="/mock/report/wiz-import">
+            <LinkButton size="lg" to={hrefFor('report-wiz-import')}>
               {t('scr.overview.onboarding.import')}
             </LinkButton>
           </>

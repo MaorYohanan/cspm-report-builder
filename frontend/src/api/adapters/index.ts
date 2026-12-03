@@ -15,6 +15,8 @@ import type {
   AuditEventLive,
   AuditPage,
   Capabilities,
+  DuplicateDetection,
+  DuplicatePair,
   ExceptionLive,
   ExceptionsResult,
   FilterRuleInput,
@@ -45,6 +47,8 @@ import type {
   AuditEventRaw,
   AuditLogResponse,
   CreateTemplateRequest,
+  DetectDuplicatesResponse,
+  DuplicatePairRaw,
   ExceptionRowRaw,
   ExcludeRuleRaw,
   ExcludeRuleRequest,
@@ -495,4 +499,30 @@ export const adaptLibrary = (states: readonly StateFileRaw[], outputs: readonly 
 export function adaptLastBackup(page: AuditLogResponse): LastBackup | null {
   const e = page.items.find((i) => i.action === 'system.backup');
   return e ? { at: e.timestamp ?? '', actor: e.actor, filename: e.entity_id } : null;
+}
+
+/* ------------------------------------------------------------------ duplicate findings */
+/** The two fixed English sentences the route answers for "nothing to analyse" (products.py detect_duplicate_findings): matched by exact equality. */
+const NO_SNAPSHOT_WARNING = 'No snapshot found';
+const TOO_FEW_WARNING = 'Product has insufficient findings for duplicate detection';
+
+const findingId = (f: Record<string, unknown>): string => (typeof f.id === 'string' ? f.id : '');
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export function adaptDuplicatePair(p: DuplicatePairRaw): DuplicatePair | null {
+  if (!isRecord(p?.findingA) || !isRecord(p?.findingB)) return null;
+  const sim = typeof p.similarity === 'number' && Number.isFinite(p.similarity) ? p.similarity : 0;
+  return { a: p.findingA, b: p.findingB, idA: findingId(p.findingA), idB: findingId(p.findingB), similarity: Math.min(1, Math.max(0, sim)) };
+}
+
+/** Raw detect-duplicates answer -> `DuplicateDetection`. A malformed pair is dropped; the legacy dialog needs both findings. */
+export function adaptDuplicates(raw: DetectDuplicatesResponse): DuplicateDetection {
+  if ('requiresConfirmation' in raw && raw.requiresConfirmation) {
+    return { kind: 'confirm', categoriesOverLimit: (raw.categoriesOverLimit ?? []).map((c) => ({ category: String(c.category ?? ''), count: Number(c.count) || 0 })) };
+  }
+  const body = raw as Exclude<DetectDuplicatesResponse, { requiresConfirmation: true }>;
+  const pairs = (Array.isArray(body.pairs) ? body.pairs : []).map(adaptDuplicatePair).filter((p): p is DuplicatePair => p !== null);
+  const all = (Array.isArray(body.warnings) ? body.warnings : []).filter((w): w is string => typeof w === 'string');
+  const reason = pairs.length === 0 && all.includes(NO_SNAPSHOT_WARNING) ? 'noSnapshot' : pairs.length === 0 && all.includes(TOO_FEW_WARNING) ? 'tooFewFindings' : null;
+  return { kind: 'result', pairs, warnings: all.filter((w) => w !== NO_SNAPSHOT_WARNING && w !== TOO_FEW_WARNING), reason };
 }

@@ -298,9 +298,12 @@ export interface Workspace {
   upsert: (finding: WorkFinding) => void;
 }
 
-/** Local, client-only copy of the report findings with the edit operations the screen needs. */
-export function useWorkspace(initial: readonly Finding[]): Workspace {
-  const [findings, dispatch] = useReducer(reducer, initial, (src) => src.map(toWork));
+/** Rows that are already `WorkFinding`s (the live document's view): no fixture-derived additions (`toWork` adds mock notes by id). */
+export const asWork = (f: Finding): WorkFinding => f as WorkFinding;
+
+/** Local, client-only copy of the report findings with the edit operations the screen needs. `convert` defaults to the mock `toWork`. */
+export function useWorkspace(initial: readonly Finding[], convert: (f: Finding) => WorkFinding = toWork): Workspace {
+  const [findings, dispatch] = useReducer(reducer, initial, (src) => src.map(convert));
   return {
     findings,
     replace: useCallback((list) => dispatch({ type: 'replace', list }), []),

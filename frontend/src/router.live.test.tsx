@@ -50,21 +50,22 @@ describe('every live route renders', () => {
     expect(screen.queryByRole('heading', { name: /page not found/i })).toBeNull();
     expect(screen.queryByText(/unexpected application error|something went wrong/i)).toBeNull();
     expect(router.state.location.pathname).toBe(url);
-    expect(sidebar()).toBeInTheDocument();
+    // The add / edit finding screen opens its slide-over at once (a modal: the rest of the page is aria-hidden).
+    if (id !== 'report-finding-edit') expect(sidebar()).toBeInTheDocument();
     // The demo chip marks every live page whose screen does not read real data yet, and only those.
     const chip = screen.queryByTestId('demo-data-chip');
     if (LIVE_WIRED.has(id)) expect(chip, `${id} is wired: no chip`).toBeNull();
     else expect(chip, `${id} is not wired: chip`).not.toBeNull();
   });
 
-  it('the sidebar of a live page links to LIVE routes for wired screens and to the shell-marked demo pages for the rest', async () => {
+  it('the sidebar of a live page links to LIVE routes (wired screens, and the report workspace once it has a live route) and to the shell-marked demo pages for the rest', async () => {
     setup('/products');
     await h1();
     const nav = sidebar();
     expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/');
     expect(within(nav).getByRole('link', { name: /^Products/ })).toHaveAttribute('href', '/products');
     expect(within(nav).getByRole('link', { name: 'Governance' })).toHaveAttribute('href', '/governance/exceptions');
-    expect(within(nav).getByRole('link', { name: /^Current report/ }).getAttribute('href')).toMatch(/^\/mock\/report\/.*shell=live/);
+    expect(within(nav).getByRole('link', { name: /^Current report/ })).toHaveAttribute('href', '/report/findings');
     expect(within(nav).getByRole('link', { name: 'Library' })).toHaveAttribute('href', '/library/files');
   });
 });

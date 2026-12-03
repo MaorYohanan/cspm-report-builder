@@ -16,14 +16,19 @@ import type {
   DeleteRuleResponse,
   DeleteTemplateResponse,
   DeleteUserResponse,
+  DetectDuplicatesResponse,
   DiffSummaryRequest,
   DiffSummaryResponse,
   ExceptionRowRaw,
+  ExecSummaryRequest,
+  ExecSummaryResponse,
   ExcludeRulePatch,
   ExcludeRuleRequest,
   ExcludeRuleResponse,
   ExcludeRulesResponse,
   HealthResponse,
+  KeyTopicsRequest,
+  KeyTopicsResponse,
   MeResponse,
   MemoryResponse,
   OutputListResponse,
@@ -37,6 +42,10 @@ import type {
   StartScanRequest,
   StartScanResponse,
   StateFileRaw,
+  SuggestRequest,
+  SuggestResponse,
+  SummarizeRemediationRequest,
+  SummarizeRemediationResponse,
   TemplateRaw,
   UpdateTemplateRequest,
   UpdateUserRequest,
@@ -75,6 +84,32 @@ export const deleteVersion = (productId: string, version: string): Promise<Versi
 /** AI narrative of a version comparison (viewer; 501 without a Gemini key). `signal` lets a changed pair cancel the request. */
 export const generateDiffSummary = (body: DiffSummaryRequest, signal?: AbortSignal): Promise<DiffSummaryResponse> =>
   apiFetch<DiffSummaryResponse>('/api/generate-diff-summary', { method: 'POST', body, ...(signal ? { signal } : {}) });
+
+/* ------------------------------------------------------------------ report workspace: AI helpers + duplicate detection */
+/** The `field` hint the exception-reason dialogs send to `suggestText` (any string is accepted by the server). */
+export const SUGGEST_FIELD_EXCEPTION_REASON = 'exception_reason';
+
+const aiPost = <T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> => apiFetch<T>(path, { method: 'POST', body, ...(signal ? { signal } : {}) });
+
+/** AI rewording of a text (editor; 501 without a Gemini key, 400 blank / over 5000 characters, 502 model failure, 429 app limiter). Classify a failure with `aiIssue`. */
+export const suggestText = (body: SuggestRequest, signal?: AbortSignal): Promise<SuggestResponse> => aiPost<SuggestResponse>('/api/suggest', body, signal);
+/** AI summary of a finding's remediation steps (editor; 400 when both `text` and `title` are blank). */
+export const summarizeRemediation = (body: SummarizeRemediationRequest, signal?: AbortSignal): Promise<SummarizeRemediationResponse> =>
+  aiPost<SummarizeRemediationResponse>('/api/summarize-remediation', body, signal);
+/** AI executive summary of the findings (editor; 400 for an empty list or more than 500 findings). */
+export const generateExecSummary = (body: ExecSummaryRequest, signal?: AbortSignal): Promise<ExecSummaryResponse> =>
+  aiPost<ExecSummaryResponse>('/api/generate-exec-summary', body, signal);
+/** AI key topics (editor; `topics` is one string). 400 for an empty list. */
+export const generateKeyTopics = (body: KeyTopicsRequest, signal?: AbortSignal): Promise<KeyTopicsResponse> =>
+  aiPost<KeyTopicsResponse>('/api/generate-key-topics', body, signal);
+
+/**
+ * Duplicate findings of the SAVED newest draft (else newest published) snapshot (viewer). Answers `{pairs, warnings}` or, for a product with a category
+ * over 150 findings and `confirmed` false, `{requiresConfirmation: true, categoriesOverLimit, message}`: ask the user, then call again with `confirmed`.
+ * 404 unknown product, 501 no Gemini key, 502 model failure. Normalise with `adaptDuplicates`.
+ */
+export const detectDuplicates = (productId: string, confirmed = false, signal?: AbortSignal): Promise<DetectDuplicatesResponse> =>
+  apiGet<DetectDuplicatesResponse>(`/api/products/${seg(productId)}/findings/detect-duplicates`, confirmed ? { confirmed: true } : undefined, signal);
 
 /* ------------------------------------------------------------------ exceptions, pipeline, scans */
 export const listExceptions = (signal?: AbortSignal): Promise<ExceptionRowRaw[]> => apiGet<ExceptionRowRaw[]>('/api/exceptions', undefined, signal);

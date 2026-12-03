@@ -1,0 +1,213 @@
+{
+  "version": 1,
+  "meta": {
+    "client": "Example Client Ltd",
+    "subscriptionIds": "sub-aaaa-0001, sub-aaaa-0002",
+    "cloud": "GCP",
+    "env": "prod,dev",
+    "range": "01/11/2026 - 30/11/2026",
+    "consultant": "Consultant A",
+    "reportDate": "02/12/2026",
+    "reportRisk": "",
+    "execSummary": "Synthetic summary text.",
+    "keyTopics": "Topic one\nTopic two",
+    "teamName": "Team A",
+    "orgName": "Org A",
+    "footerText": "Footer text",
+    "coverNote": "",
+    "coverImage": null,
+    "reportVersion": "1.0",
+    "reportLang": "he"
+  },
+  "findings": [
+    {
+      "id": "CSPM-001",
+      "title": "Synthetic finding 1",
+      "severity": "medium",
+      "category": "CSPM",
+      "description": "Description of synthetic finding 1.",
+      "impact": "Impact text.",
+      "technical": [
+        "Resource: res-1",
+        "Project: proj-a"
+      ],
+      "policies": [
+        "Policy: policy-1"
+      ],
+      "recs": [
+        "Fix step one",
+        "Fix step two"
+      ],
+      "priority": "",
+      "owner": "Owner A",
+      "evidence": [],
+      "exception": {
+        "active": false,
+        "reason": ""
+      },
+      "notes": []
+    },
+    {
+      "id": "CSPM-001",
+      "title": "Same id again",
+      "severity": "medium",
+      "category": "CSPM",
+      "description": "Description of synthetic finding 1.",
+      "impact": "Impact text.",
+      "technical": [
+        "Resource: res-1",
+        "Project: proj-a"
+      ],
+      "policies": [
+        "Policy: policy-1"
+      ],
+      "recs": [
+        "Fix step one",
+        "Fix step two"
+      ],
+      "priority": "",
+      "owner": "Owner A",
+      "evidence": [],
+      "exception": {
+        "active": false,
+        "reason": ""
+      },
+      "notes": []
+    },
+    {
+      "id": "",
+      "title": "Synthetic finding 2",
+      "severity": "medium",
+      "category": "CSPM",
+      "description": "Description of synthetic finding 2.",
+      "impact": "Impact text.",
+      "technical": [
+        "Resource: res-2",
+        "Project: proj-a"
+      ],
+      "policies": [
+        "Policy: policy-2"
+      ],
+      "recs": [
+        "Fix step one",
+        "Fix step two"
+      ],
+      "priority": "",
+      "owner": "Owner A",
+      "evidence": [],
+      "exception": {
+        "active": false,
+        "reason": ""
+      },
+      "notes": []
+    },
+    {
+      "id": "",
+      "title": "Synthetic finding 3",
+      "severity": "medium",
+      "category": "CSPM",
+      "description": "Description of synthetic finding 3.",
+      "impact": "Impact text.",
+      "technical": [
+        "Resource: res-3",
+        "Project: proj-a"
+      ],
+      "policies": [
+        "Policy: policy-3"
+      ],
+      "recs": [
+        "Fix step one",
+        "Fix step two"
+      ],
+      "priority": "",
+      "owner": "Owner A",
+      "evidence": [],
+      "exception": {
+        "active": false,
+        "reason": ""
+      },
+      "notes": []
+    },
+    {
+      "id": "EAPM-002",
+      "title": "Synthetic finding 4",
+      "severity": "medium",
+      "category": "EAPM",
+      "description": "Description of synthetic finding 4.",
+      "impact": "Impact text.",
+      "technical": [
+        "Resource: res-4",
+        "Project: proj-a"
+      ],
+      "policies": [
+        "Policy: policy-4"
+      ],
+      "recs": [
+        "Fix step one",
+        "Fix step two"
+      ],
+      "priority": "",
+      "owner": "Owner A",
+      "evidence": [],
+      "exception": {
+        "active": false,
+        "reason": ""
+      },
+      "notes": []
+    },
+    {
+      "id": "EAPM-002",
+      "title": "Second EAPM-002",
+      "severity": "medium",
+      "category": "EAPM",
+      "description": "Description of synthetic finding 5.",
+      "impact": "Impact text.",
+      "technical": [
+        "Resource: res-5",
+        "Project: proj-a"
+      ],
+      "policies": [
+        "Policy: policy-5"
+      ],
+      "recs": [
+        "Fix step one",
+        "Fix step two"
+      ],
+      "priority": "",
+      "owner": "Owner A",
+      "evidence": [],
+      "exception": {
+        "active": false,
+        "reason": ""
+      },
+      "notes": []
+    },
+    {
+      "id": "free text id",
+      "title": "Synthetic finding 6",
+      "severity": "medium",
+      "category": "ZZ",
+      "description": "Description of synthetic finding 6.",
+      "impact": "Impact text.",
+      "technical": [
+        "Resource: res-6",
+        "Project: proj-a"
+      ],
+      "policies": [
+        "Policy: policy-6"
+      ],
+      "recs": [
+        "Fix step one",
+        "Fix step two"
+      ],
+      "priority": "",
+      "owner": "Owner A",
+      "evidence": [],
+      "exception": {
+        "active": false,
+        "reason": ""
+      },
+      "notes": []
+    }
+  ]
+}

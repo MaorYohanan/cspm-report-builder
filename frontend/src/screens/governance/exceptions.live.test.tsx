@@ -106,7 +106,7 @@ describe('exceptions in live mode: data comes from /api/exceptions', () => {
     expect(await screen.findByTestId('state-empty')).toBeInTheDocument();
     expect(screen.getByText(T('scr.gov-exceptions.empty.title'))).toBeInTheDocument();
     expect(screen.getByTestId('no-published')).toHaveTextContent('Product D');
-    expect(screen.getByRole('link', { name: T('scr.gov-exceptions.empty.action') })).toHaveAttribute('href', expect.stringContaining('/mock/report/findings'));
+    expect(screen.getByRole('link', { name: T('scr.gov-exceptions.empty.action') })).toHaveAttribute('href', '/report/findings');
   });
 
   it('no products at all: the plain empty state', async () => {

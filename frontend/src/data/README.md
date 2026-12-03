@@ -134,3 +134,65 @@ Fixtures: the recorder REPLACES the exclude rules, users and templates inside it
 * Output retention: `GET /api/health` carries `output_retention_days` (the CLEANUP_DAYS the server applies at startup, 0 = off). The recorder runs with CLEANUP_DAYS=0, so the recorded health fixtures say 0.
 * A version's `versionType` is what was requested at save time: a published `1.1` can say `draft` (in-place draft saves).
 * After login Flask redirects to `/` (the legacy UI) and `/auth/login` has no `next` parameter: cutover must handle both.
+
+## Phase 5 report store (the working report)
+
+The Current report (Details, Findings, and what Review / Export read) is ONE document: a zustand store holding a `ReportDoc`.
+Plan and decisions: `.plan/ui-upgrade/phase5-plan.md`. Code: `src/lib/report/` (pure) and `src/data/report/` (store, hooks, ports).
+
+### Layers and boundaries
+
+| Layer | Where | Rule |
+|---|---|---|
+| Contract + pure logic | `lib/report/` | `legacy.ts` (wire types, storage keys), `normalize.ts`, `convert.ts`, `snapshot.ts`, `ids.ts`, `persistence.ts`, `defaults.ts`, `memoryMatch.ts`. NO React, NO zustand, NO import from `mocks/ api/ data/ screens/ components/ kit/ app/` (ESLint `no-restricted-imports` in `eslint.config.js`, proven by `data/report/boundary.test.ts`) |
+| Store | `data/report/store.ts` | `createReportDocStore({storage, seed})` -> a vanilla zustand store. Two instances in `instances.ts`: LIVE (`localStorage`, starts empty) and MOCK (no storage, seeded by `mocks/reportDoc.ts`) |
+| Hooks | `data/report/hooks.ts` | the contract above: BOTH instances' hooks are always called, `pickByMode` chooses; only the instance of the CURRENT mode is hydrated |
+| Ports | `data/report/ports.ts` | `MemoryPort`, `AiPort`, `DuplicatesPort` (+ `useReportPorts()`): the only way the workspace talks to the outside. Mock implementations live in `mocks/reportPorts.ts` |
+| Fixtures | `mocks/reportDoc.ts`, `mocks/reportPorts.ts` | the ONLY fixture modules `data/report` may import (one file each: `instances.ts`, `ports.ts`); everything else there may use `import type` from `mocks/types` only |
+
+### The document
+
+`ReportDoc` = `meta` (the 17 legacy fields, unknown keys in `meta.extra`) + `findings` (`DocFinding[]`: the legacy finding with its `_` fields, a client-only `uid`, unknown keys in `extra`) +
+`formDraft` + `extras` (unknown top-level keys: `status`, `savedAt`, `_scan_*` ...) + `ctx` (sidecar: `productId`, `loaded` version, `riskAuto`, `unmatchedMemory`) + `rev` + `persist` + `notices`.
+`normalizeSnapshot(raw, {origin})` is the port of the legacy `applySnapshot` (same defaults, env=cloud migration, `splitLines` for string technical / policies / recs); `fromLegacy` / `toLegacy` are lossless
+(`toLegacy(fromLegacy(normalize(x))) == normalize(x)` over every `lib/report/__corpus__/*.json`: SYNTHETIC files, add a case there when you find a new shape).
+`repairIds` fixes empty / duplicate ids without renumbering anything else (decision D2); `normalize` only WARNS, the store repairs on restore / load / append.
+
+`buildSnapshot(doc, purpose)` is the one place that decides what leaves the document:
+
+| purpose | notes | formDraft | extras | `_` fields | `_wizSourceId` |
+|---|---|---|---|---|---|
+| `autosave` | kept | kept | kept | kept | dropped (legacy) |
+| `version`, `file`, `render` | dropped | dropped | dropped | kept | dropped |
+
+`uid` is never written. `docHash(doc)` covers meta + every finding (the legacy hash was count + JSON length).
+Loading: `loadSnapshot(raw, 'version' | 'file', ctx?)` (a saved version: `formDraft` and the string `version` are ignored; a numeric `version` > 1 is refused).
+
+### Store contract
+
+* Every write goes through `mutate(recipe)` (or `setMeta`, `patchFindings`, `removeFindings`, `replaceFindings`, `append`, `setCtx`, `setUnmatchedMemory`, `loadSnapshot`, `newReport`, all built on it). One call = one `rev` bump = one autosave schedule.
+  Untouched findings keep their object identity: derive views with `useMemo` on the array (or `docToWork`'s WeakMap) so a patch re-renders only what changed.
+* Hydration is LAZY and IDEMPOTENT: importing the module reads nothing; the first hook of the live mode (or `hydrate()`) reads the autosave once. A restore is silent + a `restored` notice (a banner, package A); corrupt / newer-schema / unavailable storage each give a notice and a blank doc.
+* Plug points for later phases: `append(items)` (Phase 6 Wiz import: any object shape, normalised, uid + unique ids), `setUnmatchedMemory(entries, scope)`, `snapshot('render')` (Phase 7 PDF), `loadSnapshot(raw, origin, ctx)`, `registerWorkingReportSource()` (Versions tab; call it from `main.tsx` when package B turns saving on: it is NOT called yet).
+
+### Autosave contract (R1: never lose the user's work)
+
+* Key `cspm_report_autosave`, legacy shape (the legacy app at `/` reads what we write and the other way round). New keys: `cspm2_report_ctx` (sidecar, bound to the autosave text it was written with: a legacy write in between makes it stale and it is ignored), `cspm2_report_backup_prev`, `cspm2_report_autosave_corrupt`. `cspm_report_defaults` and the three `export-*` keys keep their legacy names and values (`lib/report/defaults.ts`).
+* Write 500 ms after the LAST change, again every 10 s but ONLY while `rev` changed (this is also the retry after a failed write), and synchronously on `pagehide` / `visibilitychange: hidden`. `flush()` = click-to-save.
+* `persist.status`: `idle | saved | error | blocked | conflict` (+ `failure`: `quota | blocked | unavailable | future-version | refused-empty`). A failed write never throws and never loses the doc; the user sees the status (package A).
+* Safety rules (`persistence.ts`, unit-tested with throwing / full / corrupt storage): corrupt text is quarantined before anything overwrites it; an EMPTY report never overwrites a NON-EMPTY autosave unless this session itself held work (an emptied report is the user's choice; `newReport()` is explicit); an autosave with `version` > 1 is never overwritten (status `blocked`); the previous autosave is copied to `backup_prev` before the first overwrite of a session and before every replace (`loadSnapshot`, `newReport`).
+* Another tab / the legacy app writing the key: an unmodified doc adopts it (`external-adopted` notice); a modified one enters `conflict` and autosave pauses until `resolveConflict('keep-mine' | 'use-theirs')`.
+* Budgets (R6, `data/report/perf.test.ts`, 3,000 findings): one patch < 20 ms (measured ~0.3 ms), `buildSnapshot` + `JSON.stringify` < 300 ms (measured ~25 ms). A report of that size is ~4.7 MB: close to the 5 MB localStorage quota, so a `quota` failure is a real, handled state.
+
+### Adding a package (A-F)
+
+1. Read the doc through `hooks.ts` (never `useReportStore` for new code: that is the mock flow store, deleted in the last package). Write through `useReportActions()` / `useReportDocStore().getState().mutate(...)`. Put pure logic in `lib/report/` (new file + test), not in the screen.
+2. Anything the outside world does goes behind a PORT (`ports.ts`): keep the interface, complete the live implementation, and give the mock one a deterministic answer in `mocks/reportPorts.ts`. Do not change a port signature without telling the Foundation owner.
+3. Shared files are owned by the Foundation (`api/*`, `data/index.ts`, `i18n/index.ts`, `app/liveRoutes.ts`, `router.tsx`, `FindingsWorkspace.tsx`): your package owns its own i18n catalogue pair (`i18n/screens-report-live-<letter>.{en,he}.json`, no key may exist in two files) and, for the Findings workspace, its own hook file (`useEditorActions` / `useBulkActions` C, `useDismissActions` + `MemoryStrip` D, `useEnrichActions` E, `useDuplicateActions` + `TemplateSlot` F), all fed by `WorkspaceCtx`.
+4. Wire the screen: replace the mock reads, add its id to `LIVE_WIRED`, test it in live mode (a fresh browser must render blank: see `screens/report/findings.live.test.tsx`; no fixture string may appear).
+5. Links: `useHrefFor()` always; the six report screens have live routes (`/report/*`) since the Foundation.
+
+### The `@legacy` alias (smart templates, priority defaults)
+
+`@legacy/<file>.js` resolves to `static/js/src/<file>.js` (`vite.config.ts` `resolve.alias`, `server.fs.allow: ['..']`). Add one minimal `declare module '@legacy/<file>.js' { ... }` per file you import to `src/lib/legacy/legacy.d.ts`
+(proof: `src/lib/legacy/legacy.test.ts`). The legacy files stay read-only and must be pure (no DOM at import time). The alias reaches OUTSIDE `frontend/`: see "Build context" in `docs/architecture.md`.

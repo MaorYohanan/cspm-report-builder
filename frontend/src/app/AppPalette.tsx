@@ -23,7 +23,11 @@ const GROUPS: Array<{ id: Exclude<PaletteEntry['group'], 'pages'>; key: MessageK
 const ICON: Partial<Record<PaletteEntry['group'], KitIconName>> = { actions: 'plus' };
 
 /** The fixtures send "Add a finding" to the bare edit route; the palette opens the slide-over in add mode. */
-const TARGET_OVERRIDE: Record<string, string> = { 'act-new-finding': '/mock/report/findings/edit?mode=add' };
+const ACTION_SCREEN: Record<string, readonly [screenId: string, params?: Record<string, string>]> = {
+  'act-new-finding': ['report-finding-edit', { mode: 'add' }],
+  'act-import': ['report-wiz-import', { mode: 'bulk' }],
+  'act-export-pdf': ['report-export'],
+};
 
 /**
  * Command palette: ALL pages (every registry screen, grouped by area, admin pages only for admins), then the actions,
@@ -70,7 +74,8 @@ export function AppPalette() {
       heading: t(key),
       items: (live && id === 'products' ? [] : live && id === 'findings' ? [] : PALETTE_ENTRIES.filter((e) => e.group === id)).map<PaletteItem>((e) => {
         const icon = ICON[id];
-        const to = TARGET_OVERRIDE[e.id] ?? e.to;
+        const screen = ACTION_SCREEN[e.id];
+        const to = screen ? hrefFor(screen[0], screen[1]) : e.to;
         return {
           id: e.id,
           label: loc(e.label, lang),

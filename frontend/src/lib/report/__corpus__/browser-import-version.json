@@ -1,0 +1,98 @@
+{
+  "version": "1.3",
+  "meta": {
+    "client": "Example Client Ltd",
+    "subscriptionIds": "sub-aaaa-0001, sub-aaaa-0002",
+    "cloud": "GCP",
+    "env": "prod,dev",
+    "range": "01/11/2026 - 30/11/2026",
+    "consultant": "Consultant A",
+    "reportDate": "02/12/2026",
+    "reportRisk": "",
+    "execSummary": "Synthetic summary text.",
+    "keyTopics": "Topic one\nTopic two",
+    "teamName": "Team A",
+    "orgName": "Org A",
+    "footerText": "Footer text",
+    "coverNote": "",
+    "coverImage": null,
+    "reportVersion": "1.0",
+    "reportLang": "he"
+  },
+  "findings": [
+    {
+      "id": "CSPM-001",
+      "title": "Synthetic finding 1",
+      "severity": "medium",
+      "category": "CSPM",
+      "description": "Description of synthetic finding 1.",
+      "impact": "Impact text.",
+      "technical": [
+        "Resource: res-1",
+        "Project: proj-a"
+      ],
+      "policies": [
+        "Policy: policy-1"
+      ],
+      "recs": [
+        "Fix step one",
+        "Fix step two"
+      ],
+      "priority": "",
+      "owner": "Owner A",
+      "evidence": [],
+      "exception": {
+        "active": false,
+        "reason": ""
+      },
+      "notes": [],
+      "_sourceSubscription": "sub-aaaa-0001",
+      "_ruleKey": "cloud-config|rule-0003",
+      "_wizSourceId": "wiz-issue-0001"
+    },
+    {
+      "id": "EAPM-001",
+      "title": "Synthetic finding 2",
+      "severity": "medium",
+      "category": "EAPM",
+      "description": "Description of synthetic finding 2.",
+      "impact": "Impact text.",
+      "technical": [
+        "Resource: res-2",
+        "Project: proj-a"
+      ],
+      "policies": [
+        "Policy: policy-2"
+      ],
+      "recs": [
+        "Fix step one",
+        "Fix step two"
+      ],
+      "priority": "",
+      "owner": "Owner A",
+      "evidence": [],
+      "exception": {
+        "active": false,
+        "reason": ""
+      },
+      "notes": [],
+      "_sourceSubscription": "sub-aaaa-0001"
+    }
+  ],
+  "formDraft": {
+    "editingIndex": null,
+    "id": "",
+    "title": "",
+    "severity": "medium",
+    "category": "CSPM",
+    "description": "",
+    "impact": "",
+    "technical": "",
+    "policies": "",
+    "recs": "",
+    "owner": "",
+    "prioritySelect": "",
+    "priorityCustom": "",
+    "evidence": []
+  }
+}

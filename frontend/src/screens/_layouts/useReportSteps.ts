@@ -1,8 +1,9 @@
+import { useHrefFor } from '../../app/hrefFor';
 import { useI18n } from '../../i18n';
 import type { ReportStep } from '../../kit/layout';
 import { useReportReadiness } from '../_lib/useReportReadiness';
 import { useReportStore } from '../_lib/reportStore';
-import { ORDER, REPORT_STEP_PATHS, type ReportStepId } from './reportSteps';
+import { ORDER, type ReportStepId } from './reportSteps';
 
 /**
  * THE step model of a report: labels, states, the short note ("2 warnings", "4 pending") and the tooltip text. It is a
@@ -12,6 +13,7 @@ import { ORDER, REPORT_STEP_PATHS, type ReportStepId } from './reportSteps';
  */
 export function useReportSteps(current: ReportStepId | undefined): ReportStep[] {
   const { t, tp, n } = useI18n();
+  const hrefFor = useHrefFor();
   const readiness = useReportReadiness(current);
   const total = useReportStore((s) => s.findings.length);
   const unmatched = useReportStore((s) => s.unmatched);
@@ -35,7 +37,7 @@ export function useReportSteps(current: ReportStepId | undefined): ReportStep[] 
       id,
       label: labels[id],
       state: r.status,
-      to: REPORT_STEP_PATHS[id],
+      to: hrefFor(`report-${id}`),
       ...(todoLabel ? { stateLabel: todoLabel } : {}),
       ...(isCurrent ? { isCurrent: true } : {}),
       ...(attention && r.count > 0 ? { warnings: r.count } : {}),

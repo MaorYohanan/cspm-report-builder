@@ -1,8 +1,9 @@
 import { useI18n } from '../../../i18n';
+import { useHrefFor } from '../../../app/hrefFor';
 import { Icon, AppLink, type IconName } from '../../../kit/layout';
 import { cx } from '../../../kit/shared/cx';
 import { REPORT } from '../../../mocks';
-import { REPORT_STEP_PATHS, useReportSteps } from '../../_layouts';
+import { useReportSteps } from '../../_layouts';
 import { useReportSummary } from '../../_lib';
 import { APP_TIME_ZONE } from '../../../lib/tz';
 
@@ -13,6 +14,7 @@ const ICON: Record<'done' | 'attention' | 'current' | 'todo' | 'disabled', IconN
 /** Hero card: the draft in progress with its mini stepper, last save and the one primary action (Continue). */
 export function ContinueCard({ canWrite, onNewReport }: { canWrite: boolean; onNewReport: () => void }) {
   const { t, n, date } = useI18n();
+  const hrefFor = useHrefFor();
   // The same step model as the strip, the step menu and the Back / Next bar: labels, states and notes can never disagree.
   const steps = useReportSteps(undefined);
   const summary = useReportSummary();
@@ -45,7 +47,7 @@ export function ContinueCard({ canWrite, onNewReport }: { canWrite: boolean; onN
           const icon = ICON[kind];
           return (
             <li key={step.id} className="min-w-0">
-              <AppLink to={step.to ?? REPORT_STEP_PATHS.findings} className="group flex flex-col gap-2 rounded-md py-1 outline-offset-4" aria-current={isNext ? 'step' : undefined}>
+              <AppLink to={step.to ?? hrefFor('report-findings')} className="group flex flex-col gap-2 rounded-md py-1 outline-offset-4" aria-current={isNext ? 'step' : undefined}>
                 <span aria-hidden="true" className={cx('block h-1 rounded-pill', BAR[kind === 'current' ? 'current' : step.state])} />
                 <span className={cx('flex items-center gap-1.5 text-md font-semibold', kind === 'disabled' || kind === 'todo' ? 'text-sidebar-muted' : 'text-sidebar-strong')}>
                   {icon && <Icon name={icon} width={15} height={15} className={kind === 'attention' ? 'text-sidebar-indicator' : undefined} />}
@@ -60,7 +62,7 @@ export function ContinueCard({ canWrite, onNewReport }: { canWrite: boolean; onN
 
       <div className="flex flex-col items-stretch gap-2 lg:items-center">
         <AppLink
-          to={next?.to ?? REPORT_STEP_PATHS.findings}
+          to={next?.to ?? hrefFor('report-findings')}
           className="kit-focus inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-md border border-sidebar-strong bg-sidebar-strong px-5 text-lg font-semibold whitespace-nowrap text-sidebar [--kit-radius:var(--radius-md)] hover:underline"
         >
           {t('scr.overview.continue.cta')}

@@ -29,8 +29,15 @@ describe('hrefFor: one screen id, two address spaces', () => {
   });
 
   it('live mode: a screen WITHOUT a live route keeps its /mock path and carries the shell marker', () => {
-    expect(hrefFor('live', 'report-findings')).toBe('/mock/report/findings?shell=live');
-    expect(hrefFor('live', 'report-findings', { productId: 'p1' })).toBe('/mock/report/findings?shell=live&product=p1');
+    expect(hrefFor('live', 'login')).toBe('/mock/auth/login?shell=live');
+    expect(hrefFor('live', 'login', { productId: 'p1' })).toBe('/mock/auth/login?shell=live&product=p1');
+  });
+
+  it('live mode: the report screens (Phase 5) resolve to their live paths', () => {
+    expect(hrefFor('live', 'report-findings')).toBe('/report/findings');
+    expect(hrefFor('live', 'report-finding-edit', { mode: 'add' })).toBe('/report/findings/edit?mode=add');
+    expect(hrefFor('mock', 'report-findings')).toBe('/mock/report/findings');
+    for (const [id, path] of [['report-details', '/report/details'], ['report-wiz-import', '/report/wiz-import'], ['report-review', '/report/review'], ['report-export', '/report/export']] as const) expect(hrefFor('live', id)).toBe(path);
   });
 
   it('rejects an unknown screen id', () => {
@@ -63,8 +70,8 @@ describe('live paths resolve back to registry screens', () => {
   });
 
   it('isLiveAppPath: live routes and landings only', () => {
-    for (const p of ['/', '/products', '/products/x/memory', '/products/x', '/governance', '/admin', '/library', '/admin/audit-log']) expect(isLiveAppPath(p), p).toBe(true);
-    for (const p of ['/mock/products/registry', '/_kit', '/report/findings', '/a']) expect(isLiveAppPath(p), p).toBe(false);
+    for (const p of ['/', '/products', '/products/x/memory', '/products/x', '/governance', '/admin', '/library', '/admin/audit-log', '/report/findings', '/report/findings/edit', '/report/details']) expect(isLiveAppPath(p), p).toBe(true);
+    for (const p of ['/mock/products/registry', '/_kit', '/report/nope', '/a']) expect(isLiveAppPath(p), p).toBe(false);
   });
 });
 

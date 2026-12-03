@@ -48,5 +48,33 @@ export default tseslint.config(
     files: ['**/*.test.{ts,tsx}', 'src/test/**'],
     rules: { 'no-restricted-syntax': 'off' },
   },
+  {
+    // Phase 5 boundary (R7): the pure report library knows nothing about React, the API layer, screens or the fixtures.
+    files: ['src/lib/report/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [{ name: 'react', message: 'src/lib/report is pure TypeScript: no React.' }, { name: 'zustand', message: 'src/lib/report is pure TypeScript: the store lives in src/data/report.' }],
+          patterns: [{ regex: '(^|/)(mocks|api|data|screens|components|kit|app)(/|$)', message: 'src/lib/report may import only from src/lib (pure code). Fixtures live in src/mocks/reportDoc.ts and are seeded by src/data/report/instances.ts.' }],
+        },
+      ],
+    },
+  },
+  {
+    // The report store may use fixture TYPES only; the two mock ports/seed modules are imported by exactly two files (below).
+    files: ['src/data/report/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', 'src/data/report/instances.ts', 'src/data/report/ports.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{ regex: '(^|/)mocks(/|$)', allowTypeImports: true, message: 'src/data/report must not read fixtures (only `import type` from mocks/types).' }] }],
+    },
+  },
+  {
+    files: ['src/data/report/instances.ts', 'src/data/report/ports.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{ regex: '(^|/)mocks/(?!reportDoc$|reportPorts$)', allowTypeImports: true, message: 'Only mocks/reportDoc (the seed) and mocks/reportPorts (the mock ports) may be imported by the report store.' }] }],
+    },
+  },
   { files: ['*.config.{js,ts}'], languageOptions: { globals: globals.node } },
 );

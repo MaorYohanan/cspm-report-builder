@@ -16,6 +16,7 @@ import { applyTemplate, blockedKinds, dirtySignature, emptyValues, formHints, is
 import { LIcon } from './icons';
 import { KIND_LABEL, PRIORITY_OPTIONS, nextId, type WorkFinding } from './model';
 import { OwnerCombobox } from './OwnerCombobox';
+import { TemplateSlot } from './TemplateSlot';
 
 const ORG_AS_TEMPLATES: SmartTemplate[] = ORG_TEMPLATES.filter((o) => o.active).map((o) => ({
   id: o.id,
@@ -42,6 +43,7 @@ const IDS = {
 /** Only the title can block a save (legacy rules), so it is the only field an error can point at. */
 const ERROR_FIELD: Record<keyof FormErrors, string> = { title: IDS.title };
 
+/** Package E seam: every AI wording button in this form goes through `useAiImprove` (here and for the exception reason below). */
 function AiTextarea({ id, label, hint, value, onChange, rows = 4, error }: { id: string; label: string; hint?: string; value: string; onChange: (v: string) => void; rows?: number; error?: string | undefined }) {
   const ai = useAiImprove(value, onChange);
   return (
@@ -227,6 +229,9 @@ export function FindingDrawer({ mode, finding, all, owners, onSave, onClose }: F
             <Banner tone="info">{t('scr.report.ai.off')}</Banner>
           </div>
         )}
+
+        {/* Package F seam: the template picker belongs at the top of the form body. Renders nothing today; the inline picker below moves into it. */}
+        <TemplateSlot onApply={set} category={v.category} />
 
         <section aria-label={t('scr.report-finding-edit.template.label')} className="flex flex-col gap-3 rounded-lg border border-hairline bg-sunken p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">

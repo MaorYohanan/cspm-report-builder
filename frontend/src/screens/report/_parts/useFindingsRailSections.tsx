@@ -1,3 +1,4 @@
+import { useHrefFor } from '../../../app/hrefFor';
 import { useI18n } from '../../../i18n';
 import { AppLink } from '../../../kit/layout';
 import type { RailSectionSpec } from '../../_layouts';
@@ -10,6 +11,7 @@ import { GoldenList, OutlineList } from './RailBody';
  */
 export function useFindingsRailSections(): RailSectionSpec[] {
   const { t } = useI18n();
+  const hrefFor = useHrefFor();
   const { isEmpty } = useScreenState();
   const list = useReportFindings(isEmpty);
   return [
@@ -19,7 +21,7 @@ export function useFindingsRailSections(): RailSectionSpec[] {
       content: (
         <div className="flex flex-col gap-3">
           <GoldenList list={list} />
-          <AppLink to="/mock/report/review" className="kit-focus self-start rounded-xs text-xs font-medium text-accent underline underline-offset-2">
+          <AppLink to={hrefFor('report-review')} className="kit-focus self-start rounded-xs text-xs font-medium text-accent underline underline-offset-2">
             {t('scr.report-findings.rail.goldenEdit')}
           </AppLink>
         </div>

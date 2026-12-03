@@ -5,7 +5,7 @@ import { configureApiClient, resetApiClientState, toApiError } from './client';
 import { createExcludeRule, createTemplate, createUser, deleteUser, restoreBackup, updateExcludeRule, updateTemplate, updateUser } from './endpoints';
 import { errorMessageKey } from './errorMessages';
 import { isApiError, type ApiError } from './errors';
-import { RESTORE_ERROR_CODES, RULE_ERROR_CODES, TEMPLATE_ERROR_CODES, USER_ERROR_CODES, classifyRestoreError, classifyRuleError, classifyTemplateError, classifyUserError } from './serverErrors';
+import { RESTORE_ERROR_CODES, aiIssue, isAiRetryable, RULE_ERROR_CODES, TEMPLATE_ERROR_CODES, USER_ERROR_CODES, classifyRestoreError, classifyRuleError, classifyTemplateError, classifyUserError } from './serverErrors';
 
 /*
  * The server sends `{error: "<sentence>", code: "<machine code>"}` on every failure of the exclude-rule, user, template and restore routes (BL-63):
@@ -200,5 +200,33 @@ describe('the endpoint functions refine real failures', () => {
   it('an old server (no code) leaves users and templates with the plain status kind', async () => {
     api = installFetchMock([{ method: 'POST', url: '/api/users', status: 409, body: { error: 'User already exists' } }]);
     expect(await errorOf(createUser({ email: 'a@example.com', role: 'viewer' }))).toMatchObject({ kind: 'conflict', code: undefined });
+  });
+});
+
+describe('aiIssue (AI helper failures)', () => {
+  const err = (status: number, body: unknown = { error: 'x' }) => toApiError(status, body);
+
+  it('classifies by status; the server sentence is never parsed', () => {
+    expect(aiIssue(err(501))).toBe('notConfigured');
+    expect(aiIssue(err(429))).toBe('rateLimit');
+    expect(aiIssue(err(502))).toBe('upstream');
+    expect(aiIssue(err(500))).toBe('upstream');
+    expect(aiIssue(err(400))).toBe('invalid');
+    expect(aiIssue(err(403))).toBe('forbidden');
+    expect(aiIssue(err(404))).toBe('notFound');
+    expect(aiIssue(err(0))).toBe('network');
+    expect(aiIssue(err(502, { error: 'All models rate limited. Last error: 429' }))).toBe('upstream');
+  });
+
+  it('an abort and an unrelated error', () => {
+    expect(aiIssue(new DOMException('aborted', 'AbortError'))).toBe('aborted');
+    expect(aiIssue(new Error('boom'))).toBe('unknown');
+    expect(aiIssue('text')).toBe('unknown');
+    expect(aiIssue(err(409))).toBe('unknown');
+  });
+
+  it('only transient issues are retryable', () => {
+    expect(['rateLimit', 'upstream', 'network'].every((i) => isAiRetryable(i as never))).toBe(true);
+    expect(['notConfigured', 'invalid', 'forbidden', 'aborted', 'unknown'].some((i) => isAiRetryable(i as never))).toBe(false);
   });
 });

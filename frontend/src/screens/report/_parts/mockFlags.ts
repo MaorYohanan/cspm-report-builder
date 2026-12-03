@@ -15,6 +15,12 @@ export interface MockFlags {
   dups: 'normal' | 'large' | 'error' | 'warn';
 }
 
+/**
+ * Live mode: the workspace is not connected to Product Memory, the saved snapshot or the duplicate detector yet (Phase 5 packages D / F),
+ * so it must not claim any of them: no product, no snapshot. Replaced by real values when those packages land.
+ */
+export const LIVE_FLAGS: MockFlags = { hasProduct: false, hasSnapshot: false, memoryFails: false, dups: 'normal' };
+
 export function readMockFlags(search: URLSearchParams): MockFlags {
   const d = search.get('dups');
   return {

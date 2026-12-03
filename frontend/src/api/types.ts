@@ -114,8 +114,55 @@ export interface VersionSummaryRaw {
  */
 export interface VersionDetailRaw extends VersionSummaryRaw {
   findings: Array<Record<string, unknown>>;
-  meta?: Record<string, unknown>;
+  meta?: ReportMetaRaw;
+  /** The in-progress finding form the legacy app saved with the snapshot (`buildSnapshot`, findings.js); absent in snapshots written by scans. */
+  formDraft?: FormDraftRaw | null;
   [snapshotKey: string]: unknown;
+}
+
+/**
+ * `snapshot.meta` as the legacy `buildSnapshot()` writes it (every value is the raw form value: a STRING, even for `env`, which is the checked
+ * stages joined by ",", and `subscriptionIds`, the text of the field). Every key is optional: scans and old saved states write fewer.
+ * `reportDate` is DD/MM/YYYY text. `coverImage` is a data URL, or null when the default cover is used.
+ */
+export interface ReportMetaRaw {
+  client?: string;
+  subscriptionIds?: string;
+  cloud?: string;
+  env?: string;
+  range?: string;
+  consultant?: string;
+  reportDate?: string;
+  reportRisk?: string;
+  execSummary?: string;
+  keyTopics?: string;
+  teamName?: string;
+  orgName?: string;
+  footerText?: string;
+  coverNote?: string;
+  coverImage?: string | null;
+  reportVersion?: string;
+  reportLang?: string;
+  [key: string]: unknown;
+}
+
+/** `snapshot.formDraft` (findings.js `buildSnapshot`): the finding form as it was when the snapshot was built. `editingIndex` is null for a new finding. */
+export interface FormDraftRaw {
+  editingIndex?: number | null;
+  id?: string;
+  title?: string;
+  severity?: string;
+  category?: string;
+  description?: string;
+  impact?: string;
+  technical?: string;
+  policies?: string;
+  recs?: string;
+  owner?: string;
+  prioritySelect?: string;
+  priorityCustom?: string;
+  evidence?: unknown[];
+  [key: string]: unknown;
 }
 
 /**
@@ -497,3 +544,101 @@ export interface UploadStateResponse {
 export interface DeleteFileResponse {
   deleted: true;
 }
+
+/* ------------------------------------------------------------------ AI helpers of the report workspace (ai.py, products.py) */
+/*
+ * Common to the four POSTs below (all `editor`): every answer is `{summary | suggestion | topics, model}`; every failure is `{error: "<sentence>"}`
+ * with NO machine code:
+ *   501  no GEMINI_API_KEY on the server (the same flag as `HealthResponse` ai on/off)
+ *   400  empty / invalid input (the sentence says which), 502 the model failed (blocked, all models failed, ALL models rate limited: this is a
+ *        502, not a 429), 502 "Internal error" for anything unexpected
+ *   429  app.py's own limiter, 30 mutating requests / 60 s / IP (these POSTs count; body `{error: "Rate limit exceeded"}`)
+ *   403  role below editor
+ * `model` is optional: an unknown value falls back to the server default (the whitelist is gemini-2.5-flash | gemini-2.5-pro; the model actually used is echoed in the answer).
+ * Hand-typed from the route code: POST bodies are not recorded in `__fixtures__`.
+ */
+
+/**
+ * POST /api/suggest. 400 "No text provided" for blank text, "Text too long (max 5000 chars)". `field` is only a hint put in the prompt as
+ * `[field: <field>]`: ANY string is accepted (the legacy findings form sends the field's Hebrew label, the exception dialogs send
+ * `exception_reason`); it is optional.
+ */
+export interface SuggestRequest {
+  text: string;
+  field?: string;
+  model?: string;
+}
+export interface SuggestResponse {
+  suggestion: string;
+  model: string;
+}
+
+/** POST /api/summarize-remediation. 400 "No text provided" when BOTH `text` and `title` are blank. The legacy caller retries 429 / 502 up to 3 times. */
+export interface SummarizeRemediationRequest {
+  /** The recommendations text. */
+  text: string;
+  title?: string;
+  description?: string;
+  model?: string;
+}
+export interface SummarizeRemediationResponse {
+  summary: string;
+  model: string;
+}
+
+/** One finding as POST /api/generate-exec-summary reads it (the server keeps only these fields; title cut to 200 characters). */
+export interface ExecSummaryFindingInput {
+  title: string;
+  severity: string;
+  category: string;
+  /** Legacy sends `{active, kind}`; the server reads only `active`. */
+  exception?: { active: boolean; kind?: string };
+}
+/** POST /api/generate-exec-summary. `findings` must be a non-empty list of at most 500 (400 otherwise). Acknowledged findings are dropped server-side (BL-23). `client` is the report's client name. */
+export interface ExecSummaryRequest {
+  findings: ExecSummaryFindingInput[];
+  client?: string;
+  model?: string;
+}
+export interface ExecSummaryResponse {
+  summary: string;
+  model: string;
+}
+
+/** POST /api/generate-key-topics. Non-empty `findings` (400); the server keeps the first 500 and `{title (<= 200), severity}`; `client` is cut to 100 characters. */
+export interface KeyTopicsRequest {
+  findings: Array<{ title: string; severity: string }>;
+  client?: string;
+  model?: string;
+}
+/** `topics` is ONE string (3-5 topics, one per line), written as is into the report's key-topics field. */
+export interface KeyTopicsResponse {
+  topics: string;
+  model: string;
+}
+
+/**
+ * GET /api/products/<id>/findings/detect-duplicates[?confirmed=true] (viewer; products.py). Reads the product's newest DRAFT, else its newest
+ * PUBLISHED snapshot (so it sees what was SAVED, never unsaved edits). Three 200 shapes plus errors:
+ *   - `{pairs: [], warnings: ["No snapshot found"]}` (no version at all) and `{pairs: [], warnings: ["Product has insufficient findings for duplicate detection"]}` (< 2 findings)
+ *   - `{requiresConfirmation: true, categoriesOverLimit, message}` when a category holds more than 150 findings and `confirmed` is not "true"
+ *     (`message` is a Hebrew sentence: not shown); repeat the call with `confirmed=true` to run the analysis on the first 150 of each category
+ *   - `{pairs, warnings}` the analysis (pairs sorted by similarity, descending; `warnings` are sentences about partial failures / limits)
+ * Errors `{error}`: 404 unknown product, 400 invalid id / model ValueError, 501 no Gemini key, 502 the model failed. A GET: not counted by the rate limiter.
+ */
+export interface DuplicatePairRaw {
+  findingA: Record<string, unknown>;
+  findingB: Record<string, unknown>;
+  /** 0..1. */
+  similarity: number | null;
+}
+export interface DuplicatesResponse {
+  pairs: DuplicatePairRaw[];
+  warnings: string[];
+}
+export interface DuplicatesConfirmationResponse {
+  requiresConfirmation: true;
+  categoriesOverLimit: Array<{ category: string; count: number }>;
+  message: string;
+}
+export type DetectDuplicatesResponse = DuplicatesResponse | DuplicatesConfirmationResponse;

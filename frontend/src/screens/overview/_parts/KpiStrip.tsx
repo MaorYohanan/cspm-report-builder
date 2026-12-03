@@ -1,3 +1,4 @@
+import { useHrefFor } from '../../../app/hrefFor';
 import { useI18n } from '../../../i18n';
 import { DeltaText, RiskTierBadge, StatCard, TIER_BAR, TierGauge } from '../../../kit/data';
 import { Button } from '../../../kit/forms';
@@ -80,6 +81,7 @@ function BreakdownPopover() {
 /** Risk score card (wide) + one clickable card per severity, each with a delta against the previous scan and a sparkline. */
 export function KpiStrip() {
   const { t, n } = useI18n();
+  const hrefFor = useHrefFor();
   const score = riskScore(FINDINGS);
   const tier = riskTier(score);
   const prev = previousScan();
@@ -109,7 +111,7 @@ export function KpiStrip() {
           return (
             <AppLink
               key={sev}
-              to={findingsHref(sev)}
+              to={findingsHref(sev, hrefFor)}
               className="group block rounded-lg outline-offset-2 transition-shadow hover:shadow-2"
             >
               <StatCard

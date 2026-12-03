@@ -3,7 +3,7 @@
  * screen registry (the registry imports THIS file to resolve live paths back to screen ids).
  *
  * Every screen keeps its `/mock/...` route for the design review; a screen listed here ALSO has a live route. Adding a live
- * route = one line in LIVE_ROUTES + one line in `liveRouteObjects` (router.tsx) + one line in LIVE_WIRED once the screen reads
+ * route = one line in LIVE_ROUTES (router.tsx builds the route objects from it) + one line in LIVE_WIRED once the screen reads
  * its data through `src/data/*` hooks (until then the page shows the "demo data" chip, see PageLayout).
  */
 export const LIVE_ROUTES: Readonly<Record<string, string>> = {
@@ -22,6 +22,13 @@ export const LIVE_ROUTES: Readonly<Record<string, string>> = {
   'admin-templates': '/admin/templates',
   'admin-backup': '/admin/backup',
   library: '/library/files',
+  // Phase 5: the report workspace (not in LIVE_WIRED until each package wires its screen: until then the demo-data chip shows).
+  'report-details': '/report/details',
+  'report-findings': '/report/findings',
+  'report-finding-edit': '/report/findings/edit',
+  'report-wiz-import': '/report/wiz-import',
+  'report-review': '/report/review',
+  'report-export': '/report/export',
 };
 
 /**

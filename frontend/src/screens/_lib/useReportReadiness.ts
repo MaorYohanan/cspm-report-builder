@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useHrefFor } from '../../app/hrefFor';
 import { REPORT } from '../../mocks';
 import { CRITICAL_WITHOUT_OWNER, STALE_MEMORY_COUNT, TEMP_REVIEWED } from '../../mocks/ext-report-flow';
 import type { ReportStepId } from '../_layouts/reportSteps';
@@ -13,6 +14,7 @@ import { useScreenState } from './useScreenState';
  */
 export function useReportReadiness(current?: ReportStepId): Readiness {
   const { isEmpty } = useScreenState();
+  const hrefFor = useHrefFor();
   const findings = useReportFindings(isEmpty);
   const detailsMissing = useReportStore((s) => s.detailsMissing);
   const unmatched = useReportStore((s) => s.unmatched);
@@ -38,7 +40,8 @@ export function useReportReadiness(current?: ReportStepId): Readiness {
           tempReviewed: TEMP_REVIEWED,
         },
         current,
+        hrefFor,
       ),
-    [findings, detailsMissing, unmatched, duplicates, summaryText, summaryApproved, topics, baselineChosen, isEmpty, current],
+    [findings, detailsMissing, unmatched, duplicates, summaryText, summaryApproved, topics, baselineChosen, isEmpty, current, hrefFor],
   );
 }

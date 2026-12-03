@@ -253,7 +253,7 @@ export function DetailPane({ finding: f, position, total, canWrite, expand, tab,
             <span className="font-mono">{priorityCode(f.priority) || '—'}</span>{f.priority ? <span className="ms-2 text-muted">{priorityLabel(f.priority, lang)}</span> : null}
           </MetaItem>
           <MetaItem label={t('findings.col.state')}>{f.state !== 'normal' ? <StateBadge state={f.state} /> : <Badge tone="success" dot>{t('scr.report-findings.status.active')}</Badge>}</MetaItem>
-          <MetaItem label={t('scr.report-findings.detail.firstSeen')}>{date(f.createdAt, { dateStyle: 'medium', timeZone: APP_TIME_ZONE })}</MetaItem>
+          {f.createdAt ? <MetaItem label={t('scr.report-findings.detail.firstSeen')}>{date(f.createdAt, { dateStyle: 'medium', timeZone: APP_TIME_ZONE })}</MetaItem> : null}
           <MetaItem label={t('scr.report-findings.dup.resources')}>
             <span className="tabular-nums">{n(f.resourceCount)}</span>
           </MetaItem>

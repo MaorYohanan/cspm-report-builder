@@ -99,3 +99,41 @@ export const classifyRestoreError: Classifier = (status, _message, code) => {
   if (status >= 500) return { code: 'restore_failed' };
   return null;
 };
+
+/* ------------------------------------------------------------------ AI helpers (ai.py, detect-duplicates) */
+/**
+ * What went wrong with an AI call, for ONE short message per case (the server sends sentences without a machine code and the SPA never parses them):
+ *   notConfigured  501: no Gemini key on the server (the AI controls should have been hidden by the health flag)
+ *   rateLimit      429: the app's own limiter (30 mutating requests / 60 s / IP); retry after a pause
+ *   upstream       5xx (the route answers 502 when the model fails, is blocked, or ALL models are rate limited): retry later
+ *   invalid        400: empty / too long / too many findings: the input, not the server
+ *   forbidden      403 (role below editor); notFound 404 (e.g. an unknown product on detect-duplicates)
+ *   network        the request did not reach the server;  aborted: the caller cancelled (no message)
+ */
+export type AiIssue = 'notConfigured' | 'rateLimit' | 'upstream' | 'invalid' | 'forbidden' | 'notFound' | 'network' | 'aborted' | 'unknown';
+
+export function aiIssue(e: unknown): AiIssue {
+  // A DOMException is not always an `Error` instance (jsdom / older engines): test the name only.
+  if (!isApiError(e)) return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'AbortError' ? 'aborted' : 'unknown';
+  switch (e.kind) {
+    case 'notConfigured':
+      return 'notConfigured';
+    case 'rateLimit':
+      return 'rateLimit';
+    case 'server':
+      return 'upstream';
+    case 'validation':
+      return 'invalid';
+    case 'forbidden':
+      return 'forbidden';
+    case 'notFound':
+      return 'notFound';
+    case 'network':
+      return 'network';
+    default:
+      return 'unknown';
+  }
+}
+
+/** A failure worth offering "try again" for (the legacy remediation caller retried 429 and 502 up to three times). */
+export const isAiRetryable = (issue: AiIssue): boolean => issue === 'rateLimit' || issue === 'upstream' || issue === 'network';

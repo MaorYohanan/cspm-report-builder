@@ -12,6 +12,8 @@ ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
+# The new UI imports the legacy pure modules unchanged through the `@legacy` alias (../static/js/src from /frontend)
+COPY static/js/src/ /static/js/src/
 RUN npm run build
 
 # Stage 1: Python dependencies builder

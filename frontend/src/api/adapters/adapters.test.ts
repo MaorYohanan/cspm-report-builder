@@ -3,6 +3,7 @@ import { fixtureBody } from '../../test/fixtures';
 import { ApiError } from '../errors';
 import type {
   AuditLogResponse,
+  DetectDuplicatesResponse,
   ExceptionRowRaw,
   ExcludeRulesResponse,
   HealthResponse,
@@ -21,6 +22,8 @@ import type {
 import {
   adaptAuditEvent,
   adaptAuditPage,
+  adaptDuplicatePair,
+  adaptDuplicates,
   adaptExceptions,
   adaptExcludeRule,
   adaptExcludeRules,
@@ -457,5 +460,45 @@ describe('last backup (from the audit log)', () => {
 
   it('null when the log has no backup event', () => {
     expect(adaptLastBackup({ items: [], page: 1, page_size: 1, total: 0 })).toBeNull();
+  });
+});
+
+describe('duplicate findings (detect-duplicates, SYNTHETIC bodies)', () => {
+  const fa = { id: 'f-1', title: 'Finding one', severity: 'high' };
+  const fb = { id: 'f-2', title: 'Finding two', severity: 'high' };
+
+  it('a pair keeps both findings, their ids and the similarity clamped to 0..1', () => {
+    expect(adaptDuplicatePair({ findingA: fa, findingB: fb, similarity: 0.93 })).toEqual({ a: fa, b: fb, idA: 'f-1', idB: 'f-2', similarity: 0.93 });
+    expect(adaptDuplicatePair({ findingA: fa, findingB: fb, similarity: 7 })?.similarity).toBe(1);
+    expect(adaptDuplicatePair({ findingA: fa, findingB: fb, similarity: null })?.similarity).toBe(0);
+    expect(adaptDuplicatePair({ findingA: { title: 'no id' }, findingB: fb, similarity: 0.5 })?.idA).toBe('');
+  });
+
+  it('a malformed pair is dropped', () => {
+    expect(adaptDuplicatePair({ findingA: null, findingB: fb, similarity: 0.5 } as never)).toBeNull();
+  });
+
+  it('the analysis result: pairs in server order + the server warnings kept as is', () => {
+    const d = adaptDuplicates({ pairs: [{ findingA: fa, findingB: fb, similarity: 0.9 }], warnings: ['partial: one category failed'] });
+    expect(d).toMatchObject({ kind: 'result', reason: null, warnings: ['partial: one category failed'] });
+    expect(d.kind === 'result' && d.pairs).toHaveLength(1);
+  });
+
+  it('the two "nothing to analyse" sentences become a reason and leave no warning', () => {
+    expect(adaptDuplicates({ pairs: [], warnings: ['No snapshot found'] })).toEqual({ kind: 'result', pairs: [], warnings: [], reason: 'noSnapshot' });
+    expect(adaptDuplicates({ pairs: [], warnings: ['Product has insufficient findings for duplicate detection'] })).toEqual({ kind: 'result', pairs: [], warnings: [], reason: 'tooFewFindings' });
+  });
+
+  it('no pairs and an unknown warning: no reason, the warning stays', () => {
+    expect(adaptDuplicates({ pairs: [], warnings: ['something else'] })).toEqual({ kind: 'result', pairs: [], warnings: ['something else'], reason: null });
+  });
+
+  it('a large product asks for confirmation: counts per category, the Hebrew sentence is dropped', () => {
+    const raw: DetectDuplicatesResponse = { requiresConfirmation: true, categoriesOverLimit: [{ category: 'CSPM', count: 200 }, { category: 'HSPM', count: 151 }], message: 'sentence' };
+    expect(adaptDuplicates(raw)).toEqual({ kind: 'confirm', categoriesOverLimit: [{ category: 'CSPM', count: 200 }, { category: 'HSPM', count: 151 }] });
+  });
+
+  it('tolerates a body without pairs / warnings arrays', () => {
+    expect(adaptDuplicates({} as DetectDuplicatesResponse)).toEqual({ kind: 'result', pairs: [], warnings: [], reason: null });
   });
 });

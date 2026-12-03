@@ -1,7 +1,8 @@
 import type { MessageKey } from '../../i18n';
 import type { Finding } from '../../mocks';
 import { FIELD_IDS, type FieldKey } from '../report/_parts/detailsModel';
-import { ORDER, REPORT_STEP_PATHS, type ReportStepId } from '../_layouts/reportSteps';
+import { mockHref, type HrefFn } from '../../app/hrefFor';
+import { ORDER, type ReportStepId } from '../_layouts/reportSteps';
 import type { MissingField } from './reportStore';
 
 /**
@@ -76,7 +77,8 @@ export interface ReadinessInput {
   tempReviewed: boolean;
 }
 
-const link = (step: ReportStepId, cta: MessageKey, hash?: string): ReadinessTarget => ({ to: REPORT_STEP_PATHS[step], cta, ...(hash ? { hash } : {}) });
+/** Jump targets resolve through `href` (mock paths by default; the hook passes the shell-aware resolver so live pages link to live routes). */
+const linkWith = (href: HrefFn) => (step: ReportStepId, cta: MessageKey, hash?: string): ReadinessTarget => ({ to: href(`report-${step}`), cta, ...(hash ? { hash } : {}) });
 const FIX: MessageKey = 'scr.report-review.check.fix';
 const OPEN: MessageKey = 'scr.report-review.check.open';
 
@@ -85,7 +87,8 @@ export const REVIEW_ANCHORS = { summary: 'review-summary', topics: 'review-topic
 
 const SEVERITY_ORDER: Record<ReadinessSeverity, number> = { blocker: 0, warning: 1, info: 2, ok: 3 };
 
-export function computeReadiness(input: ReadinessInput, current?: ReportStepId): Readiness {
+export function computeReadiness(input: ReadinessInput, current?: ReportStepId, href: HrefFn = mockHref): Readiness {
+  const link = linkWith(href);
   const items: ReadinessItem[] = [];
   const add = (item: Omit<ReadinessItem, 'weight'> & { weight?: number }) => items.push({ weight: 1, ...item });
 
@@ -113,7 +116,7 @@ export function computeReadiness(input: ReadinessInput, current?: ReportStepId):
   else add({ id: 'drafts', step: 'review', severity: 'ok', label: 'scr.report-review.check.draftsOk' });
   if (input.topicsCount === 0) add({ id: 'topics', step: 'review', severity: 'warning', label: 'scr.nav.ready.topics', target: link('review', FIX, REVIEW_ANCHORS.topics) });
   else add({ id: 'topics', step: 'review', severity: 'ok', label: 'scr.nav.ready.topicsOk' });
-  if (input.staleMemory > 0) add({ id: 'memory', step: 'review', severity: 'warning', label: 'scr.report-review.check.memory', params: { count: input.staleMemory }, target: { to: '/mock/governance/memory', cta: 'scr.report-review.check.openMemory' } });
+  if (input.staleMemory > 0) add({ id: 'memory', step: 'review', severity: 'warning', label: 'scr.report-review.check.memory', params: { count: input.staleMemory }, target: { to: href('gov-memory'), cta: 'scr.report-review.check.openMemory' } });
   else add({ id: 'memory', step: 'review', severity: 'ok', label: 'scr.report-review.check.memoryOk' });
   if (input.tempReviewed) add({ id: 'temp', step: 'review', severity: 'ok', label: 'scr.report-review.check.tempOk' });
   else add({ id: 'temp', step: 'review', severity: 'warning', label: 'scr.report-review.check.temp', target: link('review', OPEN) });

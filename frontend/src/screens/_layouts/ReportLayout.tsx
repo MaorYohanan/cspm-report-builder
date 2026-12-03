@@ -11,7 +11,7 @@ import { useScreenState } from '../_lib/useScreenState';
 import { RELATED } from './nav';
 import { PageLayout, type PageLayoutProps } from './PageLayout';
 import { ReportCard, type RailSectionSpec } from './ReportCard';
-import { ORDER, REPORT_STEP_PATHS, SAVE_VERSION_ID, type ReportStepId } from './reportSteps';
+import { ORDER, SAVE_VERSION_ID, type ReportStepId } from './reportSteps';
 import { useReportSteps } from './useReportSteps';
 
 export type { RailSectionSpec } from './ReportCard';
@@ -122,7 +122,7 @@ export function ReportLayout({ current, topbar, bar = 'steps', barCenter, fill =
 
   const exportAction =
     current === 'export' ? undefined : (
-      <LinkButton variant="primary" to={REPORT_STEP_PATHS.export}>
+      <LinkButton variant="primary" to={hrefFor('report-export')}>
         {t('scr.report.exportPdf')}
       </LinkButton>
     );
@@ -130,7 +130,7 @@ export function ReportLayout({ current, topbar, bar = 'steps', barCenter, fill =
   let back: StepBarAction | undefined;
   let next: StepBarAction | undefined;
   if (side) {
-    back = { label: t('scr.nav.bar.backToFindings'), to: REPORT_STEP_PATHS.findings };
+    back = { label: t('scr.nav.bar.backToFindings'), to: hrefFor('report-findings') };
   } else {
     const prev = view(ORDER[at - 1]);
     const following = view(ORDER[at + 1]);

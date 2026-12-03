@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useHrefFor } from '../../app/hrefFor';
 import { useI18n } from '../../i18n';
 import { Badge } from '../../kit/data';
 import { Button, ChipGroup, DatePicker, Field, FileDropZone, FormSection, FORM_SPAN_FULL, Input, Select, Textarea } from '../../kit/forms';
@@ -61,6 +62,7 @@ function DetailsSkeleton() {
 /** Step 1: the report's client, dates and branding, grouped; completeness feeds the stepper; the cover preview updates live. */
 export function Details() {
   const { t, n, date } = useI18n();
+  const hrefFor = useHrefFor();
   const { canWrite } = useScreenState();
   const [v, setV] = useState<DetailsValues>(() => parseDetails(useReportStore.getState().detailsDraft) ?? initialDetails());
   const [touched, setTouched] = useState<ReadonlySet<FieldKey>>(new Set());
@@ -289,7 +291,7 @@ export function Details() {
                   <Badge tone="neutral" icon="globe">
                     {exportOptions.language === 'he' ? t('scr.report-details.lang.he') : t('scr.report-details.lang.en')}
                   </Badge>
-                  <AppLink to="/mock/report/export" className="kit-focus rounded-xs text-sm font-medium text-accent underline underline-offset-2">
+                  <AppLink to={hrefFor('report-export')} className="kit-focus rounded-xs text-sm font-medium text-accent underline underline-offset-2">
                     {t('scr.report-details.field.languageChange')}
                   </AppLink>
                 </p>

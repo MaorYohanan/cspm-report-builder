@@ -25,6 +25,10 @@ export const qk = {
   /** The AI narrative of one version comparison (a POST read: cached per pair, never refetched on focus). */
   diffSummary: (productId: string, from: string, to: string) => ['diff-summary', productId, from, to] as const,
   scanStatus: (productId: string, snapshotId: number) => ['scan-status', productId, snapshotId] as const,
+  /** Duplicate findings of one product's saved snapshot (an AI call: cached per product + confirmation, never refetched on focus by the hook). */
+  duplicates: (productId: string, confirmed = false) => ['duplicates', productId, confirmed] as const,
+  /** Every cached duplicate analysis of one product. */
+  duplicatesOf: (productId: string) => ['duplicates', productId] as const,
   exceptions: ['exceptions'] as const,
   memory: (productId: string) => ['memory', productId] as const,
   audit: (query: AuditLogQuery) => ['audit-log', query] as const,
@@ -51,7 +55,7 @@ export const qk = {
 /**
  * What a write makes stale. Call the matching function in `onSuccess` of the mutation (src/data README: one line per action).
  *  - a product change moves the registry, the pipeline status / overdue badge and (on delete) exceptions + memory
- *  - a version save / publish / delete moves the versions list, the product's latest version, the pipeline (publish) and exceptions (publish)
+ *  - a version save / publish / delete moves the versions list, the product's latest version, the pipeline (publish), exceptions (publish) and the cached duplicate analysis
  *  - a memory write moves that product's memory and the cross-product aggregate (governance memory)
  *  - a scan start creates a draft (versions + products) and is polled through `qk.scanStatus`
  */
@@ -78,10 +82,15 @@ export const invalidate = {
       qc.invalidateQueries({ queryKey: qk.products.all }),
       qc.invalidateQueries({ queryKey: qk.pipeline }),
       qc.invalidateQueries({ queryKey: qk.exceptions }),
+      qc.invalidateQueries({ queryKey: qk.duplicatesOf(productId) }),
     ]),
   /** A scan started (a Major draft now exists) or finished (the draft is filled): versions + registry. The pipeline status does NOT move (only a publish does). */
   scanChanged: (qc: QueryClient, productId: string): Promise<unknown> =>
-    Promise.all([qc.invalidateQueries({ queryKey: qk.versions.list(productId) }), qc.invalidateQueries({ queryKey: qk.products.all })]),
+    Promise.all([
+      qc.invalidateQueries({ queryKey: qk.versions.list(productId) }),
+      qc.invalidateQueries({ queryKey: qk.products.all }),
+      qc.invalidateQueries({ queryKey: qk.duplicatesOf(productId) }),
+    ]),
   memoryChanged: (qc: QueryClient, productId: string): Promise<unknown> =>
     Promise.all([qc.invalidateQueries({ queryKey: qk.memory(productId) }), qc.invalidateQueries({ queryKey: qk.memoryAll })]),
   /** An exclude-rule write (create / update / toggle / delete): the list and the audit log (`exclude_rule.*` events). */

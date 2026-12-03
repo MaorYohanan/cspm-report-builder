@@ -374,3 +374,23 @@ export interface LastBackup {
   /** The file name the server gave (the audit entity id). */
   filename: string | null;
 }
+
+/* ------------------------------------------------------------------ duplicate findings (report workspace) */
+/** One suspected duplicate pair. `a` / `b` are the stored findings (the legacy dialog's `findingA` / `findingB`); ids are "" for a finding without one. */
+export interface DuplicatePair {
+  a: Record<string, unknown>;
+  b: Record<string, unknown>;
+  idA: string;
+  idB: string;
+  /** 0..1 (clamped); 0 when the server sent none. */
+  similarity: number;
+}
+
+/**
+ * The outcome of one detect-duplicates call. `confirm`: a category holds more than 150 findings, the analysis is limited to the first 150 of each
+ * (counts here; the server sentence is dropped); call again with `confirmed`. `result`: `reason` names the two "nothing to analyse" answers of the server
+ * (no version saved / fewer than 2 findings), `warnings` keeps every other server sentence as is (partial failures, limits applied).
+ */
+export type DuplicateDetection =
+  | { kind: 'confirm'; categoriesOverLimit: Array<{ category: string; count: number }> }
+  | { kind: 'result'; pairs: DuplicatePair[]; warnings: string[]; reason: 'noSnapshot' | 'tooFewFindings' | null };

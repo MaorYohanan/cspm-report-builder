@@ -1,0 +1,119 @@
+import { useMemo } from 'react';
+import { adaptDuplicates } from '../../api/adapters';
+import { pickByMode, useDataMode } from '../../api/dataMode';
+import type { DuplicateDetection } from '../../api/domain';
+import { deleteMemoryEntry, detectDuplicates, generateExecSummary, generateKeyTopics, getMemory, suggestText, summarizeRemediation, upsertMemoryEntry } from '../../api/endpoints';
+import type { ApiMemorySource, ExecSummaryFindingInput } from '../../api/types';
+import { memoryEntriesToList, type MemoryListEntry } from '../../lib/report/memoryMatch';
+import { mockReportPorts } from '../../mocks/reportPorts';
+
+/**
+ * PORTS: everything the report workspace needs from the outside world, as small interfaces. The workspace and the report
+ * store never call `fetch` or an endpoint function directly: they get a `ReportPorts` from `useReportPorts()` (mock in mock
+ * mode, live in live mode), so a screen test can pass its own and mock mode can never reach the network.
+ *
+ * STABLE CONTRACT: packages D (memory), E (AI) and F (duplicates) complete the LIVE implementations behind these interfaces
+ * (error mapping, throttling, retries, rollback sequencing live in their packages: `data/throttle.ts` is the shared tool);
+ * they must NOT change a signature without telling the Foundation owner. Every method may reject with an `ApiError`
+ * (`api/errors.ts`); the AI ones classify it with `aiIssue(e)` (`api/serverErrors.ts`).
+ */
+
+/* ------------------------------------------------------------------ memory (package D) */
+export type MemorySource = ApiMemorySource;
+
+export interface MemoryWrite {
+  subscription: string;
+  title: string;
+  reason: string;
+  source: MemorySource;
+  /** Stable rule id (`<queryType>|<rule id>`): the next scan matches by it even if the title changes. */
+  ruleKey?: string | undefined;
+}
+
+export interface MemoryRemove {
+  subscription: string;
+  title: string;
+  ruleKey?: string | undefined;
+  /** Pipeline fan-out only: also clear the sibling entries of the same rule (legacy `clear_siblings`). */
+  clearSiblings?: boolean | undefined;
+}
+
+export interface MemoryPort {
+  /** One POST per contributing subscription (the caller loops, throttled). Upserts. */
+  write(productId: string, input: MemoryWrite, signal?: AbortSignal): Promise<void>;
+  /** One DELETE per subscription. */
+  remove(productId: string, input: MemoryRemove, signal?: AbortSignal): Promise<void>;
+  /** The product's memory as the matcher's list (`lib/report/memoryMatch.ts`); also the snapshot a temporary action rolls back to. */
+  list(productId: string, signal?: AbortSignal): Promise<MemoryListEntry[]>;
+}
+
+/* ------------------------------------------------------------------ AI (package E) */
+export interface AiImproveInput {
+  text: string;
+  /** What the text is (the legacy form sends the field label; exception dialogs send `exception_reason`). A prompt hint only. */
+  field: string;
+  model?: string | undefined;
+}
+export interface AiRemediationInput {
+  text: string;
+  title?: string | undefined;
+  description?: string | undefined;
+  model?: string | undefined;
+}
+
+export interface AiPort {
+  /** `POST /api/suggest`: the improved text. */
+  improve(input: AiImproveInput, signal?: AbortSignal): Promise<string>;
+  /** `POST /api/summarize-remediation`: a one-paragraph summary of the remediation steps (what the legacy enrichment unshifts into `recs`). */
+  summarizeRemediation(input: AiRemediationInput, signal?: AbortSignal): Promise<string>;
+  /** `POST /api/generate-exec-summary` (max 500 findings per call). */
+  execSummary(input: { findings: ExecSummaryFindingInput[]; client?: string | undefined; model?: string | undefined }, signal?: AbortSignal): Promise<string>;
+  /** `POST /api/generate-key-topics`: ONE string (the server does not return an array). */
+  keyTopics(input: { findings: Array<{ title: string; severity: string }>; client?: string | undefined; model?: string | undefined }, signal?: AbortSignal): Promise<string>;
+}
+
+/* ------------------------------------------------------------------ duplicates (package F) */
+export interface DuplicatesPort {
+  /**
+   * Analyses the product's newest DRAFT else newest PUBLISHED snapshot (NOT the working report: pairs go stale after edits, match by id).
+   * `confirmed: true` answers the "category over 150 findings" confirmation.
+   */
+  detect(productId: string, opts?: { confirmed?: boolean; signal?: AbortSignal }): Promise<DuplicateDetection>;
+}
+
+export interface ReportPorts {
+  memory: MemoryPort;
+  ai: AiPort;
+  duplicates: DuplicatesPort;
+}
+
+/* ------------------------------------------------------------------ live implementations (thin: D / E / F complete them) */
+export const liveMemoryPort: MemoryPort = {
+  write: async (productId, input) => {
+    await upsertMemoryEntry(productId, { subscription: input.subscription, title: input.title, reason: input.reason, source: input.source, ...(input.ruleKey ? { rule_key: input.ruleKey } : {}) });
+  },
+  remove: async (productId, input) => {
+    await deleteMemoryEntry(productId, { subscription: input.subscription, title: input.title, ...(input.ruleKey ? { rule_key: input.ruleKey } : {}), ...(input.clearSiblings ? { clear_siblings: true } : {}) });
+  },
+  list: async (productId, signal) => memoryEntriesToList((await getMemory(productId, signal)).entries),
+};
+
+export const liveAiPort: AiPort = {
+  improve: async (input, signal) => (await suggestText({ text: input.text, field: input.field, ...(input.model ? { model: input.model } : {}) }, signal)).suggestion,
+  summarizeRemediation: async (input, signal) =>
+    (await summarizeRemediation({ text: input.text, ...(input.title ? { title: input.title } : {}), ...(input.description ? { description: input.description } : {}), ...(input.model ? { model: input.model } : {}) }, signal)).summary,
+  execSummary: async (input, signal) => (await generateExecSummary({ findings: input.findings, ...(input.client ? { client: input.client } : {}), ...(input.model ? { model: input.model } : {}) }, signal)).summary,
+  keyTopics: async (input, signal) => (await generateKeyTopics({ findings: input.findings, ...(input.client ? { client: input.client } : {}), ...(input.model ? { model: input.model } : {}) }, signal)).topics,
+};
+
+export const liveDuplicatesPort: DuplicatesPort = {
+  detect: async (productId, opts = {}) => adaptDuplicates(await detectDuplicates(productId, opts.confirmed === true, opts.signal)),
+};
+
+export const liveReportPorts: ReportPorts = { memory: liveMemoryPort, ai: liveAiPort, duplicates: liveDuplicatesPort };
+
+/** The ports of the current data mode (both objects are module constants: hook order and identity never depend on anything). */
+export function useReportPorts(): ReportPorts {
+  const mode = useDataMode();
+  return useMemo(() => pickByMode(mode, mockReportPorts, liveReportPorts), [mode]);
+}

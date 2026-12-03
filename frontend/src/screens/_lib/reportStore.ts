@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { pickByMode, useDataMode } from '../../api/dataMode';
+import { useLiveWorkFindings } from '../../data/report/hooks';
 import type { MessageKey } from '../../i18n';
 import { REPORT, type ExceptionInfo, type Finding, type KeyTopic } from '../../mocks';
 import { INITIAL_DUPLICATES, INITIAL_EXCEPTIONS, INITIAL_SLIM, INITIAL_UNMATCHED, asFindings, slimOf, type SlimFinding } from '../../mocks/ext-report-flow';
@@ -181,8 +183,16 @@ export function seedFindings(source: readonly Finding[]): Finding[] {
   });
 }
 
-/** The findings the card and the readiness model look at (the Wiz import and the screens in `?state=empty` see none). */
+/**
+ * The findings the card and the readiness model look at (the Wiz import and the screens in `?state=empty` see none).
+ * MOCK: the slim rows of the mock flow store. LIVE: the working report document (`data/report`), which starts EMPTY: a live page
+ * never shows fixture findings. Both hooks always run (hook order never depends on the mode).
+ */
 export function useReportFindings(empty = false): Finding[] {
+  const mode = useDataMode();
   const rows = useReportStore((s) => s.findings);
-  return useMemo(() => (empty ? [] : asFindings(rows)), [rows, empty]);
+  const liveRows = useLiveWorkFindings(mode === 'live');
+  const mock = useMemo(() => (empty ? [] : asFindings(rows)), [rows, empty]);
+  const live = useMemo<Finding[]>(() => (empty ? [] : liveRows), [liveRows, empty]);
+  return pickByMode(mode, mock, live);
 }

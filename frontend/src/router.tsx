@@ -52,7 +52,6 @@ export const routes: RouteObject[] = [
         element: <AppShell />,
         handle: dataModeHandle('mock'),
         children: [
-          { path: '/report/findings', lazy: async () => ({ Component: (await import('./pages/ReportFindings')).ReportFindings }) },
           { path: '/_spike', lazy: async () => ({ Component: (await import('./pages/Spike')).Spike }) },
           { path: '/_screens', lazy: async () => ({ Component: (await import('./pages/ScreensIndex')).ScreensIndex }) },
           { path: '/_kit', lazy: async () => ({ Component: (await import('./pages/Kit')).Kit }) },

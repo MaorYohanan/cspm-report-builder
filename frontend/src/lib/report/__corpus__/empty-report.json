@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "meta": {
+    "client": "Example Client Ltd",
+    "subscriptionIds": "sub-aaaa-0001, sub-aaaa-0002",
+    "cloud": "GCP",
+    "env": "prod,dev",
+    "range": "01/11/2026 - 30/11/2026",
+    "consultant": "Consultant A",
+    "reportDate": "02/12/2026",
+    "reportRisk": "",
+    "execSummary": "Synthetic summary text.",
+    "keyTopics": "Topic one\nTopic two",
+    "teamName": "Team A",
+    "orgName": "Org A",
+    "footerText": "Footer text",
+    "coverNote": "",
+    "coverImage": null,
+    "reportVersion": "1.0",
+    "reportLang": "he"
+  },
+  "findings": []
+}

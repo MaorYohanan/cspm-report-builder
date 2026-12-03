@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useHrefFor } from '../../../app/hrefFor';
 import { useI18n } from '../../../i18n';
 import { useAiSettings } from '../../../lib/aiSettings';
 import { Banner, Card, IdPill, ProgressBar, RiskTierBadge, SEV_BAR, SeverityBadge, Skeleton, Table, TierGauge, type TableColumn } from '../../../kit/data';
@@ -273,6 +274,7 @@ export function TopicsCard({ canWrite }: { canWrite: boolean }) {
  */
 export function GoldenCard() {
   const { t, n } = useI18n();
+  const hrefFor = useHrefFor();
   const reportFindings = useReportFindings();
   const [options] = useExportOptions();
   const byId = new Map(reportFindings.map((f) => [f.id, f]));
@@ -281,7 +283,7 @@ export function GoldenCard() {
     <Card headingLevel={2} title={t('scr.report-review.golden.title')} subtitle={t('scr.report-review.golden.subtitle')} bodyClassName="flex flex-col gap-4">
       {!options.golden5 && (
         <div data-testid="golden-off">
-          <Banner tone="info" action={<AppLink to="/mock/report/export" className="kit-focus rounded-xs text-sm font-medium text-accent underline underline-offset-2">{t('scr.report-review.options.edit')}</AppLink>}>
+          <Banner tone="info" action={<AppLink to={hrefFor('report-export')} className="kit-focus rounded-xs text-sm font-medium text-accent underline underline-offset-2">{t('scr.report-review.options.edit')}</AppLink>}>
             {t('scr.report-review.golden.off')}
           </Banner>
         </div>
@@ -336,6 +338,7 @@ export function GoldenCard() {
  */
 export function OptionsCard() {
   const { t } = useI18n();
+  const hrefFor = useHrefFor();
   const [options] = useExportOptions();
   const on = (v: boolean) => (v ? t('scr.report-review.options.on') : t('scr.report-review.options.off'));
   const rows: Array<{ id: string; label: string; value: string }> = [
@@ -350,7 +353,7 @@ export function OptionsCard() {
       title={t('scr.report-review.options.title')}
       subtitle={t('scr.report-review.options.readOnly')}
       actions={
-        <AppLink to="/mock/report/export" className="kit-focus inline-flex items-center gap-1 rounded-xs text-sm font-medium text-accent underline underline-offset-2">
+        <AppLink to={hrefFor('report-export')} className="kit-focus inline-flex items-center gap-1 rounded-xs text-sm font-medium text-accent underline underline-offset-2">
           {t('scr.report-review.options.edit')}
           <Icon name="external-link" width={14} height={14} />
         </AppLink>
