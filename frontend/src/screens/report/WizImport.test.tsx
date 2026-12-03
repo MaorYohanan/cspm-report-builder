@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mockReportDoc } from '../../data/report';
 import { resetDialogs } from '../../kit/overlays/dialogStore';
 import { toast } from '../../kit/overlays';
 import { useAiSettings } from '../../lib/aiSettings';
@@ -10,6 +11,8 @@ import { WIZ_PRESETS_KEY } from '../../mocks/wiz';
 import { installDom, mountScreen, translator } from './_parts-import/testHarness';
 
 installDom();
+// An import now writes into the (mock) working report, and a second import of the same rows would be "already in the report": every test starts from the seeded report.
+beforeEach(() => mockReportDoc.getState().reset());
 afterEach(() => {
   resetDialogs();
   toast.dismiss();

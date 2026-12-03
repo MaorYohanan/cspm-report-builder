@@ -439,7 +439,8 @@ export function createReportDocStore(options: CreateReportDocStoreOptions): Repo
           backupPrev(storage);
         }
         result.changed = get().mutate((s) => {
-          const fresh = plan.created.map((raw) => findingFromLegacy(normalizeFinding(raw)));
+          // The builders give a new finding the placeholder id `<CATEGORY>-NEW` (legacy `newFinding`): it is not an id, `repairIds` below gives it the next free number of its category.
+          const fresh = plan.created.map((raw) => findingFromLegacy(normalizeFinding(typeof raw.id === 'string' && /^[A-Za-z0-9]+-NEW$/.test(raw.id) ? { ...raw, id: '' } : raw)));
           if (plan.replaceAll) {
             result.replaced = s.findings.length;
             const all = repairIds(fresh).findings;

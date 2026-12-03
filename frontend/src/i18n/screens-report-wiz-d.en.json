@@ -1,1 +1,19 @@
-{}
+{
+  "scr.report-wiz-d.memory.matched": "Decisions restored",
+  "scr.report-wiz-d.memory.loose": "Matched loosely",
+  "scr.report-wiz-d.memory.temp": "Temporary, flagged",
+  "scr.report-wiz-d.memory.stale": "Entries without a finding",
+  "scr.report-wiz-d.memory.next": "{loose} loosely matched findings and {stale} remembered entries without a finding wait for a decision in the findings step.",
+  "scr.report-wiz-d.memory.toast": "Product memory restored {count} earlier decisions",
+  "scr.report-wiz-d.memory.skipped.noProduct": "No product is chosen for this report, so product memory was not applied. Choose one in the report details.",
+  "scr.report-wiz-d.memory.skipped.noSubscription": "The subscription field was empty, so product memory was not applied.",
+  "scr.report-wiz-d.memory.skipped.unavailable": "Product memory could not be read. The findings were imported without it.",
+  "scr.report-wiz-d.autofill.title": "Report details found",
+  "scr.report-wiz-d.autofill.body": "Wiz returned details this report does not have yet: {parts}. Only empty fields are filled.",
+  "scr.report-wiz-d.autofill.client": "Client: {name}",
+  "scr.report-wiz-d.autofill.cloud": "Cloud: {name}",
+  "scr.report-wiz-d.autofill.topics": "Topics: {count}",
+  "scr.report-wiz-d.autofill.accept": "Fill the empty fields",
+  "scr.report-wiz-d.autofill.dismiss": "Not now",
+  "scr.report-wiz-d.autofill.done": "The report details were filled in."
+}

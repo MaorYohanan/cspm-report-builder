@@ -1,1 +1,16 @@
-{}
+{
+  "scr.report-wiz-b.cap.unscopedHint": "ל-Wiz אין שדה מנוי לסוג הזה: הוא מחזיר את כל הדייר. התוצאות מצומצמות בדפדפן לשמות המנויים ש-Wiz זיהה עבור המנוי שבחרתם.",
+  "scr.report-wiz-b.defaults.eapm": "גישה עודפת: חומרה בלבד, ללא סינון סטטוס (הממצאים פתוחים מטבעם).",
+  "scr.report-wiz-b.running.cancel": "ביטול הריצה",
+  "scr.report-wiz-b.running.stage": "שלב {step} מתוך {total}: {type}",
+  "scr.report-wiz-b.running.waiting": "ממתין למגבלת הבקשות: {seconds} שנ׳. הריצה תמשיך מעצמה.",
+  "scr.report-wiz-b.running.waitingTitle": "הריצה מושהית בגלל מגבלת הבקשות",
+  "scr.report-wiz-b.stopped.cancelledTitle": "הריצה בוטלה",
+  "scr.report-wiz-b.stopped.cancelled": "{done} מתוך {total} סוגי שאילתה נשלפו ומופיעים למטה; השאר לא רצו.",
+  "scr.report-wiz-b.stopped.errorTitle": "הריצה נעצרה",
+  "scr.report-wiz-b.stopped.error": "{reason}. סוגי השאילתה שנשלפו לפני כן מופיעים למטה; השאר לא רצו.",
+  "scr.report-wiz-b.results.notRunCard": "לא רץ",
+  "scr.report-wiz-b.results.narrowed": "Wiz אינו יכול לצמצם את הסוג הזה למנוי: {kept} מתוך {total} ממצאים שייכים למנוי שנבחר ומוצגים.",
+  "scr.report-wiz-b.toast.cancelled": "הריצה בוטלה אחרי {done} מתוך {total} סוגי שאילתה",
+  "scr.report-wiz-b.toast.stopped": "הריצה נעצרה: {reason}"
+}

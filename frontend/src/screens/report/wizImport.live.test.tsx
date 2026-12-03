@@ -3,13 +3,15 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { aiBudget, clearEnrichCache } from '../../data/aiEnrich';
 import { mutateBudget } from '../../data/throttle';
 import { liveReportDoc, mockReportDoc } from '../../data/report';
-import { messages, type MessageKey } from '../../i18n';
+import { messages, translate, translatePlural, type MessageKey } from '../../i18n';
 import { toast } from '../../kit/overlays';
 import { resetDialogs } from '../../kit/overlays/dialogStore';
 import { WIZ_PRESETS_KEY } from '../../lib/wiz/registry';
-import { initPrefs, usePrefs } from '../../lib/prefs';
+import { STORAGE_KEYS } from '../../lib/report/legacy';
+import { initPrefs, usePrefs, type Lang } from '../../lib/prefs';
 import { FINDINGS, WIZ_PRESETS } from '../../mocks';
 import { WIZ_ID_EXAMPLES, WIZ_PROJECTS } from '../../mocks/ext-import-export';
 import { routes } from '../../router';
@@ -20,7 +22,8 @@ import { fixture, fixtureBody, liveRoutes, meAs } from '../../test/fixtures';
 /**
  * The Wiz import page in LIVE mode (Phase 6, package S1): connection, subscriptions, scope, the filtered query per type, the rules gate and the exclusion flags,
  * show-N, presets (legacy shape), by-id (server paging, 404), ignore in Wiz, viewer read-only. Every answer is a hand-built synthetic fixture (`wiz.*`; Wiz cannot be
- * recorded) replayed through the fetch mock: no network, no real data. The bulk screen and the import flow are package S2's and are not exercised here.
+ * recorded) replayed through the fetch mock: no network, no real data. Package S2 (the second half, from "package S2" on): the real bulk runner, the import flow (pipeline,
+ * template offer, product memory, ONE commit into the live report store, start fresh + undo), the opt-in AI enrichment and the auto-fill banner.
  */
 const protoHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight');
 const protoWidth = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth');
@@ -702,5 +705,726 @@ describe('axe per mode', () => {
     await user.click(fetchQuery());
     await screen.findByTestId('query-exclusion-summary');
     expect(await violations(document.querySelector('[data-mode="query"]') as Element)).toEqual([]);
+  });
+});
+
+/* ================================================================== package S2 ================================================================== */
+const tl = (lang: Lang) => (key: MessageKey, params: Record<string, string | number> = {}): string => translate(lang, key, params);
+const BULK = '/report/wiz-import?mode=bulk';
+const liveDoc = () => liveReportDoc.getState();
+const titles = () => liveDoc().findings.map((f) => f.title);
+const bulkOk = (over: Partial<MockRoute> = {}): MockRoute => ({
+  method: 'POST',
+  url: '/api/wizi/bulk-fetch-single',
+  body: (req: RecordedCall) => {
+    const type = (req.body as { queryType: string }).queryType;
+    return TYPES.includes(type) ? fixtureBody(`wiz.bulk-single.${type}`) : { error: 'unknown type' };
+  },
+  ...over,
+});
+const bulkFail = (status: number, over: Partial<MockRoute> = {}): MockRoute => ({ method: 'POST', url: '/api/wizi/bulk-fetch-single', status, body: { error: 'x' }, ...over });
+const asked = () => posts('bulk-fetch-single').map((b) => b.queryType as string);
+const TYPE_LABEL: Record<string, RegExp> = {
+  issues: /Issues/,
+  configurationFindings: /Configuration findings/,
+  vulnerabilityFindings: /Vulnerability findings/,
+  excessiveAccessFindings: /Excessive access findings/,
+  secretInstances: /Secret instances/,
+  softwareSupplyChainFindings: /Software supply chain findings/,
+};
+type User = ReturnType<typeof userEvent.setup>;
+const escapeRegExp = (text: string): RegExp => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('7', '\\d+')}$`);
+
+/** Ticks the types (`'all'` = the All button, `'keep'` = leave the selection as it is), types the subscription (`null` = leave it), starts the run with "keep existing". */
+async function startBulk(user: User, opts: { types?: readonly string[] | 'all' | 'keep'; lang?: Lang; scope?: string | null } = {}) {
+  const TT = tl(opts.lang ?? 'en');
+  const types = opts.types ?? 'all';
+  if (types === 'all') await user.click(screen.getByRole('button', { name: TT('scr.report-wiz-import.types.all') }));
+  else if (types !== 'keep') for (const id of types) await user.click(screen.getByRole('checkbox', { name: TYPE_LABEL[id] }));
+  if (opts.scope !== null) {
+    const input = await screen.findByLabelText(TT('scr.report-wiz-import.scope.label'));
+    await user.click(input);
+    await user.type(input, `${opts.scope ?? 'sub-001'}{Enter}`);
+  }
+  await user.click(screen.getByRole('button', { name: TT('scr.report-wiz-import.bulk.run.start') }));
+  const dialog = await screen.findByRole('dialog');
+  await user.click(within(dialog).getByRole('button', { name: TT('scr.report-wiz-import.bulk.mode.continueKeep') }));
+}
+const bulkResults = () => screen.findByTestId('bulk-results');
+const importButton = /^Import \d+ findings?$/;
+const importBulk = async (user: User) => {
+  const results = await bulkResults();
+  await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
+  await user.click(within(results).getByRole('button', { name: importButton }));
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: importButton }));
+};
+const importQuery = async (user: User, label?: RegExp) => {
+  if (label) await pickType(user, label);
+  await user.click(fetchQuery());
+  await screen.findByTestId('query-exclusion-summary');
+  await user.click(screen.getByRole('checkbox', { name: T('scr.report-wiz-import.rows.selectAll') }));
+  await user.click(screen.getByRole('button', { name: importButton }));
+};
+const setProduct = () => {
+  liveDoc().hydrate();
+  liveDoc().setCtx({ productId: 'product-o' });
+};
+const memoryEntry = (subscription: string, title: string, source: string, extra: Record<string, unknown> = {}): [string, unknown] => [`${subscription}::${title}`, { exception: true, reason: `reason of ${title}`, rule_key: null, source, subscription, title, ...extra }];
+const memoryRoute = (entries: Array<[string, unknown]>): MockRoute => ({ url: '/api/products/product-o/memory', body: { version: 1, entries: Object.fromEntries(entries) } });
+const consumeRoute: MockRoute = { method: 'DELETE', url: '/api/products/product-o/memory/entry', body: { ok: true } };
+const seedExisting = (id = 'CSPM-900', title = 'Existing finding') =>
+  liveDoc().append([{ id, title, severity: 'low', category: 'CSPM', description: 'd', impact: 'i', technical: ['Resource: r0'], policies: [], recs: ['r'], priority: '', owner: '', evidence: [], exception: { active: false, reason: '' }, notes: [] }]);
+async function startFresh(user: User) {
+  await user.click(screen.getByRole('checkbox', { name: TYPE_LABEL.issues }));
+  const input = await screen.findByLabelText(T('scr.report-wiz-import.scope.label'));
+  await user.click(input);
+  await user.type(input, 'sub-001{Enter}');
+  await user.click(screen.getByRole('button', { name: T('scr.report-wiz-import.bulk.run.start') }));
+  const dialog = await screen.findByRole('dialog');
+  await user.click(within(dialog).getByRole('radio', { name: new RegExp(T('scr.report-wiz-import.bulk.mode.fresh')) }));
+  await user.click(within(dialog).getByRole('button', { name: T('scr.report-wiz-import.bulk.mode.continueFresh') }));
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: T('scr.report-wiz-import.bulk.fresh.confirmYes') }));
+}
+
+/* ------------------------------------------------------------------ bulk run */
+describe('live bulk: the sequential runner', () => {
+  it('happy path: one request per type, one after the other in registry order, progress per stage, nothing selected afterwards', async () => {
+    const { user } = setup(BULK, { extra: [bulkOk({ delayMs: 40 })] });
+    await connected();
+    await startBulk(user);
+    expect(await screen.findByTestId('bulk-running')).toBeInTheDocument();
+    expect(screen.getByTestId('bulk-live')).toHaveAttribute('aria-live', 'polite'); // the progress is announced
+    const results = await bulkResults();
+    expect(asked()).toEqual(TYPES); // sequential, in the registry order, every type once
+    expect(posts('bulk-fetch-single')[0]).toMatchObject({ queryType: 'issues', subscription: 'sub-001' });
+    expect(within(results).getByRole('button', { name: T('scr.report-wiz-import.results.importNone') })).toBeDisabled(); // nothing is selected after the fetch
+    expect(results.querySelectorAll('[role="checkbox"][aria-checked="true"], input[type="checkbox"]:checked')).toHaveLength(0);
+    expect(screen.getByText(/Fetched \d+ findings from 12 query types/)).toBeInTheDocument();
+  });
+
+  it('the run view names the stage it is on (live region) and shows a state per stage', async () => {
+    const { user } = setup(BULK, { extra: [bulkOk({ delayMs: 150 })] });
+    await connected();
+    await startBulk(user, { types: ['issues', 'configurationFindings'] });
+    await screen.findByTestId('bulk-running');
+    await waitFor(() => expect(screen.getByTestId('bulk-live')).toHaveTextContent(/Stage \d of 2: /));
+    expect([...document.querySelectorAll('[data-stage]')].map((li) => li.getAttribute('data-stage'))).toContain('running');
+    await bulkResults();
+  });
+
+  it('a subscription is mandatory: without one the run cannot start and NO request is sent', async () => {
+    setup(BULK, { extra: [bulkOk()] });
+    await connected();
+    await userEvent.setup().click(screen.getByRole('button', { name: T('scr.report-wiz-import.types.all') }));
+    expect(screen.getByRole('button', { name: T('scr.report-wiz-import.bulk.run.start') })).toBeDisabled();
+    expect(screen.getByTestId('bulk-needs-scope')).toBeInTheDocument();
+    expect(posts('bulk-fetch-single')).toHaveLength(0);
+  });
+
+  it('a failed type does not stop the run: it is named in a banner with its own message, the others are fetched, and Retry asks for that type only', async () => {
+    const { user } = setup(BULK, { extra: [bulkOk({ times: 2 }), bulkFail(502, { times: 1 }), bulkOk()] });
+    await connected();
+    await startBulk(user);
+    const results = await bulkResults();
+    expect(asked()).toEqual(TYPES); // 12 stages, the third one failed
+    expect(within(results).getByTestId('bulk-failed-types')).toHaveTextContent(/Vulnerability findings/);
+    expect(within(results).getByTestId('bulk-error-vulnerabilityFindings')).toHaveTextContent(T('scr.api.err.wiz.upstream'));
+    expect(within(results).getByText(T('scr.report-wiz-import.bulk.failed.title', { failed: 1, total: 12 }))).toBeInTheDocument();
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.failed.retry_one') }));
+    await waitFor(() => expect(screen.queryByTestId('bulk-failed-types')).toBeNull());
+    expect(asked()).toEqual([...TYPES, 'vulnerabilityFindings']); // exactly one more request
+    expect(within(screen.getByTestId('bulk-results')).getByText(/findings across 12 query types/)).toBeInTheDocument(); // the retried type joined the others
+  });
+
+  it('cancel: the request in flight is dropped, the types that finished are kept, and the rest did not run (they count as failed for the stale guard)', async () => {
+    const { user } = setup(BULK, { extra: [bulkOk({ delayMs: 250 })] });
+    await connected();
+    await startBulk(user, { types: ['issues', 'configurationFindings', 'vulnerabilityFindings'] });
+    await waitFor(() => expect(posts('bulk-fetch-single')).toHaveLength(2)); // stage 1 finished, stage 2 is in flight
+    await user.click(screen.getByRole('button', { name: T('scr.report-wiz-b.running.cancel') }));
+    const results = await bulkResults();
+    expect(within(results).getByTestId('bulk-stopped')).toHaveTextContent(T('scr.report-wiz-b.stopped.cancelled', { done: 1, total: 3 }));
+    expect(within(results).getByTestId('bulk-failed-types')).toHaveTextContent(/Configuration findings, Vulnerability findings/);
+    expect(within(results).getAllByText(T('scr.report-wiz-b.results.notRunCard'))).toHaveLength(2);
+    expect(asked()).toEqual(['issues', 'configurationFindings']); // nothing was asked after the cancel
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.failed.retry_two', { count: 2 }) }));
+    await waitFor(() => expect(asked()).toHaveLength(4));
+    await waitFor(() => expect(screen.queryByTestId('bulk-failed-types')).toBeNull());
+    expect(asked().slice(2)).toEqual(['configurationFindings', 'vulnerabilityFindings']); // the retry runs the types that did not
+  });
+
+  it('429: the run PAUSES with a countdown (the shared budget waits a full window), then asks the same type again and goes on; nothing finished is lost', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { user } = setup(BULK, { extra: [bulkFail(429, { times: 1 }), bulkOk()] });
+    await connected();
+    await startBulk(user, { types: ['issues', 'configurationFindings'] });
+    const waiting = await screen.findByTestId('bulk-waiting');
+    expect(waiting).toHaveTextContent(/Waiting for the request limit: \d+ s/);
+    expect(mutateBudget.waitMs()).toBeGreaterThan(0);
+    for (let sec = 0; sec < 62; sec += 1) await act(async () => void vi.advanceTimersByTime(1000));
+    await bulkResults();
+    expect(asked()).toEqual(['issues', 'issues', 'configurationFindings']); // the 429, the repeat of the same type, the next type
+    expect(screen.queryByTestId('bulk-failed-types')).toBeNull();
+    expect(screen.queryByTestId('bulk-stopped')).toBeNull();
+  });
+
+  it('501 stops the WHOLE run (every other type would fail the same way): what finished is kept, the rest did not run', async () => {
+    const { user } = setup(BULK, { extra: [bulkOk({ times: 1 }), bulkFail(501, { times: 1 }), bulkOk()] });
+    await connected();
+    await startBulk(user);
+    const results = await bulkResults();
+    expect(asked()).toEqual(['issues', 'configurationFindings']); // two requests, no more
+    expect(within(results).getByTestId('bulk-stopped')).toHaveTextContent(T('scr.report-wiz-b.stopped.error', { reason: T('scr.api.err.wiz.notConfigured') }));
+    expect(within(results).getByTestId('bulk-failed-types').textContent).toContain('Configuration findings');
+    expect(within(results).getByTestId('bulk-failed-types').textContent).toContain('Malware findings'); // never run
+    expect(within(results).getByText(/3 findings across 1 query types/)).toBeInTheDocument(); // the first type is kept
+  });
+
+  it('decision D3: software supply chain is offered, labelled "not scoped", and narrowed in the browser to the subscription names Wiz resolved', async () => {
+    const { user } = setup(BULK, { extra: [bulkOk()] });
+    await connected();
+    expect(screen.getByText(T('scr.report-wiz-import.cap.unscoped'))).toBeInTheDocument();
+    await startBulk(user, { types: ['softwareSupplyChainFindings'] });
+    const results = await bulkResults();
+    expect(posts('bulk-fetch-single')[0]).toMatchObject({ queryType: 'softwareSupplyChainFindings' });
+    expect(within(results).getByTestId('bulk-narrowed-softwareSupplyChainFindings')).toHaveTextContent(T('scr.report-wiz-b.results.narrowed', { kept: 1, total: 3 }));
+    expect(within(results).getByText(/1 findings across 1 query types/)).toBeInTheDocument();
+  });
+
+  it('the excessive-access default is severity only: it is said so, and the request carries no status or severity of its own (the filter is fixed server side)', async () => {
+    const { user } = setup(BULK, { extra: [bulkOk()] });
+    await connected();
+    expect(screen.getByTestId('bulk-defaults-eapm')).toHaveTextContent(/severity only, no status filter/);
+    await startBulk(user, { types: ['excessiveAccessFindings'] });
+    await bulkResults();
+    const body = posts('bulk-fetch-single')[0] ?? {};
+    expect(body).toMatchObject({ queryType: 'excessiveAccessFindings' });
+    expect(body).not.toHaveProperty('status');
+    expect(body).not.toHaveProperty('severity');
+  });
+
+  it('counts come from classify: rule and built-in exclusions are counted, flagged and cannot be picked ("select all" skips them)', async () => {
+    const { user } = setup(BULK, { rules: rulesRoute([rule(1, 'title', 'Example finding 002')]), extra: [bulkOk()] });
+    await connected();
+    await startBulk(user, { types: ['excessiveAccessFindings'] });
+    const results = await bulkResults();
+    expect(within(results).getByTestId('bulk-exclusion-summary')).toHaveTextContent(`${T('scr.report-wiz-import.bulk.results.excluded', { count: 1 })} ${T('scr.report-wiz-import.bulk.results.excludedBuiltin', { count: 1 })}`);
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.expandAll') }));
+    const flagged = [...results.querySelectorAll<HTMLElement>('tr[data-excluded]')];
+    expect(flagged.map((tr) => tr.getAttribute('data-excluded')).sort()).toEqual(['builtin', 'rule']);
+    for (const tr of flagged) expect(within(tr).getByRole('checkbox')).toBeDisabled();
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
+    expect(within(results).getByRole('button', { name: 'Import 1 finding' })).toBeEnabled();
+  });
+
+  it('decision D1: while the rules failed to load the bulk import is blocked with a retry; the retry unblocks it', async () => {
+    const { user } = setup(BULK, { rules: [{ url: '/api/wizi/exclude-rules', status: 400, body: { error: 'x' }, times: 1 }, rulesRoute()], extra: [bulkOk()] });
+    await connected();
+    await waitFor(() => expect(screen.getByText(T('scr.report-wiz-a.rules.failed'))).toBeInTheDocument());
+    await startBulk(user, { types: ['issues'] });
+    const results = await bulkResults();
+    expect(within(results).getByTestId('bulk-rules-blocked')).toHaveTextContent(T('scr.report-wiz-a.rules.blockedFailedBody'));
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
+    expect(within(results).getByRole('button', { name: importButton })).toBeDisabled();
+    await user.click(within(within(results).getByText(T('scr.report-wiz-a.rules.blockedFailedTitle')).closest('[role="alert"]') as HTMLElement).getByRole('button', { name: T('scr.state.retry') }));
+    await waitFor(() => expect(screen.queryByTestId('bulk-rules-blocked')).toBeNull());
+    expect(within(results).getByRole('button', { name: importButton })).toBeEnabled();
+  });
+
+  it('a viewer cannot start a run (no request, a note says why)', async () => {
+    setup(BULK, { me: 'viewer', extra: [bulkOk()] });
+    await connected();
+    expect(screen.getByRole('button', { name: T('scr.report-wiz-import.bulk.run.start') })).toBeDisabled();
+    expect(within(document.querySelector('[data-mode="bulk"]') as HTMLElement).getByText(T('scr.report-wiz-import.viewerNote'))).toBeInTheDocument();
+    expect(posts('bulk-fetch-single')).toHaveLength(0);
+  });
+});
+
+/* ------------------------------------------------------------------ import: query path */
+describe('live import: filtered query, end to end into the report store', () => {
+  it('three issues land in the report with legacy-shaped fields, a rule key and the subscription; one toast says what happened and offers "go to the findings"', async () => {
+    const { user, router } = setup(QUERY);
+    await connected();
+    await typeScope(user, 'sub-001');
+    await importQuery(user);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(3));
+    const f = liveDoc().findings[0];
+    expect(f).toMatchObject({ title: 'Example finding 001', category: 'HSPM', severity: 'critical', _sourceSubscription: 'sub-001' });
+    expect(f?._ruleKey).toBe('issues|a015b001-0000-4000-8000-0000c0de0001');
+    expect(f?.id).toMatch(/^HSPM-\d+$/);
+    expect(f?._wizSourceId).toBeUndefined(); // the query path never stamped a source id
+    expect(await screen.findByText('Imported 3 findings')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: T('scr.report-wiz-c.toast.goToFindings') }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/report/findings'));
+  });
+
+  it('autosave stays byte-compatible with the legacy shape: the stored report has the legacy keys and no client-only fields', async () => {
+    const { user } = setup(QUERY);
+    await connected();
+    await typeScope(user, 'sub-001');
+    await importQuery(user, /Vulnerability findings/);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(3));
+    expect(liveDoc().flush()).toBe(true);
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEYS.autosave) ?? '{}') as { findings: Array<Record<string, unknown>>; meta: Record<string, unknown>; version: number };
+    expect(stored.version).toBe(1);
+    expect(stored.findings).toHaveLength(3);
+    for (const key of ['id', 'title', 'severity', 'category', 'description', 'impact', 'technical', 'policies', 'recs', 'priority', 'owner', 'evidence', 'exception', 'notes']) expect(stored.findings[0], key).toHaveProperty(key);
+    expect(stored.findings[0]).not.toHaveProperty('uid');
+    expect(stored.findings[0]).not.toHaveProperty('_wizSourceId');
+    expect(Object.keys(stored.meta)).toEqual(expect.arrayContaining(['client', 'subscriptionIds', 'cloud', 'keyTopics', 'reportDate']));
+    expect(Array.isArray(stored.findings[0]?.technical)).toBe(true);
+  });
+
+  it('the resource cap and the Reference line: 8 nodes of one rule become ONE finding with 5 resources, "and 3 more" and a Wiz link', async () => {
+    const base = (fixtureBody('wiz.issues.configurationFindings') as { configurationFindings: { nodes: Array<Record<string, unknown>> } }).configurationFindings.nodes[0] ?? {};
+    const nodes = Array.from({ length: 8 }, (_, i) => ({ ...base, id: `synthetic-node-${i}`, resource: { ...(base.resource as object), name: `example-resource-cap-${i}` } }));
+    const { user } = setup(QUERY, { extra: [issuesRoute({ body: { queryType: 'configurationFindings', configurationFindings: { nodes, totalCount: 8, pageInfo: { hasNextPage: false } } } })] });
+    await connected();
+    await importQuery(user, /Configuration findings/);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(1));
+    const technical = liveDoc().findings[0]?.technical ?? [];
+    const resourceLine = technical.find((l) => l.startsWith('Resource:')) ?? '';
+    expect(resourceLine.split(',')).toHaveLength(5);
+    expect(resourceLine).toContain('example-resource-cap-4');
+    expect(resourceLine).not.toContain('example-resource-cap-5');
+    expect(resourceLine).toMatch(/3\.\.\.$/);
+    expect(technical.some((l) => l.startsWith('Reference: https://'))).toBe(true);
+    expect(await screen.findByText('Imported 1 findings (7 more resources merged)')).toBeInTheDocument();
+  });
+
+  it('importing the same rows again creates no duplicate: each title is merged into its finding ("updated"), the report keeps one of each and no id changes', async () => {
+    const first = setup(QUERY);
+    await connected();
+    await importQuery(first.user);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(3));
+    const ids = liveDoc().findings.map((x) => x.id);
+    // a new visit to the page (the rows are not marked "imported" any more); the report itself is kept
+    first.view.unmount();
+    api.restore();
+    toast.dismiss();
+    const { user } = setup(QUERY);
+    await connected();
+    await importQuery(user);
+    expect(await screen.findByText('Imported 0 findings (3 findings updated)')).toBeInTheDocument();
+    expect(liveDoc().findings).toHaveLength(3);
+    expect(new Set(titles().map((x) => x.toLowerCase())).size).toBe(3);
+    expect(liveDoc().findings.map((x) => x.id)).toEqual(ids); // imports never renumber
+  });
+
+  it('the report store is written once per import (the commit, plus the stale-memory publication that follows it)', async () => {
+    const { user } = setup(QUERY);
+    await connected();
+    liveDoc().hydrate();
+    const rev = liveDoc().rev;
+    await importQuery(user);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(3));
+    expect(liveDoc().rev - rev).toBeLessThanOrEqual(2);
+  });
+
+  it('with an existing report the new findings are appended at the end and the existing ones are untouched', async () => {
+    seedExisting('HSPM-007', 'Existing finding');
+    const { user } = setup(QUERY);
+    await connected();
+    await importQuery(user);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(4));
+    expect(titles()[0]).toBe('Existing finding');
+    const ids = liveDoc().findings.map((f) => f.id);
+    expect(ids[0]).toBe('HSPM-007');
+    expect(new Set(ids).size).toBe(4); // every id unique
+  });
+
+  it('when every chosen node is already in the report nothing is written and the page says so', async () => {
+    const first = setup(BULK, { extra: [bulkOk()] });
+    await connected();
+    await startBulk(first.user, { types: ['issues'] });
+    await importBulk(first.user);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(3));
+    first.view.unmount();
+    api.restore();
+    toast.dismiss();
+    const { user } = setup(BULK, { extra: [bulkOk()] });
+    await connected();
+    await startBulk(user, { types: ['issues'] });
+    await importBulk(user);
+    expect(await screen.findByText(T('scr.report-wiz-c.nothing.skipped', { count: 3 }))).toBeInTheDocument();
+    expect(liveDoc().findings).toHaveLength(3);
+  });
+});
+
+/* ------------------------------------------------------------------ query vs bulk */
+describe('live import: query and bulk exclude exactly the same nodes', () => {
+  it('the same nodes under the same rules are flagged in both paths (built-in + title rule)', async () => {
+    const flagged = async (url: string, run: (user: User) => Promise<void>): Promise<string[]> => {
+      const { user, view } = setup(url, { rules: rulesRoute([rule(1, 'title', 'Example finding 002')]), extra: [bulkOk()] });
+      await connected();
+      await run(user);
+      const ids = [...document.querySelectorAll<HTMLElement>('tr[data-excluded]')].map((tr) => `${tr.getAttribute('data-row-id')}:${tr.getAttribute('data-excluded')}`).sort();
+      view.unmount();
+      api.restore();
+      return ids;
+    };
+    const viaQuery = await flagged(QUERY, async (user) => {
+      await pickType(user, /Excessive access findings/);
+      await user.click(fetchQuery());
+      await screen.findByTestId('query-exclusion-summary');
+    });
+    const viaBulk = await flagged(BULK, async (user) => {
+      await startBulk(user, { types: ['excessiveAccessFindings'] });
+      await user.click(within(await bulkResults()).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.expandAll') }));
+    });
+    expect(viaQuery).toHaveLength(2);
+    expect(viaBulk).toEqual(viaQuery);
+  });
+});
+
+/* ------------------------------------------------------------------ bulk import, start fresh, undo */
+describe('live import: bulk', () => {
+  it('imports the selected rows, keeps the source id in memory only (never in the autosave), and marks the rows imported', async () => {
+    const { user } = setup(BULK, { extra: [bulkOk()] });
+    await connected();
+    await startBulk(user, { types: ['issues', 'vulnerabilityFindings'] });
+    await importBulk(user);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(6));
+    expect(liveDoc().findings.every((f) => typeof f._wizSourceId === 'string')).toBe(true); // the in-session dedupe key
+    expect(liveDoc().flush()).toBe(true);
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEYS.autosave) ?? '{}') as { findings: Array<Record<string, unknown>> };
+    expect(stored.findings.some((f) => '_wizSourceId' in f)).toBe(false); // ... and never in the autosave (legacy)
+    expect(await screen.findByText('Imported 6 findings')).toBeInTheDocument();
+    const results = screen.getByTestId('bulk-results');
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.expandAll') }));
+    expect(within(results).getAllByText(T('scr.report-wiz-import.rows.imported')).length).toBe(6);
+  });
+
+  it('start fresh: replaced at COMMIT time, the old report is in backup_prev, the toast carries an Undo that brings it back', async () => {
+    seedExisting();
+    const { user } = setup(BULK, { extra: [bulkOk()] });
+    await connected();
+    await startFresh(user);
+    await bulkResults();
+    expect(titles()).toEqual(['Existing finding']); // the fetch does not touch the report
+    await importBulk(user);
+    await waitFor(() => expect(titles()).not.toContain('Existing finding'));
+    expect(titles()).toEqual(['Example finding 001', 'Example finding 002', 'Example finding 003']);
+    const backup = JSON.parse(localStorage.getItem(STORAGE_KEYS.backupPrev) ?? '{}') as { findings: Array<{ title: string }> };
+    expect(backup.findings.map((f) => f.title)).toEqual(['Existing finding']);
+    await user.click(await screen.findByRole('button', { name: T('scr.report-wiz-c.fresh.undo') }));
+    await waitFor(() => expect(titles()).toEqual(['Existing finding']));
+    expect(await screen.findByText(T('scr.report-wiz-c.fresh.undone'))).toBeInTheDocument();
+    const results = screen.getByTestId('bulk-results');
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.expandAll') }));
+    expect(within(results).queryAllByText(T('scr.report-wiz-import.rows.imported'))).toHaveLength(0); // the rows can be imported again
+  });
+
+  it('a start-fresh import replaces the report ONCE: the next import of the same results adds to it', async () => {
+    seedExisting();
+    const { user } = setup(BULK, { extra: [bulkOk()] });
+    await connected();
+    await startFresh(user);
+    const results = await bulkResults();
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.expandAll') }));
+    for (const [n, expected] of [
+      ['001', ['Example finding 001']],
+      ['002', ['Example finding 001', 'Example finding 002']],
+    ] as const) {
+      await user.click(within(results).getByRole('checkbox', { name: T('scr.report-wiz-import.rows.select', { title: `Example finding ${n}` }) }));
+      await user.click(within(results).getByRole('button', { name: 'Import 1 finding' }));
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Import 1 finding' }));
+      await waitFor(() => expect(titles()).toEqual(expected));
+    }
+  });
+
+  it('cancelling the confirm imports nothing', async () => {
+    const { user } = setup(BULK, { extra: [bulkOk()] });
+    await connected();
+    await startBulk(user, { types: ['issues'] });
+    const results = await bulkResults();
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
+    await user.click(within(results).getByRole('button', { name: importButton }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: T('common.cancel') }));
+    expect(liveDoc().findings).toHaveLength(0);
+  });
+});
+
+/* ------------------------------------------------------------------ by id */
+describe('live import: by id imports nothing but the finding', () => {
+  it('no filter, no template offer, no memory call, no rule key, no stale strip: just the finding', async () => {
+    setProduct();
+    const { user } = setup(BYID, { rules: rulesRoute([rule(1, 'title', 'Example finding')]), extra: [reply('wiz.find-by-id.single'), memoryRoute([memoryEntry('sub-001', 'example finding 001', 'excepted')]), consumeRoute] });
+    await connected();
+    await lookUp(user, 'a002b001-0000-4000-8000-0000c0de0001');
+    const list = await screen.findByTestId('byid-results');
+    await user.click(within(list).getByRole('button', { name: T('scr.report-wiz-import.byId.import') }));
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(1));
+    const f = liveDoc().findings[0];
+    expect(f?.title).toBe('Example finding 001'); // the rule that matches its title did not apply
+    expect(f?._ruleKey).toBeUndefined();
+    expect(f?._sourceSubscription).toBeUndefined();
+    expect(f?.exception.active).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.calls.filter((c) => c.path.includes('/memory'))).toHaveLength(0); // memory was never read or consumed
+    expect(liveDoc().ctx.unmatchedMemory).toBeNull();
+    expect(screen.queryByTestId('memory-panel')).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ smart templates */
+describe('live import: smart-template offer', () => {
+  it('previews BEFORE the commit (the report is still empty), applies to the chosen findings, never touches the title; cancel imports nothing', async () => {
+    const { user } = setup(QUERY);
+    await connected();
+    await importQuery(user, /Secret instances/);
+    const dialog = await screen.findByRole('dialog', { name: T('scr.report-wiz-import.tpl.title') });
+    expect(liveDoc().findings).toHaveLength(0);
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(dialog).getByTestId('tpl-before').textContent).not.toBe(within(dialog).getByTestId('tpl-after').textContent);
+    await user.click(within(dialog).getByRole('button', { name: T('common.cancel') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(liveDoc().findings).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: importButton }));
+    const again = await screen.findByRole('dialog', { name: T('scr.report-wiz-import.tpl.title') });
+    await user.click(within(again).getByRole('checkbox', { name: T('scr.report-wiz-import.tpl.apply', { title: 'Example finding 002' }) })); // switch the second one off
+    await user.click(within(again).getByRole('button', { name: T('scr.report-wiz-import.tpl.applyImport_one') }));
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(2));
+    const [one, two] = liveDoc().findings;
+    expect(one?.title).toBe('Example finding 001'); // the title is never rewritten
+    expect(two?.title).toBe('Example finding 002');
+    expect(one?.description).not.toBe(two?.description); // only the chosen one got the template text
+    expect(await screen.findByText(/\(1 with a smart template\)/)).toBeInTheDocument();
+  });
+
+  it('"import without applying templates" imports the Wiz text as it is', async () => {
+    const { user } = setup(QUERY);
+    await connected();
+    await importQuery(user, /Secret instances/);
+    const dialog = await screen.findByRole('dialog', { name: T('scr.report-wiz-import.tpl.title') });
+    const before = within(dialog).getAllByTestId('tpl-before');
+    expect(before).toHaveLength(1); // only the first row's preview is open
+    const wizText = before[0]?.textContent;
+    await user.click(within(dialog).getByRole('button', { name: T('scr.report-wiz-import.tpl.skip') }));
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(2));
+    expect(liveDoc().findings[0]?.description).toBe(wizText);
+  });
+});
+
+/* ------------------------------------------------------------------ product memory */
+describe('live import: product memory carry-forward', () => {
+  const sub = 'sub-001';
+  const entries = (): Array<[string, unknown]> => [
+    memoryEntry(sub, 'example finding 001', 'excepted'),
+    memoryEntry(sub, 'example finding 002', 'acknowledged'),
+    memoryEntry(sub, 'example finding 003', 'temp_excepted', { reason: '' }),
+    memoryEntry(sub, 'example finding 099', 'excepted', { rule_key: 'issues|a015b099-0000-4000-8000-0000c0de0099' }),
+  ];
+
+  it('marks exceptions, acknowledgements and the temporary flag on the NEW findings, consumes the temporary entry (marker `consumed`), publishes the stale entry', async () => {
+    setProduct();
+    const { user } = setup(QUERY, { extra: [memoryRoute(entries()), consumeRoute] });
+    await connected();
+    await typeScope(user, sub);
+    await importQuery(user);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(3));
+    const [a, b, c] = liveDoc().findings;
+    expect(a?.exception).toMatchObject({ active: true, reason: 'reason of example finding 001' });
+    expect(b?.exception).toMatchObject({ active: true, kind: 'acknowledge' });
+    expect(c?._wasTempActioned).toBe(true);
+    expect(c?.exception.active).toBe(false); // a temporary exception is for the previous report only: the finding stays active
+    // the temporary entry is consumed with the system marker, through the budget, in the background
+    await waitFor(() => expect(api.callsTo('DELETE', '/api/products/product-o/memory/entry')).toHaveLength(1));
+    const del = api.callsTo('DELETE', '/api/products/product-o/memory/entry')[0];
+    expect(del?.query.get('reason')).toBe('consumed');
+    expect(del?.body).toEqual({ subscription: sub, title: 'example finding 003' });
+    // the entry whose finding was not in the fetch is published for the stale strip
+    const stale = liveDoc().ctx.unmatchedMemory;
+    expect((stale?.entries as Array<{ title: string }>).map((e) => e.title)).toEqual(['example finding 099']);
+    expect(stale?.scope).toMatchObject({ type: 'single', productId: 'product-o', subscription: sub, queryType: 'issues' });
+    const panel = await screen.findByTestId('memory-panel');
+    expect(panel.querySelector('[data-memory-cell="matched"]')).toHaveTextContent('2');
+    expect(panel.querySelector('[data-memory-cell="temporary"]')).toHaveTextContent('1');
+    expect(panel.querySelector('[data-memory-cell="stale"]')).toHaveTextContent('1');
+    expect(await screen.findByText(T('scr.report-wiz-d.memory.toast', { count: 2 }))).toBeInTheDocument();
+  });
+
+  it('the stale guard: after a PARTIAL bulk run no entry is marked stale (the strip is cleared) and the panel says so', async () => {
+    setProduct();
+    liveDoc().setUnmatchedMemory([{ title: 'old stale entry', subscription: sub }], { productId: 'product-o' });
+    const { user } = setup(BULK, { extra: [memoryRoute([...entries(), memoryEntry(sub, 'example finding 098', 'excepted', { rule_key: 'configurationfindings|a01eb098' })]), consumeRoute, bulkOk({ times: 1 }), bulkFail(502, { times: 1 }), bulkOk()] });
+    await connected();
+    await startBulk(user, { types: ['issues', 'configurationFindings'] });
+    await importBulk(user);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(3));
+    expect(liveDoc().ctx.unmatchedMemory?.entries).toEqual([]);
+    expect(liveDoc().ctx.unmatchedMemory?.scope).toMatchObject({ type: 'bulk' });
+    expect(await screen.findByTestId('memory-stale-guard')).toBeInTheDocument();
+  });
+
+  it('a COMPLETE bulk run does mark entries stale', async () => {
+    setProduct();
+    const { user } = setup(BULK, { extra: [memoryRoute([...entries()]), consumeRoute, bulkOk()] });
+    await connected();
+    await startBulk(user, { types: ['issues'] });
+    await importBulk(user);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(3));
+    await waitFor(() => expect(liveDoc().ctx.unmatchedMemory).not.toBeNull());
+    expect((liveDoc().ctx.unmatchedMemory?.entries as Array<{ title: string }>).map((e) => e.title)).toEqual(['example finding 099']);
+    expect(screen.queryByTestId('memory-stale-guard')).toBeNull();
+  });
+
+  it('no product chosen: the import works and the panel says why memory was not applied (no memory request at all)', async () => {
+    const { user } = setup(QUERY, { extra: [memoryRoute(entries())] });
+    await connected();
+    await typeScope(user, sub);
+    await importQuery(user);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(3));
+    expect(await screen.findByTestId('memory-panel')).toHaveTextContent(T('scr.report-wiz-d.memory.skipped.noProduct'));
+    expect(api.calls.filter((c) => c.path.includes('/memory'))).toHaveLength(0);
+  });
+
+  it('memory that cannot be read does not stop the import', async () => {
+    setProduct();
+    const { user } = setup(QUERY, { extra: [{ url: '/api/products/product-o/memory', status: 500, body: { error: 'x' } }] });
+    await connected();
+    await typeScope(user, sub);
+    await importQuery(user);
+    await waitFor(() => expect(liveDoc().findings).toHaveLength(3));
+    expect(await screen.findByTestId('memory-panel')).toHaveTextContent(T('scr.report-wiz-d.memory.skipped.unavailable'));
+  });
+});
+
+/* ------------------------------------------------------------------ AI enrichment: opt-in */
+describe('live import: AI enrichment is opt-in', () => {
+  const aiOn: MockRoute = { url: '/api/health', body: fixtureBody('health.ai-on') };
+  const summarize = (over: Partial<MockRoute> = {}): MockRoute => ({ method: 'POST', url: '/api/summarize-remediation', body: { model: 'gemini-2.5-flash', summary: 'A short synthetic summary' }, ...over });
+  beforeEach(() => {
+    aiBudget.reset();
+    clearEnrichCache();
+  });
+
+  it('after an import the card OFFERS it and nothing is sent until the user presses the button; then each candidate gets one request and the summary lands in the report', async () => {
+    const { user } = setup(QUERY, { extra: [aiOn, summarize()] });
+    await connected();
+    await importQuery(user, /Vulnerability findings/);
+    const card = await screen.findByTestId('enrich-card');
+    expect(within(card).getByTestId('enrich-consent')).toHaveTextContent(/Gemini/);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(api.callsTo('POST', '/api/summarize-remediation')).toHaveLength(0); // nothing without the explicit start
+    await waitFor(() => expect(within(card).getByRole('button', { name: T('scr.report-wiz-import.enrich.start') })).toBeEnabled());
+    await user.click(within(card).getByRole('button', { name: T('scr.report-wiz-import.enrich.start') }));
+    await waitFor(() => expect(within(card).getByText('Enriched 3 findings')).toBeInTheDocument(), { timeout: 10_000 });
+    expect(api.callsTo('POST', '/api/summarize-remediation')).toHaveLength(3);
+    expect(liveDoc().findings.every((f) => f.recs[0]?.startsWith('\u{1F916} A short synthetic summary'))).toBe(true);
+    expect(liveDoc().findings[0]?.recs).toContain('Example text'); // the summary is added in front, nothing is removed
+  });
+
+  it('gated on the server: with AI off the start button is disabled with the reason', async () => {
+    const { user } = setup(QUERY, { extra: [summarize()] }); // liveRoutes' default health answer has ai_enabled: false
+    await connected();
+    await importQuery(user, /Vulnerability findings/);
+    const card = await screen.findByTestId('enrich-card');
+    await waitFor(() => expect(within(card).getByRole('button', { name: T('scr.report-wiz-import.enrich.start') })).toBeDisabled());
+    expect(within(card).getByTestId('enrich-consent')).toHaveTextContent(T('scr.report-wiz-import.enrich.off'));
+    expect(api.callsTo('POST', '/api/summarize-remediation')).toHaveLength(0);
+  });
+
+  it('"not now" closes the card and sends nothing; findings that only have the generic recommendation are not offered', async () => {
+    const { user } = setup(QUERY, { extra: [aiOn, summarize()] });
+    await connected();
+    await importQuery(user); // issues: the recommendation is the generic placeholder, nothing to summarise
+    await screen.findByText('Imported 3 findings');
+    expect(screen.queryByTestId('enrich-card')).toBeNull();
+    await importQuery(user, /Vulnerability findings/);
+    const card = await screen.findByTestId('enrich-card');
+    await user.click(within(card).getByRole('button', { name: T('scr.report-wiz-import.enrich.notNow') }));
+    expect(screen.queryByTestId('enrich-card')).toBeNull();
+    expect(api.callsTo('POST', '/api/summarize-remediation')).toHaveLength(0);
+  });
+
+  it('closing the card while it runs stops it: no further request is sent', async () => {
+    const { user } = setup(QUERY, { extra: [aiOn, summarize({ delayMs: 400 })] });
+    await connected();
+    await importQuery(user, /Vulnerability findings/);
+    const card = await screen.findByTestId('enrich-card');
+    await waitFor(() => expect(within(card).getByRole('button', { name: T('scr.report-wiz-import.enrich.start') })).toBeEnabled());
+    await user.click(within(card).getByRole('button', { name: T('scr.report-wiz-import.enrich.start') }));
+    await waitFor(() => expect(api.callsTo('POST', '/api/summarize-remediation')).toHaveLength(1));
+    await user.click(within(card).getByRole('button', { name: T('scr.report-wiz-import.enrich.dismiss') }));
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(api.callsTo('POST', '/api/summarize-remediation').length).toBeLessThanOrEqual(1);
+    expect(screen.queryByTestId('enrich-card')).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ auto-fill */
+describe('live import: auto-fill of the report details', () => {
+  it('after a query fetch with an EMPTY client the banner offers client (the typed subscription), cloud and topics; accepting fills only empty fields', async () => {
+    liveDoc().hydrate();
+    liveDoc().setMeta({ cloud: 'Kept cloud' }); // not empty: must survive
+    const { user } = setup(QUERY);
+    await connected();
+    await typeScope(user, 'sub-001');
+    await pickType(user, /Configuration findings/);
+    await user.click(fetchQuery());
+    const banner = await screen.findByTestId('autofill-banner');
+    expect(banner).toHaveTextContent('Client: sub-001');
+    await user.click(screen.getByRole('button', { name: T('scr.report-wiz-d.autofill.accept') }));
+    const meta = liveDoc().meta;
+    expect(meta.client).toBe('sub-001');
+    expect(meta.cloud).toBe('Kept cloud'); // never overwritten
+    expect(meta.keyTopics).toBe('תצורת ענן (CSPM)');
+    expect(meta.reportDate).not.toBe('');
+    expect(screen.queryByTestId('autofill-banner')).toBeNull();
+  });
+
+  it('is offered after a bulk run too (client = the external ids the server resolved), and "not now" writes nothing', async () => {
+    const { user } = setup(BULK, { extra: [bulkOk()] });
+    await connected();
+    await startBulk(user, { types: ['issues'] });
+    const banner = await screen.findByTestId('autofill-banner');
+    expect(banner).toHaveTextContent('Client: ext-001');
+    await user.click(screen.getByRole('button', { name: T('scr.report-wiz-d.autofill.dismiss') }));
+    expect(liveDoc().meta.client).toBe('');
+    expect(screen.queryByTestId('autofill-banner')).toBeNull();
+  });
+
+  it('is NOT offered when the report already has a client', async () => {
+    liveDoc().hydrate();
+    liveDoc().setMeta({ client: 'Acme' });
+    const { user } = setup(QUERY);
+    await connected();
+    await user.click(fetchQuery());
+    await screen.findByTestId('query-exclusion-summary');
+    expect(screen.queryByTestId('autofill-banner')).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ viewer, he + en */
+describe('live import: viewer and both languages', () => {
+  it('a viewer cannot fetch or import anything: no POST at all, the report stays empty', async () => {
+    setup(QUERY, { me: 'viewer' });
+    await connected();
+    expect(fetchQuery()).toBeDisabled();
+    expect(liveDoc().findings).toHaveLength(0);
+    expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it.each(['he', 'en'] as const)('%s: a bulk run, its summary and the import toast read in the page language', async (lang) => {
+    act(() => usePrefs.setState({ lang }));
+    initPrefs();
+    const TT = tl(lang);
+    const { user } = setup(BULK, { extra: [bulkOk()] });
+    await screen.findByText(TT('scr.report-wiz-import.conn.connected'));
+    await startBulk(user, { types: 'all', lang });
+    const results = await bulkResults();
+    const importName = escapeRegExp(translatePlural(lang, 'scr.report-wiz-import.results.importSelected', 7));
+    await user.click(within(results).getByRole('button', { name: TT('scr.report-wiz-import.bulk.results.selectAll') }));
+    await user.click(within(results).getByRole('button', { name: importName }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: importName }));
+    // secrets, excessive access and end of life fit a smart template: the offer comes first, "import without applying templates"
+    const offer = await screen.findByRole('dialog', { name: TT('scr.report-wiz-import.tpl.title') });
+    await user.click(within(offer).getByRole('button', { name: TT('scr.report-wiz-import.tpl.skip') }));
+    await waitFor(() => expect(liveDoc().findings.length).toBeGreaterThan(10));
+    const toastName = escapeRegExp(TT('scr.report-wiz-c.toast.imported', { count: 7 }).replace(/ \(.*$/, ''));
+    expect(await screen.findByText((text) => toastName.test(text.replace(/ \(.*$/, '')))).toBeInTheDocument();
+    expect(document.documentElement.getAttribute('dir')).toBe(lang === 'he' ? 'rtl' : 'ltr');
   });
 });

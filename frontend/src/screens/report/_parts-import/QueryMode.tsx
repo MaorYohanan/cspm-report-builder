@@ -89,8 +89,11 @@ export function QueryMode({ startEmpty = false }: { startEmpty?: boolean }) {
         { signal: controller.signal, onWait: (ms) => mine === request.current && setWaitMs(ms) },
       );
       if (mine !== request.current) return;
-      setFetched({ typeId, items: itemsOf(typeId, result.nodes), unresolved: result.unresolvedScope, hasNextPage: result.hasNextPage });
-      wiz.setResolved(resolvedFor(wiz.scope, null, result.unresolvedScope));
+      const items = itemsOf(typeId, result.nodes);
+      setFetched({ typeId, items, unresolved: result.unresolvedScope, hasNextPage: result.hasNextPage });
+      const resolved = resolvedFor(wiz.scope, null, result.unresolvedScope);
+      wiz.setResolved(resolved);
+      wiz.fetched({ path: 'query', items, resolved: null });
     } catch (e) {
       if (mine !== request.current || controller.signal.aborted) return;
       setError(e);

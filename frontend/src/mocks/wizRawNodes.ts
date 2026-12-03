@@ -25,6 +25,9 @@ const ENTITY_TYPE_BY_CATEGORY: Record<string, string> = {
   VULN: 'VIRTUAL_MACHINE',
 };
 
+/** A synthetic remediation text: real rules carry one, so a built finding gets real recommendations (and the AI enrichment has something to summarise). */
+const REMEDIATION = 'Review the configuration of the affected resource and restrict access to the intended principals only.';
+
 const detail = (row: WizRow, key: string): string => row.details.find((d) => d.key === key)?.value ?? '';
 const POD_PROVIDER = (ns: string, name: string): string => `https://container.googleapis.com/v1/projects/example-project/locations/region-1/clusters/example-cluster/pod/${ns}/${name}`;
 
@@ -45,13 +48,13 @@ export function rowToNode(row: WizRow): WizNode {
     ...(region ? { region } : {}),
     ...extra,
   });
-  const rule = (extra: WizNode = {}): WizNode => ({ id: row.ruleId, name: row.title, shortId: row.shortId, ...extra });
+  const rule = (extra: WizNode = {}): WizNode => ({ id: row.ruleId, name: row.title, shortId: row.shortId, remediationInstructions: REMEDIATION, ...extra });
 
   switch (row.typeId) {
     case 'issues':
       return {
         ...base,
-        sourceRules: [{ id: row.ruleId, name: row.title }],
+        sourceRules: [{ id: row.ruleId, name: row.title, remediationInstructions: REMEDIATION }],
         description: row.title,
         createdAt: created,
         entitySnapshot: {

@@ -54,6 +54,7 @@ export const LIVE_WIRED: ReadonlySet<string> = new Set<string>([
   'report-details',
   'report-findings',
   'report-finding-edit',
+  'report-wiz-import',
 ]);
 
 const PARAM_RE = /:(\w+)/g;

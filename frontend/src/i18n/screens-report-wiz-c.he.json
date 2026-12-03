@@ -1,1 +1,17 @@
-{}
+{
+  "scr.report-wiz-c.blocked": "הייבוא חסום עד שכללי הסינון ייטענו.",
+  "scr.report-wiz-c.toast.imported": "יובאו {count} ממצאים",
+  "scr.report-wiz-c.toast.consolidated": "({count} משאבים נוספים אוחדו)",
+  "scr.report-wiz-c.toast.updated": "({count} ממצאים עודכנו)",
+  "scr.report-wiz-c.toast.skipped": "({count} כפולים דולגו)",
+  "scr.report-wiz-c.toast.templates": "({count} עם תבנית חכמה)",
+  "scr.report-wiz-c.toast.filtered": "({builtin} הוחרגו על ידי הסינון המובנה, {rule} על ידי הכללים שלכם)",
+  "scr.report-wiz-c.toast.goToFindings": "מעבר לממצאים",
+  "scr.report-wiz-c.nothing.skipped": "אין מה לייבא: {count} הממצאים שנבחרו כבר נמצאים בדוח.",
+  "scr.report-wiz-c.nothing.filtered": "לא יובא דבר: כל הממצאים שנבחרו מוחרגים על ידי הסינון המובנה או על ידי הכללים שלכם.",
+  "scr.report-wiz-c.nothing.empty": "לא נבחרו ממצאים לייבוא.",
+  "scr.report-wiz-c.error.build": "לא ניתן היה להכין את הייבוא. הדוח לא שונה.",
+  "scr.report-wiz-c.fresh.done": "הדוח הוחלף: {count} ממצאים קודמים הוסרו.",
+  "scr.report-wiz-c.fresh.undo": "ביטול הפעולה",
+  "scr.report-wiz-c.fresh.undone": "הדוח הקודם שוחזר."
+}

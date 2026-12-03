@@ -1,1 +1,16 @@
-{}
+{
+  "scr.report-wiz-b.cap.unscopedHint": "Wiz has no subscription field for this type: it returns the whole tenant. The results are narrowed in the browser to the subscription names Wiz resolved for your subscription.",
+  "scr.report-wiz-b.defaults.eapm": "Excessive access: severity only, no status filter (the findings are open by nature).",
+  "scr.report-wiz-b.running.cancel": "Cancel the run",
+  "scr.report-wiz-b.running.stage": "Stage {step} of {total}: {type}",
+  "scr.report-wiz-b.running.waiting": "Waiting for the request limit: {seconds} s. The run continues by itself.",
+  "scr.report-wiz-b.running.waitingTitle": "Paused for the request limit",
+  "scr.report-wiz-b.stopped.cancelledTitle": "The run was cancelled",
+  "scr.report-wiz-b.stopped.cancelled": "{done} of {total} query types were fetched and are kept below; the others did not run.",
+  "scr.report-wiz-b.stopped.errorTitle": "The run stopped",
+  "scr.report-wiz-b.stopped.error": "{reason}. The query types fetched before it are kept below; the others did not run.",
+  "scr.report-wiz-b.results.notRunCard": "Not run",
+  "scr.report-wiz-b.results.narrowed": "Wiz cannot scope this type to a subscription: {kept} of {total} findings belong to the chosen subscription and are shown.",
+  "scr.report-wiz-b.toast.cancelled": "The run was cancelled after {done} of {total} query types",
+  "scr.report-wiz-b.toast.stopped": "The run stopped: {reason}"
+}

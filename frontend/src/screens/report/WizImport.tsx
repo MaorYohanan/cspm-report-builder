@@ -1,23 +1,28 @@
-import { useCallback, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useDataMode } from '../../api/dataMode';
+import { useHrefFor } from '../../app/hrefFor';
+import { useAiCapabilities } from '../../data/ai';
 import { useFilterRules } from '../../data/filterRules';
+import { useReportDoc, useReportDocStore } from '../../data/report/hooks';
 import { useWizActions, useWizSubscriptions, wizErrorMessageKey } from '../../data/wiz';
 import { useI18n } from '../../i18n';
 import { Skeleton } from '../../kit/data';
 import { SegmentedControl } from '../../kit/forms';
 import { Icon } from '../../kit/layout';
 import { promptText, toast } from '../../kit/overlays';
+import { todayDDMMYYYY } from '../../lib/report/defaults';
 import { canIgnoreInWiz } from '../../lib/wiz/rowView';
 import type { WizResolvedSubscription, WizRowView } from '../../lib/wiz/types';
 import { ReportLayout } from '../_layouts';
 import { StateGate, useScreenState } from '../_lib';
+import { autoFillPatch, buildAutoFill, shouldOfferAutoFill, type AutoFillData } from './_parts-import/autofill';
 import { BulkMode } from './_parts-import/BulkMode';
 import { ByIdMode } from './_parts-import/ByIdMode';
 import { CommonBar, ConnectionBanner } from './_parts-import/CommonBar';
 import { useWizConnection } from './_parts-import/connection';
 import { WizContext, type WizLiveCtx } from './_parts-import/ctx';
-import { EnrichmentCard, MemoryPanel, TemplateOfferDialog } from './_parts-import/ImportFlow';
+import { AutoFillBanner, EnrichmentCard, MemoryPanel, TemplateOfferDialog } from './_parts-import/ImportFlow';
 import { withMockOutcomes } from './_parts-import/mockHooks';
 import { useFindingsRailSections } from './_parts/useFindingsRailSections';
 import { QueryMode } from './_parts-import/QueryMode';
@@ -50,13 +55,19 @@ function WizSkeleton() {
  * the design hooks ?wiz= (connection state) and ?fetch=error (the first query / lookup fails).
  *
  * It provides the LIVE contract (`WizLiveCtx`, see `_parts-import/ctx.ts`) to every mode: the same screen components run on the mock source (synthetic raw nodes)
- * and on the real routes. Package S1 owns the connection, the scope, the rules gate, the query and by-id modes, ignore-in-Wiz; the bulk mode and the import flow
- * (still the fixture-era ones, bridged by `legacyBridge.ts`) are rewritten by package S2.
+ * and on the real routes. S1 owns the connection, the scope, the rules gate, the query and by-id modes and ignore-in-Wiz; S2 the bulk runner, the import flow (`useImportFlow`:
+ * pipeline, smart-template offer, product memory, ONE store commit, opt-in AI enrichment) and the auto-fill banner. Everything an import writes goes into the report store of
+ * the current data mode (the mock instance in mock mode), so the live page never touches fixtures.
  */
 export function WizImport() {
   const { t } = useI18n();
   const { canWrite, isEmpty } = useScreenState();
   const live = useDataMode() === 'live';
+  const navigate = useNavigate();
+  const href = useHrefFor();
+  const reportStore = useReportDocStore();
+  const reportClient = useReportDoc((s) => s.meta.client);
+  useAiCapabilities(); // the AI flag of /api/health gates the opt-in enrichment card
   const retry = useRetry();
   const [search, setSearch] = useSearchParams();
   const rawMode = search.get('mode');
@@ -82,6 +93,10 @@ export function WizImport() {
     setScopeState(next);
     setResolvedState(null); // what the server resolved belonged to the previous text
   }, []);
+  const scopeRef = useRef(scope);
+  useEffect(() => {
+    scopeRef.current = scope;
+  }, [scope]);
 
   const [imported, setImported] = useState<ReadonlySet<string>>(new Set());
   const [ignored, setIgnored] = useState<ReadonlySet<string>>(new Set());
@@ -93,10 +108,44 @@ export function WizImport() {
 
   const { actions: liveActions } = useWizActions();
   const fetchHook = search.get('fetch');
-  const actions = useMemo(() => (live ? liveActions : withMockOutcomes(liveActions, fetchHook)), [live, liveActions, fetchHook]);
+  const bulkHook = search.get('bulk');
+  const actions = useMemo(() => (live ? liveActions : withMockOutcomes(liveActions, { fetch: fetchHook, bulk: bulkHook })), [live, liveActions, fetchHook, bulkHook]);
 
   const railSections = useFindingsRailSections();
-  const flow = useImportFlow({ onImported: (rows) => setImported((prev) => new Set([...prev, ...rows.map((r) => r.id)])) });
+  const flow = useImportFlow({
+    canWrite,
+    rules,
+    scope,
+    resolved,
+    onImported: (ids) => setImported((prev) => new Set([...prev, ...ids])),
+    onUndone: (ids) => setImported((prev) => new Set([...prev].filter((id) => !ids.includes(id)))),
+    goToFindings: () => navigate(href('report-findings')),
+  });
+
+  // Auto-fill of the report details (legacy banner): offered after a fetch, only while the report client is empty; only EMPTY fields are written, after the user accepts.
+  const [autofill, setAutofill] = useState<AutoFillData | null>(null);
+  const fetched = useCallback<WizLiveCtx['fetched']>(
+    (info) => {
+      if (!canWrite) return;
+      reportStore.getState().hydrate();
+      if (!shouldOfferAutoFill(reportStore.getState().meta)) {
+        setAutofill(null);
+        return;
+      }
+      setAutofill(buildAutoFill({ path: info.path, items: info.items, subscriptionText: scopeRef.current?.subscription ?? '', resolved: info.resolved }));
+    },
+    [canWrite, reportStore],
+  );
+  const acceptAutofill = () => {
+    if (!autofill) return;
+    const state = reportStore.getState();
+    const patch = autoFillPatch(state.meta, autofill, todayDDMMYYYY());
+    if (Object.keys(patch).length > 0) {
+      state.setMeta(patch);
+      toast.success(t('scr.report-wiz-d.autofill.done'));
+    }
+    setAutofill(null);
+  };
 
   const ignoreRow = async (row: WizRowView): Promise<void> => {
     if (!canIgnoreInWiz(row.typeId)) return; // the registry decides (never network exposures or malware)
@@ -138,6 +187,7 @@ export function WizImport() {
     resolved,
     setResolved: setResolvedState,
     actions,
+    fetched,
   };
 
   const setMode = (next: string) =>
@@ -177,6 +227,7 @@ export function WizImport() {
               }
             />
             <ConnectionBanner connection={connection} />
+            <AutoFillBanner data={reportClient.trim() === '' ? autofill : null} onAccept={acceptAutofill} onDismiss={() => setAutofill(null)} />
 
             {/* All three modes stay mounted so their inputs, results and selection survive a mode switch. */}
             <div hidden={mode !== 'bulk'} data-mode="bulk">
@@ -191,7 +242,7 @@ export function WizImport() {
 
             <MemoryPanel report={flow.memory} />
           </div>
-          <TemplateOfferDialog offer={flow.offer} onApply={(rows, applied) => flow.commit(rows, applied)} onCancel={flow.cancelOffer} />
+          <TemplateOfferDialog offer={flow.offer} onAnswer={flow.answerOffer} />
           <EnrichmentCard state={flow.enrich} onStart={flow.startEnrich} onClose={flow.closeEnrich} />
         </WizContext.Provider>
       </StateGate>

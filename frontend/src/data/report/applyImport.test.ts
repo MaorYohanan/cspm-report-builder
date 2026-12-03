@@ -54,6 +54,16 @@ describe('applyImport: one mutate', () => {
     expect(stored(storage).findings).toHaveLength(6);
   });
 
+  it('the placeholder id of the builders `<CATEGORY>-NEW` becomes the next free number of the category (legacy generateNextId), in order, after every existing finding', () => {
+    const store = make(memoryStorage({ [STORAGE_KEYS.autosave]: three() }));
+    store.getState().hydrate();
+    const r = store.getState().applyImport(plan({ created: [raw('CSPM-NEW'), raw('VULN-NEW', { category: 'VULN' }), raw('CSPM-NEW', { title: 'Example finding twin' })] }));
+    expect(r.added.map((f) => f.id)).toEqual(['CSPM-004', 'VULN-001', 'CSPM-005']);
+    const fresh = make(null);
+    fresh.getState().hydrate();
+    expect(fresh.getState().applyImport(plan({ replaceAll: true, created: [raw('EAPM-NEW', { category: 'EAPM' }), raw('EAPM-NEW', { category: 'EAPM' })] })).added.map((f) => f.id)).toEqual(['EAPM-001', 'EAPM-002']); // start fresh numbers from 1
+  });
+
   it('updates keep the uid and the local notes; untouched findings keep their object identity; removals drop the merged-away finding', () => {
     const store = make(memoryStorage({ [STORAGE_KEYS.autosave]: three() }));
     store.getState().hydrate();

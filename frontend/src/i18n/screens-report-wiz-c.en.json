@@ -1,1 +1,17 @@
-{}
+{
+  "scr.report-wiz-c.blocked": "Importing is blocked until the filter rules are loaded.",
+  "scr.report-wiz-c.toast.imported": "Imported {count} findings",
+  "scr.report-wiz-c.toast.consolidated": "({count} more resources merged)",
+  "scr.report-wiz-c.toast.updated": "({count} findings updated)",
+  "scr.report-wiz-c.toast.skipped": "({count} duplicates skipped)",
+  "scr.report-wiz-c.toast.templates": "({count} with a smart template)",
+  "scr.report-wiz-c.toast.filtered": "({builtin} excluded by the built-in filter, {rule} by your rules)",
+  "scr.report-wiz-c.toast.goToFindings": "Go to the findings",
+  "scr.report-wiz-c.nothing.skipped": "Nothing new to import: the {count} selected findings are already in the report.",
+  "scr.report-wiz-c.nothing.filtered": "Nothing was imported: every selected finding is excluded by the built-in filter or your rules.",
+  "scr.report-wiz-c.nothing.empty": "No findings were selected for import.",
+  "scr.report-wiz-c.error.build": "The import could not be prepared. The report was not changed.",
+  "scr.report-wiz-c.fresh.done": "The report was replaced: {count} earlier findings were removed.",
+  "scr.report-wiz-c.fresh.undo": "Undo",
+  "scr.report-wiz-c.fresh.undone": "The earlier report was restored."
+}

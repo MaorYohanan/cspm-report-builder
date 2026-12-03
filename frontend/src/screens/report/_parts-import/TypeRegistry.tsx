@@ -2,8 +2,8 @@ import { useI18n } from '../../../i18n';
 import { Badge, Card, CategoryBadge } from '../../../kit/data';
 import { Checkbox } from '../../../kit/forms';
 import { cx } from '../../../kit/shared/cx';
-import { WIZ_QUERY_TYPES, loc, wizTypesFor, type WizQueryType, type WizQueryTypeId } from '../../../mocks';
-import { WIZ_UNSCOPED } from '../../../mocks/wiz';
+import { WIZ_QUERY_TYPES, WIZ_UNSCOPED, wizTypesFor } from '../../../lib/wiz/registry';
+import type { WizQueryType, WizQueryTypeId } from '../../../lib/wiz/types';
 
 /** Capability tags of one registry entry (the same flags the other modes read). Missing capabilities are flagged in amber. */
 export function CapabilityTags({ type }: { type: WizQueryType }) {
@@ -13,7 +13,7 @@ export function CapabilityTags({ type }: { type: WizQueryType }) {
       {type.ignoreInWiz ? <Badge tone="neutral">{t('scr.report-wiz-import.cap.ignore')}</Badge> : <Badge tone="warning">{t('scr.report-wiz-import.cap.noIgnore')}</Badge>}
       {!type.findById && <Badge tone="warning">{t('scr.report-wiz-import.cap.noById')}</Badge>}
       {type.supportsPath && <Badge tone="neutral">{t('scr.report-wiz-import.cap.path')}</Badge>}
-      {WIZ_UNSCOPED.has(type.id) && <Badge tone="warning" title={t('scr.report-wiz-import.cap.unscopedHint')}>{t('scr.report-wiz-import.cap.unscoped')}</Badge>}
+      {WIZ_UNSCOPED.has(type.id) && <Badge tone="warning" title={t('scr.report-wiz-b.cap.unscopedHint')}>{t('scr.report-wiz-import.cap.unscoped')}</Badge>}
     </span>
   );
 }
@@ -27,6 +27,7 @@ interface TypeRegistryProps {
 /**
  * Bulk query-type selector. The list comes from the single Wiz registry (gap G5): a type that is not available in bulk
  * is shown disabled with the reason instead of being silently missing, so the three modes can never drift apart.
+ * Software supply chain is offered in "All" like every other type, labelled "not scoped by Wiz" (decision D3): the results are narrowed in the browser.
  */
 export function TypeRegistry({ selected, onChange, disabled }: TypeRegistryProps) {
   const { t, n, lang } = useI18n();
@@ -62,7 +63,7 @@ export function TypeRegistry({ selected, onChange, disabled }: TypeRegistryProps
                 label={
                   <span className="flex items-center gap-2">
                     <CategoryBadge code={x.category} />
-                    <span className="font-medium">{loc(x.label, lang)}</span>
+                    <span className="font-medium">{x.label[lang]}</span>
                   </span>
                 }
                 description={can ? <CapabilityTags type={x} /> : <span className="text-dimmed">{t('scr.report-wiz-import.types.notBulk')}</span>}

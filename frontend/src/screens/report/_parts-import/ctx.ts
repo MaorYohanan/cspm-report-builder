@@ -2,7 +2,6 @@ import { createContext, useContext } from 'react';
 import type { WizScopeInput } from '../../../api/domain';
 import type { WizActions } from '../../../data/wiz';
 import type { ImportPath, WizItem, WizQueryTypeId, WizResolvedSubscription, WizRowView, WizRuleInput } from '../../../lib/wiz/types';
-import type { WizRow, WizScope } from '../../../mocks/ext-import-export';
 
 /** Where a batch of rows comes from: the three legacy import paths do not behave alike (by-id skips every filter). */
 export type ImportSource = ImportPath;
@@ -17,15 +16,15 @@ export interface ImportOptions {
   complete?: boolean;
   /** Query path (additive, S1): EVERY node the fetch returned, not only the chosen ones: `ImportInput.seen` (memory carry-forward counts them as seen). */
   seen?: readonly WizItem[];
+  /** Bulk "start fresh" (decision D5): the report is replaced AT COMMIT TIME (`ImportPlan.replaceAll`: a backup is taken and the success toast offers an Undo). */
+  replaceAll?: boolean;
 }
 
 /**
- * What every Wiz-import mode needs from the page: permissions, connection, scope, and the shared import/ignore actions.
- *
- * Generic so the SAME contract serves both worlds: the defaults are the fixture-era types (`WizRow`, mock `WizScope`: the bulk screen still uses them until package S2
- * rewrites it, see `legacyBridge.ts`); the live contract below (`WizLiveCtx`: derived `WizRowView`, the account-id aware `WizScopeInput`) is what `useWiz` provides.
+ * What every Wiz-import mode needs from the page: permissions, connection, scope, and the shared import/ignore actions. The rows are the derived `WizRowView`s,
+ * the scope is the account-id aware `WizScopeInput` (the same contract in mock and live mode).
  */
-export interface WizCtx<Row extends { id: string } = WizRow, Scope = WizScope> {
+export interface WizCtx<Row extends { id: string } = WizRowView, Scope = WizScopeInput> {
   canWrite: boolean;
   /** false while Wiz is unreachable, rate-limited or not configured: fetch and import controls are disabled. */
   connected: boolean;
@@ -37,9 +36,9 @@ export interface WizCtx<Row extends { id: string } = WizRow, Scope = WizScope> {
   ignored: ReadonlySet<string>;
   /**
    * Starts the import flow for these rows. Bulk and query run the smart-template offer and the product-memory carry-forward;
-   * by-id imports directly (legacy: no templates, no memory, no filter, no duplicate merge).
+   * by-id imports directly (legacy: no templates, no memory, no filter, no duplicate merge). Resolves true when the report was changed (false: cancelled, refused or nothing to import).
    */
-  importRows: (rows: readonly Row[], options: ImportOptions) => void;
+  importRows: (rows: readonly Row[], options: ImportOptions) => Promise<boolean>;
   /** Asks (with an optional reason), then marks the row as ignored in Wiz. */
   ignoreRow: (row: Row) => Promise<void>;
 }
@@ -60,6 +59,11 @@ export type WizLiveCtx = WizCtx<WizRowView, WizScopeInput> & {
   resolved: WizResolvedSubscription | null;
   setResolved: (resolved: WizResolvedSubscription | null) => void;
   actions: WizActions;
+  /**
+   * A fetch finished (S2, additive): the query screen calls it after each fetch, the bulk screen after a run. The page uses it to offer the auto-fill of the report details
+   * (`autofill.ts`: only while the report client is empty). `resolved` is what the server resolved the subscription text to (bulk), null for a query.
+   */
+  fetched: (info: { path: 'query' | 'bulk'; items: readonly WizItem[]; resolved: WizResolvedSubscription | null }) => void;
 };
 
 export const WizContext = createContext<WizLiveCtx | null>(null);

@@ -1,1 +1,4 @@
-{}
+{
+  "scr.report-wiz-e.enrich.stopped": "Enrichment stopped after {done} of {total} findings: {reason}",
+  "scr.report-wiz-e.enrich.waiting": "Waiting {seconds} s before the next request."
+}

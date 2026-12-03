@@ -1,1 +1,19 @@
-{}
+{
+  "scr.report-wiz-d.memory.matched": "החלטות ששוחזרו",
+  "scr.report-wiz-d.memory.loose": "התאמה חלקית",
+  "scr.report-wiz-d.memory.temp": "זמניות, מסומנות",
+  "scr.report-wiz-d.memory.stale": "רשומות ללא ממצא",
+  "scr.report-wiz-d.memory.next": "{loose} ממצאים בהתאמה חלקית ו-{stale} רשומות זיכרון ללא ממצא ממתינים להחלטה בשלב הממצאים.",
+  "scr.report-wiz-d.memory.toast": "זיכרון המוצר שחזר {count} החלטות קודמות",
+  "scr.report-wiz-d.memory.skipped.noProduct": "לא נבחר מוצר לדוח הזה, ולכן זיכרון המוצר לא הופעל. בחרו מוצר בפרטי הדוח.",
+  "scr.report-wiz-d.memory.skipped.noSubscription": "שדה המנוי היה ריק, ולכן זיכרון המוצר לא הופעל.",
+  "scr.report-wiz-d.memory.skipped.unavailable": "לא ניתן היה לקרוא את זיכרון המוצר. הממצאים יובאו בלעדיו.",
+  "scr.report-wiz-d.autofill.title": "זוהו פרטי דוח",
+  "scr.report-wiz-d.autofill.body": "Wiz החזיר פרטים שעדיין חסרים בדוח: {parts}. רק שדות ריקים יתמלאו.",
+  "scr.report-wiz-d.autofill.client": "לקוח: {name}",
+  "scr.report-wiz-d.autofill.cloud": "ענן: {name}",
+  "scr.report-wiz-d.autofill.topics": "נושאים: {count}",
+  "scr.report-wiz-d.autofill.accept": "מילוי השדות הריקים",
+  "scr.report-wiz-d.autofill.dismiss": "לא עכשיו",
+  "scr.report-wiz-d.autofill.done": "פרטי הדוח מולאו."
+}

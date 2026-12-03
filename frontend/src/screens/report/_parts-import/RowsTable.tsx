@@ -1,17 +1,15 @@
-import { useMemo } from 'react';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { Badge, SeverityBadge } from '../../../kit/data';
 import { Button, Checkbox } from '../../../kit/forms';
 import { canIgnoreInWiz } from '../../../lib/wiz/rowView';
-import type { WizDetail } from '../../../lib/wiz/types';
+import type { WizDetail, WizRowView } from '../../../lib/wiz/types';
 import { useSelectable, useWiz } from './ctx';
-import { asRowView, type WizRowLike } from './legacyBridge';
 import { KNOWN_RESULTS, statusText } from './rowText';
 import { Glyph } from './shared/icons';
 
 interface RowsTableProps {
-  /** Derived rows. (The bulk screen still passes fixture rows until package S2 rewrites it: `legacyBridge.ts` maps them.) */
-  rows: readonly WizRowLike[];
+  /** Derived rows (`lib/wiz/rowView`): the exclusion flag was set by `classify` with the active rules. */
+  rows: readonly WizRowView[];
   selected: ReadonlySet<string>;
   onSelectedChange: (next: ReadonlySet<string>) => void;
   ariaLabel: string;
@@ -49,10 +47,9 @@ export function DetailLine({ details, ruleId }: { details: readonly WizDetail[];
  * `ignoreInWiz` (never networkExposures or malware): the capability is read from the registry, not hard-coded here.
  * A row the built-in filter or an active rule excludes is shown dimmed with the reason and cannot be picked.
  */
-export function RowsTable({ rows: given, selected, onSelectedChange, ariaLabel, className, byId = false }: RowsTableProps) {
+export function RowsTable({ rows, selected, onSelectedChange, ariaLabel, className, byId = false }: RowsTableProps) {
   const { t } = useI18n();
   const { canWrite, connected, imported, ignored, ignoreRow } = useWiz();
-  const rows = useMemo(() => given.map(asRowView), [given]);
   const selectable = useSelectable({ byId });
   const pickable = rows.filter(selectable);
   const selectedHere = pickable.filter((r) => selected.has(r.id));

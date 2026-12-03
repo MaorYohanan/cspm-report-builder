@@ -1,5 +1,7 @@
 import type { WizAccount, WizScopeInput } from '../../../api/domain';
-import type { WizResolvedSubscription } from '../../../lib/wiz/types';
+import { itemSubscriptionName } from '../../../lib/wiz/extract';
+import { WIZ_UNSCOPED } from '../../../lib/wiz/registry';
+import type { WizItem, WizQueryTypeId, WizResolvedSubscription } from '../../../lib/wiz/types';
 
 /**
  * The subscription field of the page, in the live shape: the TYPED text (`subscription`) plus the cloud account it was picked from (`pick`). The ids of a pick are sent
@@ -59,4 +61,15 @@ export function resolvedFor(scope: WizScope | null, accounts: readonly WizAccoun
   const list = isPicked(scope) && scope.pick ? [{ id: scope.pick.id, externalId: scope.pick.externalId, name: scope.pick.name }] : accounts ? accountsMatching(accounts, scope.subscription) : [];
   if (list.length === 0) return null;
   return { ids: list.map((a) => a.id), externalIds: list.map((a) => a.externalId).filter(Boolean), names: list.map((a) => a.name) };
+}
+
+/**
+ * Decision D3: a query type Wiz cannot scope to a subscription (software supply chain: `WIZ_UNSCOPED`) comes back for the whole tenant. Its nodes are narrowed HERE to the
+ * subscription names the server resolved (`resource.subscription.name`, the extractor's `itemSubscriptionName`). Nothing is narrowed when the server resolved no name (the
+ * results are not narrowed for any type then, and the screen says so), and every other type is left as the server answered it.
+ */
+export function narrowToSubscription(queryType: WizQueryTypeId, items: readonly WizItem[], resolved: WizResolvedSubscription | null): readonly WizItem[] {
+  if (!WIZ_UNSCOPED.has(queryType) || !resolved || resolved.names.length === 0) return items;
+  const names = new Set(resolved.names);
+  return items.filter((item) => names.has(itemSubscriptionName(item.node, item.queryType)));
 }

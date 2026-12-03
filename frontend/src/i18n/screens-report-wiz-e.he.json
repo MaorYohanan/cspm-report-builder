@@ -1,1 +1,4 @@
-{}
+{
+  "scr.report-wiz-e.enrich.stopped": "ההעשרה נעצרה אחרי {done} מתוך {total} ממצאים: {reason}",
+  "scr.report-wiz-e.enrich.waiting": "ממתין {seconds} שנ׳ לפני הבקשה הבאה."
+}

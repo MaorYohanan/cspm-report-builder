@@ -4,7 +4,7 @@ import { SEVERITY_RANK } from '../../../mocks';
 export type RowSort = 'severity' | 'title' | 'resource' | 'newest';
 export const ROW_SORTS: readonly RowSort[] = ['severity', 'title', 'resource', 'newest'];
 
-/** The fields the sorts read: a derived row (`WizRowView`) has all of them (and so has the fixture row the bulk screen still sorts until package S2). */
+/** The fields the sorts read: a derived row (`WizRowView`) has all of them. */
 type Sortable = Pick<WizRowView, 'severity' | 'title' | 'resource' | 'createdAt'>;
 
 export function sortRows<T extends Sortable>(rows: readonly T[], sort: RowSort): T[] {

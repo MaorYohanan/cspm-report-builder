@@ -66,12 +66,13 @@ export interface WizItem {
 /** The three legacy import paths do not behave alike (plan section C). */
 export type ImportPath = 'query' | 'bulk' | 'by-id';
 
-/* ------------------------------------------------------------------ rules (structural copy of the API-layer `FilterRuleLive`) */
+/* ------------------------------------------------------------------ rules (what the matcher reads; the screens convert the API-layer `FilterRuleLive` with `toWizRule`) */
 export type WizRuleType = 'title' | 'category' | 'path' | 'title_resource' | 'title_path' | 'title_namespace';
 export type WizRuleOperator = 'startsWith' | 'contains' | 'regex';
 
 /**
- * The part of an exclude rule the matcher reads. `api/domain.ts` `FilterRuleLive` is assignable to it (the pure library must not import the API layer).
+ * The part of an exclude rule the matcher reads. `api/domain.ts` `FilterRuleLive` is NOT assignable to it (the UI keeps the stored type names such as `title+path`, the
+ * library the API field names such as `title_path`): `screens/report/_parts-import/rules.ts` `toWizRule` is the one converter (the pure library must not import the API layer).
  * A pair rule carries its first pattern in `pattern` and the second in `path` | `resource` | `namespace`.
  */
 export interface WizRuleInput {
