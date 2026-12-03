@@ -1,0 +1,18 @@
+{
+  "url": "/api/generate-key-topics",
+  "method": "POST",
+  "status": 200,
+  "request": {
+    "findings": [
+      {
+        "title": "Example finding 008",
+        "severity": "high"
+      }
+    ],
+    "client": "Example Client - 000000000000"
+  },
+  "body": {
+    "model": "gemini-2.5-flash",
+    "topics": "טקסט לדוגמה\nטקסט לדוגמה\nטקסט לדוגמה"
+  }
+}

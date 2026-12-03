@@ -1,0 +1,11 @@
+{
+  "url": "/api/products/product-e/findings/detect-duplicates",
+  "method": "GET",
+  "status": 200,
+  "body": {
+    "pairs": [],
+    "warnings": [
+      "No snapshot found"
+    ]
+  }
+}

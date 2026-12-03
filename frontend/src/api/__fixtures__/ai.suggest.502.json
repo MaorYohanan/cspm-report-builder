@@ -1,0 +1,12 @@
+{
+  "url": "/api/suggest",
+  "method": "POST",
+  "status": 502,
+  "request": {
+    "text": "Example text",
+    "field": "description"
+  },
+  "body": {
+    "error": "API error 503: example upstream failure"
+  }
+}

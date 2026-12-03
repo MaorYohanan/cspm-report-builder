@@ -12,6 +12,9 @@ Synthetic vocabulary (what the tests and the leak guard in src/api/contract.test
     finding titles     "Example finding NNN" (Hebrew titles: Hebrew sentence with the same number)
     free text          the same SHAPE (line count, bullets, numbering, "Label: value" prefixes), generic wording,
                        Hebrew stays Hebrew and English stays English
+    rule keys          "<queryType>|rule-NNN" (`_ruleKey` of a finding, `rule_key` of a memory entry; the real rule id is dropped)
+    legacy fields      `_sourceSubscription(s)` -> sub-NNN, `_resources` -> example-resource-N, `_tempActionReason` -> an enum word or
+                       "Example reason", every `data:` URL (evidence, cover image) -> ONE tiny synthetic PNG (TINY_PNG)
 
 Structure is kept: keys, types, enums, dates, id formats, list lengths.
 """
@@ -37,7 +40,12 @@ EN_TEXT = "Example text"
 FREE_TEXT_KEYS = {
     "description", "impact", "recs", "recommendations", "technical", "keyTopics", "execSummary",
     "reason", "exceptionReason", "versionNotes", "coverNote", "footerText", "message",
+    "suggestion", "summary", "topics",  # AI answers (Phase 5 writes section)
 }
+# one tiny, valid, fully synthetic 1x1 PNG: what every data URL (evidence, cover image) becomes
+TINY_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+# values of `_tempActionReason` that are enum words (the pipeline writes one), everything else is user text
+TEMP_REASON_ENUM = {"excepted", "deleted", "acknowledged", "temp_excepted"}
 META_FIXED = {"orgName": "Example Org", "client": "Example Client - 000000000000", "consultant": "Example Consultant", "teamName": "Example Team"}
 # values that only ever contain generic tooling words: keep their value after the label
 KEEP_LABELS = {"cloud", "region", "type", "result", "severity", "status"}
@@ -63,6 +71,7 @@ class Anonymiser:
         self.owners: dict[str, str] = {}
         self.titles: dict[str, str] = {}    # keyed by lower-case; value is the synthetic title (original case)
         self.ips: dict[str, str] = {}
+        self.rules: dict[str, str] = {}     # real rule id (lower-case) -> rule-NNN
         self.seeded = {s.lower() for s in (seeded or set())}
 
     # ------------------------------------------------------------------ registration (pass 1)
@@ -90,6 +99,24 @@ class Anonymiser:
         if isinstance(t, str) and t.strip() and t.strip().lower() not in self.titles:
             n = len(self.titles) + 1
             self.titles[t.strip().lower()] = f"{HE_TITLE} {n:03d}" if HEBREW_RE.search(t) else f"Example finding {n:03d}"
+
+    def _rule(self, key: Any) -> None:
+        """`<queryType>|<rule id>`: register the rule id (the query type is a generic enum and is kept)."""
+        if isinstance(key, str) and "|" in key:
+            rid = key.split("|", 1)[1].strip().lower()
+            if rid and rid not in self.rules:
+                self.rules[rid] = f"rule-{len(self.rules) + 1:03d}"
+
+    def rule_key(self, key: str) -> str:
+        qtype, _, rid = key.partition("|")
+        if not _:
+            return key
+        return f"{qtype.strip().lower()}|{self.rules.get(rid.strip().lower(), 'rule-000')}"
+
+    def memory_key(self, key: str) -> str:
+        """`subscription::title` (lower-cased), rebuilt from the mapped parts."""
+        sub, _, title = key.partition("::")
+        return f"{self.sub(sub).lower()}::{self.title(title).lower()}"
 
     def _ip(self, ip: Any) -> None:
         if isinstance(ip, str) and ip and ip not in self.ips:
@@ -131,6 +158,15 @@ class Anonymiser:
                 self._title(value.get("entity_id"))
             if "source_ip" in value:
                 self._ip(value["source_ip"])
+            for rk in ("rule_key", "_ruleKey"):
+                self._rule(value.get(rk))
+            for sk in ("_sourceSubscription", "_sourceSubscriptions"):
+                for sv in value[sk] if isinstance(value.get(sk), list) else [value.get(sk)]:
+                    self._sub(sv)
+            if value.get("ok") is True and isinstance(value.get("key"), str) and "::" in value["key"]:  # memory POST answer
+                sub, _, title = value["key"].partition("::")
+                self._sub(sub)
+                self._title(title)
             tech = value.get("technical")
             lines = tech if isinstance(tech, list) else tech.split("\n") if isinstance(tech, str) else []
             for ln in lines:
@@ -202,6 +238,8 @@ class Anonymiser:
                 return self.free_text(value, key)
             if key == "subscriptionIds":
                 return [self.sub(s) if isinstance(s, str) else s for s in value]
+            if key == "_resources":
+                return [f"example-resource-{i + 1}" for i, r in enumerate(value) if isinstance(r, str)]
             return [self.apply(v, key, parent) for v in value]
         if isinstance(value, str):
             return self._apply_str(value, key, parent)
@@ -211,6 +249,18 @@ class Anonymiser:
         p = parent or {}
         if key in META_FIXED and value:
             return META_FIXED[key]
+        if value.startswith("data:"):  # evidence screenshots, the cover image: never keep the bytes
+            return TINY_PNG
+        if key == "message" and p.get("requiresConfirmation") is True:  # the server's own confirmation sentence (category + count only)
+            return self._final_strings(value)
+        if key == "_tempActionReason" and value:
+            return value if value in TEMP_REASON_ENUM else (HE_REASON if HEBREW_RE.search(value) else "Example reason")
+        if key in ("rule_key", "_ruleKey") and value:
+            return self.rule_key(value)
+        if key in ("_sourceSubscription", "_sourceSubscriptions") and value:
+            return self.sub(value)
+        if key == "key" and "::" in value and p.get("ok") is True:
+            return self.memory_key(value)
         if key in FREE_TEXT_KEYS and value:
             return self._final_strings(self.free_text(value, key))
         if key in TITLE_KEYS and value:
@@ -224,6 +274,8 @@ class Anonymiser:
                 return self.subs[value.lower()]
             if value in self.owners:
                 return self.owners[value]
+            if any(part.strip().lower() in self.subs for part in value.split(",")):  # a merged pipeline finding: "<sub>, <sub>"
+                return self.sub(value)
         if key == "subscription" and value:
             return self.sub(value)
         if key == "subscriptionIds" and value:
@@ -272,7 +324,7 @@ class Anonymiser:
 
     # ------------------------------------------------------------------ leak self-check
     def tracked_originals(self) -> list[tuple[str, str]]:
-        tables = {"product id": self.prod_id, "product name": self.prod_name, "subscription": self.subs, "owner": self.owners, "ip": self.ips, "title": self.titles}
+        tables = {"product id": self.prod_id, "product name": self.prod_name, "subscription": self.subs, "owner": self.owners, "ip": self.ips, "title": self.titles, "rule id": self.rules}
         return [(t, v) for t, tab in tables.items() for v in tab if len(v) >= 4 and v.lower() not in self.seeded and not v.lower().startswith(("example", "fixture-", "sub-"))]
 
 
@@ -284,6 +336,8 @@ def anonymise(files: dict[str, dict], meta: dict, seeded: set[str] | None = None
     for n in names:
         if n not in SKIP_FILES:
             a.collect(files[n]["body"])
+            if "request" in files[n]:
+                a.collect(files[n]["request"])
     # product ids of seeded rows that only appear in URLs / meta
     for n in names:
         for m in re.finditer(r"/api/(?:products|pipeline)/([^/?]+)", files[n].get("url", "")):
@@ -292,12 +346,20 @@ def anonymise(files: dict[str, dict], meta: dict, seeded: set[str] | None = None
         v = meta.get(key)
         for pid in v if isinstance(v, list) else [v]:
             a._prod(pid)
+    for pid in (meta.get("writesInCopy") or {}).get("products", []):
+        a._prod(pid)
 
     out: dict[str, dict] = {}
     for n in files:
         f = files[n]
         body = f["body"] if n in SKIP_FILES else a.apply(f["body"])
         out[n] = {"url": a.url(f.get("url", "")), "status": f["status"], "body": body}
+        # optional write-fixture fields: how it was produced (`method`, `request`), response `headers`, `source` of a hand-built one
+        if "method" in f:
+            out[n] = {"url": out[n]["url"], "method": f["method"], "status": f["status"], **({"request": a.apply(f["request"])} if "request" in f else {}),
+                      **({"headers": f["headers"]} if "headers" in f else {}), "body": body}
+        elif "source" in f:
+            out[n] = {"url": out[n]["url"], "status": f["status"], "source": f["source"], "body": body}
 
     new_meta = json.loads(json.dumps(meta))
     for key in ("products", "richProduct", "memoryProduct"):
@@ -308,6 +370,12 @@ def anonymise(files: dict[str, dict], meta: dict, seeded: set[str] | None = None
             new_meta[key] = a.prod_id.get(v, v)
     if "seededInCopy" in new_meta:
         new_meta["seededInCopy"] = [a.text_with_ids(s) for s in new_meta["seededInCopy"]]
+    if "writesInCopy" in new_meta:
+        w = new_meta["writesInCopy"]
+        w["products"] = [a.prod_id.get(x, x) for x in w.get("products", [])]
+        for key in ("seeded", "patchedInProcess", "notes"):
+            if key in w:
+                w[key] = [a.text_with_ids(x) for x in w[key]]
 
     blob = json.dumps({"files": out, "meta": new_meta}, ensure_ascii=False).lower()
     def present(v: str, text: str) -> bool:

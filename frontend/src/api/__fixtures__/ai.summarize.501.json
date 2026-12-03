@@ -1,0 +1,12 @@
+{
+  "url": "/api/summarize-remediation",
+  "method": "POST",
+  "status": 501,
+  "request": {
+    "title": "Example finding 008",
+    "text": "Example text"
+  },
+  "body": {
+    "error": "AI not configured"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "url": "/api/generate-key-topics",
+  "method": "POST",
+  "status": 502,
+  "request": {
+    "findings": [
+      {
+        "title": "Example finding 008",
+        "severity": "high"
+      }
+    ]
+  },
+  "body": {
+    "error": "API error 503: example upstream failure"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "url": "/api/products/product-s/findings/detect-duplicates",
+  "method": "GET",
+  "status": 501,
+  "body": {
+    "error": "Gemini API key not configured"
+  }
+}

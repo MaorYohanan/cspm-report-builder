@@ -1,0 +1,12 @@
+{
+  "url": "/api/products/product-o/memory/entry?reason=whatever",
+  "method": "DELETE",
+  "status": 400,
+  "request": {
+    "subscription": "sub-012",
+    "title": "Example finding 011"
+  },
+  "body": {
+    "error": "reason: must be one of consumed, stale_dropped"
+  }
+}

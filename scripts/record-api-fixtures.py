@@ -2,6 +2,7 @@
 
     python scripts/record-api-fixtures.py            # writes frontend/src/api/__fixtures__/*.json
     python scripts/record-api-fixtures.py --check    # run everything, print the plan, write nothing
+    python scripts/record-api-fixtures.py --no-writes  # only the read-only recordings (the WRITES section below is on by default)
 
 Why: the adapters in frontend/src/api/adapters are unit-tested against RECORDED REAL RESPONSES, not against shapes
 somebody typed from memory. This script produces those files.
@@ -23,6 +24,13 @@ Safety (same rules as tests/db_copy.py):
   THE COPY by clearly synthetic rows before they are recorded, and the Library directories (states/, output/) are swapped for a temp directory of
   synthetic files (the real ones are never listed). The backup ZIP is built from the copy and only its entry names, headers and row counts are
   recorded (never its bytes). `restoredInCopy` / `replacedInCopy` in _meta.json say what was replaced.
+* Phase 5 WRITES section (scripts/fixture_writes.py, flag --writes, on by default): the report workspace is tested against recorded POST / DELETE
+  answers too (version save / publish, product memory, duplicate detection, the AI routes, the rate limiter, a downloaded state file) and against
+  version snapshots in the legacy shape. Writes are allowed ONLY against the temp copy (asserted before every non-GET request; the copy is deleted
+  at exit), the Gemini service is a canned stub inside this process, and `writesInCopy` in _meta.json lists what was written / seeded / patched.
+  `autosave.*` are HAND-BUILT synthetic legacy localStorage values (scripts/fixture_synth.py), no database involved. Every one goes through the
+  anonymiser like the real recordings. See frontend/src/api/__fixtures__/README.md.
+* Stable output: a re-run keeps the committed file when only timestamps / generated stamps differ (and `recordedAt` when nothing else changed).
 """
 from __future__ import annotations
 
@@ -76,6 +84,8 @@ def trim(value, depth=0):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="dry run: write nothing")
+    ap.add_argument("--writes", action=argparse.BooleanOptionalAction, default=True,
+                    help="also run the WRITES section (POST / DELETE against the TEMP COPY, stubbed AI); --no-writes records only the reads")
     args = ap.parse_args()
 
     from tests.db_copy import SOURCE_DB, make_db_copy
@@ -109,7 +119,7 @@ def main() -> int:
         assert copy.as_posix() in uri, f"app is not bound to the copy: {uri}"
         assert str(SOURCE_DB.as_posix()) not in uri, "app is bound to the REAL database"
 
-        recorded = record(flask_app, args.check)
+        recorded = record(flask_app, args.check, copy=copy, work=work, real_db=SOURCE_DB, writes=args.writes)
     finally:
         if work is not None:
             shutil.rmtree(work, ignore_errors=True)
@@ -124,7 +134,7 @@ def main() -> int:
     return 0
 
 
-def record(flask_app, dry: bool) -> int:
+def record(flask_app, dry: bool, copy: Path, work: Path, real_db: Path, writes: bool = True) -> int:
     from backend.database import db
     from backend.models import AuditEvent, ExcludeRule, Finding, Product, ProductMemoryEntry, ReportSnapshot, User
     from backend.scan_state import scan_jobs, scan_jobs_lock
@@ -132,7 +142,7 @@ def record(flask_app, dry: bool) -> int:
 
     client = flask_app.test_client()
     files: dict[str, dict] = {}
-    meta: dict = {"recordedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "temp copy of instance/app.db, GET only"}
+    meta: dict = {"recordedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "temp copy of instance/app.db (deleted at exit); GET only except the fixtures listed in writesInCopy"}
 
     def get(name: str, url: str, headers=None, transform=None):
         res = client.get(url, headers={**AUTH, **(headers or {})})
@@ -449,6 +459,20 @@ def record(flask_app, dry: bool) -> int:
         print(f"  {res.status_code}  /api/admin/backup  -> backup.download ({len(res.data)} bytes, not kept)")
         get("audit-log.backup", "/api/admin/audit-log?action=system.backup&page_size=1", transform=trim)
 
+        # ---- Phase 5: hand-built legacy autosave values (no database) and the WRITES section. They run AFTER every read-only recording above so
+        # nothing they write (audit events, memory rows, new products, versions) can change those fixtures; their files are appended last so the
+        # anonymiser's numbering (products, subscriptions, titles) of the existing fixtures does not move.
+        import fixture_synth
+
+        for label, build in fixture_synth.AUTOSAVES.items():
+            files[f"autosave.{label}"] = {"url": f"localStorage:{fixture_synth.AUTOSAVE_KEY}", "status": 200,
+                                          "source": "hand-built synthetic legacy autosave (findings.js buildSnapshot shape), no database", "body": build()}
+        print(f"  ---  localStorage:{fixture_synth.AUTOSAVE_KEY}  -> autosave.* ({len(fixture_synth.AUTOSAVES)} hand-built values)")
+        if writes:
+            from fixture_writes import record_writes
+
+            record_writes(flask_app, copy=copy, work=work, real_db=real_db, states_dir=states_dir, files=files, meta=meta, auth=AUTH)
+
     shutil.rmtree(library_dir, ignore_errors=True)
 
     # ---- anonymise (always, also in --check), then write ------------------------------------------------------------
@@ -457,12 +481,36 @@ def record(flask_app, dry: bool) -> int:
     files, meta = anonymise(files, meta, seeded={"old finding", "[test]"})
     if not dry:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-        for old in OUT_DIR.glob("*.json"):
-            old.unlink()
+        kept, changed, new = [], [], []
         for name, payload in files.items():
-            (OUT_DIR / f"{name}.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        (OUT_DIR / "_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            path = OUT_DIR / f"{name}.json"
+            text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+            if path.exists():
+                old_text = path.read_text(encoding="utf-8")
+                if old_text == text or _mask(old_text) == _mask(text):
+                    kept.append(name)  # only timestamps / generated stamps differ: keep the committed bytes
+                    continue
+                changed.append(name)
+            else:
+                new.append(name)
+            path.write_text(text, encoding="utf-8")
+        for stale in OUT_DIR.glob("*.json"):
+            if stale.stem not in files and stale.stem != "_meta":
+                stale.unlink()
+        meta_path = OUT_DIR / "_meta.json"
+        meta_text = json.dumps(meta, ensure_ascii=False, indent=2) + "\n"
+        if not (meta_path.exists() and _mask(meta_path.read_text(encoding="utf-8")) == _mask(meta_text)):  # else only `recordedAt` moved
+            meta_path.write_text(meta_text, encoding="utf-8")
+        print(f"[recorder] unchanged (timestamps only): {len(kept)}; rewritten: {len(changed)} {changed}; new: {len(new)}")
     return len(files)
+
+
+_STAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}[T-]\d{2}:?\d{2}:?\d{2}(?:\.\d+)?(?:Z|[+-]00:00)?")
+
+
+def _mask(text: str) -> str:
+    """The recorded text with every date-time stamp (ISO instants, the backup file's `YYYY-MM-DD-HHMMSS`) replaced: what a re-run may legitimately move."""
+    return _STAMP_RE.sub("<stamp>", text)
 
 
 if __name__ == "__main__":

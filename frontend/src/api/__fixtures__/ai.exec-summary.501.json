@@ -1,0 +1,18 @@
+{
+  "url": "/api/generate-exec-summary",
+  "method": "POST",
+  "status": 501,
+  "request": {
+    "findings": [
+      {
+        "title": "Example finding 008",
+        "severity": "high",
+        "category": "CSPM"
+      }
+    ],
+    "client": "Example Client - 000000000000"
+  },
+  "body": {
+    "error": "AI assist not configured (GEMINI_API_KEY not set)"
+  }
+}

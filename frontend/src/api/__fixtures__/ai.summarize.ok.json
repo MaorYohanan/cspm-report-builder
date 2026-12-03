@@ -1,0 +1,14 @@
+{
+  "url": "/api/summarize-remediation",
+  "method": "POST",
+  "status": 200,
+  "request": {
+    "title": "Example finding 008",
+    "description": "Example text",
+    "text": "Example text"
+  },
+  "body": {
+    "model": "gemini-2.5-flash",
+    "summary": "- טקסט לדוגמה\n- טקסט לדוגמה"
+  }
+}

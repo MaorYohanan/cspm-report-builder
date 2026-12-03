@@ -1,0 +1,16 @@
+{
+  "url": "/api/products/product-o/memory/entry",
+  "method": "POST",
+  "status": 200,
+  "request": {
+    "subscription": "sub-013",
+    "title": "Example finding 013",
+    "reason": "Example reason",
+    "source": "excepted",
+    "rule_key": "configurationfindings|rule-002"
+  },
+  "body": {
+    "key": "sub-013::example finding 013",
+    "ok": true
+  }
+}

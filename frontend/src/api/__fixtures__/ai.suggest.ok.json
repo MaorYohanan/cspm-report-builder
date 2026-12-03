@@ -1,0 +1,14 @@
+{
+  "url": "/api/suggest",
+  "method": "POST",
+  "status": 200,
+  "request": {
+    "text": "Example text",
+    "field": "description",
+    "model": "gemini-2.5-flash"
+  },
+  "body": {
+    "model": "gemini-2.5-flash",
+    "suggestion": "טקסט לדוגמה"
+  }
+}

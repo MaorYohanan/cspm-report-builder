@@ -1,0 +1,12 @@
+{
+  "url": "/api/products/product-o/memory/entry?reason=consumed",
+  "method": "DELETE",
+  "status": 200,
+  "request": {
+    "subscription": "sub-012",
+    "title": "Example finding 011"
+  },
+  "body": {
+    "ok": true
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "url": "/api/generate-exec-summary",
+  "method": "POST",
+  "status": 400,
+  "request": {
+    "findings": [],
+    "client": "Example Client - 000000000000"
+  },
+  "body": {
+    "error": "findings must be a non-empty list"
+  }
+}

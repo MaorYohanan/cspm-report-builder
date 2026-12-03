@@ -1,0 +1,14 @@
+{
+  "url": "/api/products/product-p/memory/entry",
+  "method": "POST",
+  "status": 429,
+  "request": {
+    "subscription": "sub-011",
+    "title": "Example finding 010",
+    "reason": "",
+    "source": "excepted"
+  },
+  "body": {
+    "error": "Memory limit reached"
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "url": "/api/products/product-n/versions",
+  "method": "POST",
+  "status": 201,
+  "request": {
+    "type": "draft",
+    "notes": "Example note updated",
+    "snapshot": {
+      "version": 1,
+      "meta": {
+        "client": "Example Client - 000000000000",
+        "subscriptionIds": "sub-011, sub-012",
+        "cloud": "azure",
+        "env": "prod,dev",
+        "range": "01/11/2026 - 30/11/2026",
+        "consultant": "Example Consultant",
+        "reportDate": "30/11/2026",
+        "reportRisk": "בינונית",
+        "execSummary": "Example text\n\nExample text",
+        "keyTopics": "Example text\nExample text\nExample text",
+        "teamName": "Example Team",
+        "orgName": "Example Org",
+        "footerText": "Example text",
+        "coverNote": "Example text",
+        "coverImage": null,
+        "reportVersion": "1.0",
+        "reportLang": "he"
+      },
+      "findings": [
+        {
+          "id": "CSPM-001",
+          "category": "CSPM",
+          "title": "Example finding 010",
+          "severity": "critical",
+          "description": "Example text\nExample text",
+          "impact": "Example text",
+          "technical": [
+            "Cloud: Azure",
+            "Subscription: sub-011",
+            "Region: westeurope",
+            "Resource: example-resource-1",
+            "Type: storageAccount"
+          ],
+          "policies": [
+            "ISO 27001",
+            "NIST CSF",
+            "CIS Controls"
+          ],
+          "recs": [
+            "1. Example text",
+            "2. Example text",
+            "- Example text"
+          ],
+          "priority": "בינונית (30–60 ימים)",
+          "owner": "sub-011",
+          "evidence": [],
+          "exception": {
+            "active": false,
+            "reason": ""
+          },
+          "_ruleKey": "configurationfindings|rule-001",
+          "_sourceSubscription": "sub-011"
+        }
+      ]
+    }
+  },
+  "body": {
+    "publishedAt": null,
+    "reportVersion": "1.0",
+    "riskScore": 4,
+    "savedAt": "2026-12-03T00:24:22Z",
+    "status": "draft",
+    "version": "1.0",
+    "versionNotes": "Example note",
+    "versionType": "major"
+  }
+}

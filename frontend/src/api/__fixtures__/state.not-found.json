@@ -1,0 +1,8 @@
+{
+  "url": "/api/download-state/ffffffffffff",
+  "method": "GET",
+  "status": 404,
+  "body": {
+    "error": "State not found"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "url": "/api/products/product-n/versions/1.0/publish",
+  "method": "POST",
+  "status": 200,
+  "body": {
+    "publishedAt": "2026-12-03T00:17:53Z",
+    "reportVersion": "1.0",
+    "riskScore": 4,
+    "savedAt": "2026-12-03T00:17:53Z",
+    "status": "published",
+    "version": "1.0",
+    "versionNotes": "Example note",
+    "versionType": "major"
+  }
+}

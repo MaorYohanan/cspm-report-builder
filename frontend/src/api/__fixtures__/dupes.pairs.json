@@ -1,0 +1,144 @@
+{
+  "url": "/api/products/product-s/findings/detect-duplicates",
+  "method": "GET",
+  "status": 200,
+  "body": {
+    "pairs": [
+      {
+        "findingA": {
+          "category": "CSPM",
+          "description": "Example text\nExample text",
+          "evidence": [],
+          "exception": {
+            "active": false,
+            "reason": ""
+          },
+          "id": "CSPM-001",
+          "impact": "Example text",
+          "owner": "sub-011",
+          "policies": [
+            "ISO 27001",
+            "NIST CSF",
+            "CIS Controls"
+          ],
+          "priority": "",
+          "recs": [
+            "1. Example text",
+            "2. Example text",
+            "- Example text"
+          ],
+          "severity": "high",
+          "technical": [
+            "Cloud: Azure",
+            "Subscription: sub-011",
+            "Region: westeurope",
+            "Resource: example-resource-1",
+            "Type: storageAccount"
+          ],
+          "title": "Example finding 010"
+        },
+        "findingB": {
+          "category": "CSPM",
+          "description": "Example text\nExample text",
+          "evidence": [],
+          "exception": {
+            "active": false,
+            "reason": ""
+          },
+          "id": "CSPM-002",
+          "impact": "Example text",
+          "owner": "sub-011",
+          "policies": [
+            "ISO 27001",
+            "NIST CSF",
+            "CIS Controls"
+          ],
+          "priority": "",
+          "recs": [
+            "1. Example text",
+            "2. Example text",
+            "- Example text"
+          ],
+          "severity": "high",
+          "technical": [
+            "Cloud: Azure",
+            "Subscription: sub-011",
+            "Region: westeurope",
+            "Resource: example-resource-1",
+            "Type: storageAccount"
+          ],
+          "title": "Example finding 020"
+        },
+        "similarity": 0.93
+      },
+      {
+        "findingA": {
+          "category": "CSPM",
+          "description": "Example text\nExample text",
+          "evidence": [],
+          "exception": {
+            "active": false,
+            "reason": ""
+          },
+          "id": "CSPM-003",
+          "impact": "Example text",
+          "owner": "sub-011",
+          "policies": [
+            "ISO 27001",
+            "NIST CSF",
+            "CIS Controls"
+          ],
+          "priority": "",
+          "recs": [
+            "1. Example text",
+            "2. Example text",
+            "- Example text"
+          ],
+          "severity": "high",
+          "technical": [
+            "Cloud: Azure",
+            "Subscription: sub-011",
+            "Region: westeurope",
+            "Resource: example-resource-1",
+            "Type: storageAccount"
+          ],
+          "title": "Example finding 011"
+        },
+        "findingB": {
+          "category": "CSPM",
+          "description": "Example text\nExample text",
+          "evidence": [],
+          "exception": {
+            "active": false,
+            "reason": ""
+          },
+          "id": "CSPM-004",
+          "impact": "Example text",
+          "owner": "sub-011",
+          "policies": [
+            "ISO 27001",
+            "NIST CSF",
+            "CIS Controls"
+          ],
+          "priority": "",
+          "recs": [
+            "1. Example text",
+            "2. Example text",
+            "- Example text"
+          ],
+          "severity": "high",
+          "technical": [
+            "Cloud: Azure",
+            "Subscription: sub-011",
+            "Region: westeurope",
+            "Resource: example-resource-1",
+            "Type: storageAccount"
+          ],
+          "title": "Example finding 021"
+        },
+        "similarity": 0.88
+      }
+    ],
+    "warnings": []
+  }
+}

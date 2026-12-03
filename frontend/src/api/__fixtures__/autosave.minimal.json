@@ -1,0 +1,44 @@
+{
+  "url": "localStorage:cspm_report_autosave",
+  "status": 200,
+  "source": "hand-built synthetic legacy autosave (findings.js buildSnapshot shape), no database",
+  "body": {
+    "version": 1,
+    "meta": {
+      "client": "",
+      "subscriptionIds": "",
+      "cloud": "",
+      "env": "",
+      "range": "",
+      "consultant": "",
+      "reportDate": "",
+      "reportRisk": "",
+      "execSummary": "",
+      "keyTopics": "",
+      "teamName": "",
+      "orgName": "",
+      "footerText": "",
+      "coverNote": "",
+      "coverImage": null,
+      "reportVersion": "1.0",
+      "reportLang": "he"
+    },
+    "findings": [],
+    "formDraft": {
+      "editingIndex": null,
+      "id": "CSPM-001",
+      "title": "",
+      "severity": "medium",
+      "category": "CSPM",
+      "description": "",
+      "impact": "",
+      "technical": "",
+      "policies": "",
+      "recs": "",
+      "owner": "",
+      "prioritySelect": "",
+      "priorityCustom": "",
+      "evidence": []
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "url": "/api/generate-key-topics",
+  "method": "POST",
+  "status": 400,
+  "request": {
+    "findings": []
+  },
+  "body": {
+    "error": "findings must be a non-empty list"
+  }
+}

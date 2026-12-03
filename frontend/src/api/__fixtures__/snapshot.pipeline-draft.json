@@ -1,0 +1,258 @@
+{
+  "url": "/api/products/product-m/versions/1.0",
+  "method": "GET",
+  "status": 200,
+  "body": {
+    "_excluded_by_rules": 3,
+    "findings": [
+      {
+        "_pipelineScan": true,
+        "_resources": [
+          "example-resource-1",
+          "example-resource-2",
+          "example-resource-3",
+          "example-resource-4",
+          "example-resource-5",
+          "example-resource-6",
+          "example-resource-7",
+          "example-resource-8"
+        ],
+        "_ruleKey": "configurationfindings|rule-001",
+        "_sourceSubscription": "sub-011",
+        "_sourceSubscriptions": [
+          "sub-011",
+          "sub-012"
+        ],
+        "category": "CSPM",
+        "description": "Example text\nExample text",
+        "evidence": [],
+        "exception": {
+          "active": false,
+          "reason": ""
+        },
+        "id": "CSPM-001",
+        "impact": "Example text",
+        "owner": "sub-011, sub-012",
+        "policies": [
+          "ISO 27001",
+          "NIST CSF",
+          "CIS Controls"
+        ],
+        "priority": "",
+        "recs": [
+          "1. Example text",
+          "2. Example text",
+          "- Example text"
+        ],
+        "severity": "high",
+        "technical": [
+          "Cloud: Azure",
+          "Subscription: sub-011",
+          "Region: westeurope",
+          "Resource: example-resource-1",
+          "Type: storageAccount",
+          "Resource: example-resource-1",
+          "Resource: example-resource-1",
+          "Resource: example-resource-1",
+          "טקסט לדוגמה"
+        ],
+        "title": "Example finding 010"
+      },
+      {
+        "_pipelineScan": true,
+        "_ruleKey": "configurationfindings|rule-002",
+        "_sourceSubscription": "sub-013",
+        "category": "CSPM",
+        "description": "Example text\nExample text",
+        "evidence": [],
+        "exception": {
+          "active": false,
+          "reason": ""
+        },
+        "id": "CSPM-002",
+        "impact": "Example text",
+        "owner": "sub-013",
+        "policies": [
+          "ISO 27001",
+          "NIST CSF",
+          "CIS Controls"
+        ],
+        "priority": "",
+        "recs": [
+          "1. Example text",
+          "2. Example text",
+          "- Example text"
+        ],
+        "severity": "medium",
+        "technical": [
+          "Cloud: Azure",
+          "Subscription: sub-013",
+          "Region: westeurope",
+          "Resource: example-resource-1",
+          "Type: storageAccount"
+        ],
+        "title": "Example finding 011"
+      },
+      {
+        "_matchedLoosely": true,
+        "_pipelineScan": true,
+        "_ruleKey": "hostconfigurationruleassessments|rule-004",
+        "_sourceSubscription": "sub-011",
+        "category": "CSPM",
+        "description": "Example text\nExample text",
+        "evidence": [],
+        "exception": {
+          "active": true,
+          "reason": "Example reason"
+        },
+        "id": "CSPM-003",
+        "impact": "Example text",
+        "owner": "sub-011",
+        "policies": [
+          "ISO 27001",
+          "NIST CSF",
+          "CIS Controls"
+        ],
+        "priority": "",
+        "recs": [
+          "1. Example text",
+          "2. Example text",
+          "- Example text"
+        ],
+        "severity": "high",
+        "technical": [
+          "Cloud: Azure",
+          "Subscription: sub-011",
+          "Region: westeurope",
+          "Resource: example-resource-1",
+          "Type: storageAccount"
+        ],
+        "title": "Example finding 012"
+      },
+      {
+        "_pipelineScan": true,
+        "_sourceSubscription": "sub-012",
+        "_tempActionReason": "excepted",
+        "_wasTempActioned": true,
+        "category": "CSPM",
+        "description": "Example text\nExample text",
+        "evidence": [],
+        "exception": {
+          "active": false,
+          "reason": ""
+        },
+        "id": "CSPM-004",
+        "impact": "Example text",
+        "owner": "sub-012",
+        "policies": [
+          "ISO 27001",
+          "NIST CSF",
+          "CIS Controls"
+        ],
+        "priority": "",
+        "recs": [
+          "1. Example text",
+          "2. Example text",
+          "- Example text"
+        ],
+        "severity": "critical",
+        "technical": [
+          "Cloud: Azure",
+          "Subscription: sub-012",
+          "Region: westeurope",
+          "Resource: example-resource-1",
+          "Type: storageAccount"
+        ],
+        "title": "Example finding 013"
+      },
+      {
+        "_pipelineScan": true,
+        "_ruleKey": "inventoryfindings|rule-003",
+        "_sourceSubscription": "sub-013",
+        "category": "CSPM",
+        "description": "Example text\nExample text",
+        "evidence": [],
+        "exception": {
+          "active": true,
+          "kind": "acknowledge",
+          "reason": "Example reason"
+        },
+        "id": "CSPM-005",
+        "impact": "Example text",
+        "owner": "sub-013",
+        "policies": [
+          "ISO 27001",
+          "NIST CSF",
+          "CIS Controls"
+        ],
+        "priority": "",
+        "recs": [
+          "1. Example text",
+          "2. Example text",
+          "- Example text"
+        ],
+        "severity": "low",
+        "technical": [
+          "Cloud: Azure",
+          "Subscription: sub-013",
+          "Region: westeurope",
+          "Resource: example-resource-1",
+          "Type: storageAccount"
+        ],
+        "title": "Example finding 014"
+      },
+      {
+        "_pipelineScan": true,
+        "_sourceSubscription": "sub-011",
+        "_sourceSubscriptions": [
+          "sub-011",
+          "sub-012"
+        ],
+        "category": "VULN",
+        "description": "Example text\nExample text",
+        "evidence": [],
+        "exception": {
+          "active": false,
+          "reason": ""
+        },
+        "id": "VULN-001",
+        "impact": "Example text",
+        "owner": "sub-011, sub-012",
+        "policies": [
+          "ISO 27001",
+          "NIST CSF",
+          "CIS Controls"
+        ],
+        "priority": "",
+        "recs": [
+          "1. Example text",
+          "2. Example text",
+          "- Example text"
+        ],
+        "severity": "high",
+        "technical": [
+          "Cloud: Azure",
+          "Subscription: sub-011, sub-012",
+          "Region: westeurope",
+          "Resource: example-resource-1",
+          "Type: storageAccount"
+        ],
+        "title": "Example finding 019"
+      }
+    ],
+    "findings_count": 6,
+    "meta": {
+      "client": "Example Client - 000000000000",
+      "reportVersion": "1.0",
+      "subscriptionIds": "sub-011, sub-012, sub-013"
+    },
+    "publishedAt": null,
+    "reportVersion": "1.0",
+    "riskScore": 0,
+    "savedAt": "2026-12-03T00:17:53Z",
+    "status": "draft",
+    "version": "1.0",
+    "versionNotes": "",
+    "versionType": "major"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "url": "/api/products/product-o/memory",
+  "method": "GET",
+  "status": 200,
+  "body": {
+    "version": 1,
+    "entries": {
+      "sub-011::example finding 010": {
+        "exception": true,
+        "reason": "Example reason",
+        "rule_key": "configurationfindings|rule-001",
+        "source": "excepted",
+        "subscription": "sub-011",
+        "title": "example finding 010"
+      },
+      "sub-011::example finding 012": {
+        "exception": true,
+        "reason": "",
+        "rule_key": null,
+        "source": "deleted",
+        "subscription": "sub-011",
+        "title": "example finding 012"
+      },
+      "sub-013::ממצא לדוגמה 018": {
+        "exception": true,
+        "reason": "",
+        "rule_key": null,
+        "source": "excepted",
+        "subscription": "sub-013",
+        "title": "ממצא לדוגמה 018"
+      },
+      "sub-012::example finding 014": {
+        "exception": true,
+        "reason": "Example reason",
+        "rule_key": "inventoryfindings|rule-003",
+        "source": "acknowledged",
+        "subscription": "sub-012",
+        "title": "example finding 014"
+      },
+      "sub-012::example finding 011": {
+        "exception": true,
+        "reason": "Example reason",
+        "rule_key": "hostconfigurationruleassessments|rule-004",
+        "source": "temp_excepted",
+        "subscription": "sub-012",
+        "title": "example finding 011"
+      }
+    }
+  }
+}

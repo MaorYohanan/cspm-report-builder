@@ -126,6 +126,13 @@ describe('leak guard: every recorded value is one of the synthetic allow-listed 
   const SUB = /^sub-\d{3}$/;
   const OWNER = /^Owner [A-Z]$/;
   const TITLE = /^(Example finding|ממצא לדוגמה)( \d{3}| title)$/i; // memory titles are stored lower-cased
+  /* The server's OWN Hebrew error / confirmation sentences (a route returns them verbatim; they carry no data, at most a category name and a count):
+     matched as a WHOLE string, so a sentence with anything else in it is still flagged. */
+  const SERVER_SENTENCES = [
+    /^אין טיוטה לעדכון$/,
+    /^יש לפרסם או למחוק את הטיוטה הקיימת לפני יצירת גרסה חדשה$/,
+    /^מוצר זה כולל \d+ ממצאים בקטגוריה [A-Z]+\. הניתוח יוגבל ל-150 הממצאים הראשונים בכל קטגוריה כדי למנוע עלויות API מוגזמות וזמן עיבוד ארוך\.$/,
+  ];
   const SYNTHETIC_HEBREW = new Set(['בינונית', 'המלצה', 'השפעה', 'טקסט', 'ימים', 'לדוגמה', 'ממצא', 'סיבה', 'ראשונה', 'שנייה', 'תיאור']);
 
   it('product ids and names (also inside URLs and the _meta file)', () => {
@@ -150,11 +157,11 @@ describe('leak guard: every recorded value is one of the synthetic allow-listed 
     for (const [name, f] of allBodies()) {
       walk(f.body, (k, v, parent) => {
         if (typeof v !== 'string') return;
-        if (k === 'subscriptionIds' && !parent?.version) expect(v === '' || SUB.test(v), `${name}.${k}`).toBe(true);
+        if (k === 'subscriptionIds' && !parent?.version) expect(v === '' || v.split(/,\s*/).every((s) => SUB.test(s)), `${name}.${k}`).toBe(true);
         if (k === 'subscription') expect(v, `${name}.${k}`).toMatch(SUB);
-        if (k === 'owner' && parent && 'severity' in parent) expect(v, `${name} finding owner`).toMatch(SUB);
+        if (k === 'owner' && parent && 'severity' in parent) for (const part of v === '' ? [] : v.split(/,\s*/)) expect(part, `${name} finding owner`).toMatch(SUB); // "a, b" = a merged pipeline finding; '' = an empty form
         const line = /^\s*(?:[-*]\s+)?Subscription: (.*)$/.exec(v);
-        if (line) expect(line[1], `${name} technical line`).toMatch(SUB);
+        if (line) for (const part of line[1]!.split(/,\s*/)) expect(part, `${name} technical line`).toMatch(SUB); // a merged pipeline finding lists every subscription
       });
       const memory = (f.body as { entries?: Record<string, unknown> })?.entries;
       if (memory && !Array.isArray(memory)) for (const key of Object.keys(memory)) expect(key.split('::')[0], `${name} memory key`).toMatch(SUB);
@@ -177,8 +184,8 @@ describe('leak guard: every recorded value is one of the synthetic allow-listed 
     for (const [name, f] of allBodies()) {
       walk(f.body, (k, v, parent) => {
         if (typeof v !== 'string' || !k) return;
-        if (k in META && parent && 'reportLang' in parent) expect(v, `${name}.${k}`).toBe(META[k]);
-        if (k === 'findingTitle' || (k === 'title' && parent && ('severity' in parent || 'subscription' in parent))) expect(v, `${name}.${k}`).toMatch(TITLE);
+        if (k in META && parent && 'reportLang' in parent && v !== '') expect(v, `${name}.${k}`).toBe(META[k]); // '' = a blank new report
+        if ((k === 'findingTitle' || (k === 'title' && parent && ('severity' in parent || 'subscription' in parent))) && v !== '') expect(v, `${name}.${k}`).toMatch(TITLE); // '' = an empty form draft
         if (k === 'source_ip') expect(v, `${name}.${k}`).toMatch(/^192\.0\.2\.\d+$/);
       });
     }
@@ -186,12 +193,12 @@ describe('leak guard: every recorded value is one of the synthetic allow-listed 
 
   it('every Hebrew word is part of the small synthetic vocabulary (no Hebrew names, no real Hebrew text)', () => {
     const leftovers = new Set<number>();
-    for (const [, f] of allBodies()) for (const text of strings(f.body)) for (const w of text.match(/[\u0590-\u05FF]+/g) ?? []) if (!SYNTHETIC_HEBREW.has(w)) leftovers.add(w.length);
+    for (const [, f] of allBodies()) for (const text of strings(f.body)) for (const w of text.match(/[\u0590-\u05FF]+/g) ?? []) if (!SYNTHETIC_HEBREW.has(w) && !SERVER_SENTENCES.some((re) => re.test(text))) leftovers.add(w.length);
     expect([...leftovers]).toEqual([]); // lengths only: the guard never prints a (possibly real) word
   });
 
   it('free-text fields are synthetic: no line is anything but generic wording, a label line or a short code', () => {
-    const FREE = new Set(['description', 'impact', 'recs', 'technical', 'exceptionReason', 'keyTopics', 'execSummary']);
+    const FREE = new Set(['description', 'impact', 'recs', 'technical', 'exceptionReason', 'keyTopics', 'execSummary', 'suggestion', 'summary', 'topics']);
     const GENERIC = /^\s*(?:[-*]\s+|\d+\.\s+)?(?:Example text|טקסט לדוגמה|Example reason|סיבה לדוגמה|[א-ת]+ (?:לדוגמה|ראשונה|שנייה)|[A-Za-z ]{1,24}: .+)?\s*$/;
     for (const [name, f] of allBodies()) {
       walk(f.body, (k, v) => {
@@ -292,5 +299,387 @@ describe('leak guard (Phase 4): organisation tables are fully synthetic', () => 
   it('the recorder says which tables it replaced inside the copy', () => {
     const meta = fixtureMeta() as { replacedInCopy: Record<string, { nowRows: number }> };
     expect(Object.keys(meta.replacedInCopy).sort()).toEqual(['exclude_rules', 'finding_templates', 'users']);
+  });
+});
+
+/* ------------------------------------------------------------------ Phase 5: report workspace (writes section, snapshots, autosave) */
+/* A recorded fixture may carry how it was produced: `method` + `request` (a write), `headers`, `source` (a hand-built localStorage value). */
+type Recorded = RecordedBody & { method?: string; request?: unknown; headers?: Record<string, string>; source?: string };
+const rec = (name: string): Recorded => fixture(name) as Recorded;
+const bodyOf = <T = Record<string, unknown>>(name: string): T => rec(name).body as T;
+const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
+const RULE_KEY = /^[a-z]+\|rule-\d{3}$/;
+const SUB_RE = /^sub-\d{3}$/;
+type Finding = Record<string, unknown> & { exception?: Record<string, unknown>; evidence?: unknown };
+const findingsOf = (name: string): Finding[] => bodyOf<{ findings: Finding[] }>(name).findings;
+
+const VERSION_KEYS = ['version', 'reportVersion', 'versionNotes', 'versionType', 'status', 'savedAt', 'publishedAt', 'riskScore'];
+const META_KEYS = ['client', 'subscriptionIds', 'cloud', 'env', 'range', 'consultant', 'reportDate', 'reportRisk', 'execSummary', 'keyTopics', 'teamName', 'orgName', 'footerText', 'coverNote', 'coverImage', 'reportVersion', 'reportLang'];
+const FORM_DRAFT_KEYS = ['editingIndex', 'id', 'title', 'severity', 'category', 'description', 'impact', 'technical', 'policies', 'recs', 'owner', 'prioritySelect', 'priorityCustom', 'evidence'];
+const FINDING_KEYS = ['id', 'category', 'title', 'severity', 'description', 'impact', 'technical', 'policies', 'recs', 'priority', 'owner', 'evidence', 'exception'];
+
+describe('Phase 5: version snapshots in the legacy shape (GET /api/products/<id>/versions/<ver>)', () => {
+  const published = ['snapshot.legacy-old', 'snapshot.import-published', 'snapshot.exceptions', 'snapshot.evidence', 'snapshot.formdraft'];
+
+  it('every snapshot carries the server-added version fields, meta, findings; scan bookkeeping is stripped', () => {
+    for (const name of [...published, 'snapshot.pipeline-draft']) {
+      const b = bodyOf<Record<string, unknown>>(name);
+      for (const k of [...VERSION_KEYS, 'meta', 'findings']) expect(b, `${name}.${k}`).toHaveProperty(k);
+      expect(typeof b.version, `${name}.version is the version STRING (the server overwrites the legacy numeric 1)`).toBe('string');
+      expect(Object.keys(b).filter((k) => k.startsWith('_scan_') || k === '_unmatched_memory'), name).toEqual([]);
+      expect(rec(name).method).toBe('GET');
+    }
+    for (const name of published) expect(bodyOf(name).status, name).toBe('published');
+  });
+
+  it('import-published: every finding has the full legacy field list, a rule key and a source subscription; meta has the full key set', () => {
+    const b = bodyOf<{ meta: Record<string, unknown>; formDraft: Record<string, unknown> }>('snapshot.import-published');
+    expect(keys(b.meta)).toEqual(sorted(META_KEYS));
+    expect(keys(b.formDraft)).toEqual(sorted(FORM_DRAFT_KEYS));
+    for (const f of findingsOf('snapshot.import-published')) {
+      expect(keys(f)).toEqual(sorted([...FINDING_KEYS, '_ruleKey', '_sourceSubscription']));
+      expect(f._ruleKey as string).toMatch(RULE_KEY);
+      expect(f._sourceSubscription as string).toMatch(SUB_RE);
+    }
+  });
+
+  it('legacy-old: env holds the cloud, no cloud / reportLang / formDraft, lists as newline strings, a single evidence string, missing keys', () => {
+    const b = bodyOf<{ meta: Record<string, unknown> }>('snapshot.legacy-old');
+    expect(b.meta.env).toBe('aws');
+    for (const k of ['cloud', 'reportLang', 'teamName', 'coverImage']) expect(b.meta, k).not.toHaveProperty(k);
+    expect(b).not.toHaveProperty('formDraft');
+    const [arrays, strings, sparse] = findingsOf('snapshot.legacy-old') as [Finding, Finding, Finding];
+    expect(Array.isArray(arrays.technical)).toBe(true);
+    for (const k of ['technical', 'policies', 'recs', 'evidence']) expect(typeof strings[k], `string ${k}`).toBe('string');
+    expect(strings.evidence).toBe(TINY_PNG);
+    for (const k of ['policies', 'priority', 'evidence']) expect(sparse, `missing ${k}`).not.toHaveProperty(k);
+  });
+
+  it('exceptions: the four kinds (exclude, acknowledge, temporary, consumed temporary) + a loose match + a plain finding', () => {
+    const fs = findingsOf('snapshot.exceptions');
+    expect(fs.some((f) => f.exception?.active === true && !f.exception.kind && !f.exception.source)).toBe(true); // exclude
+    expect(fs.some((f) => f.exception?.active === true && f.exception.kind === 'acknowledge')).toBe(true);
+    expect(fs.some((f) => f.exception?.active === true && f.exception.source === 'temp_excepted')).toBe(true);
+    expect(fs.some((f) => f._wasTempActioned === true && f._tempActionReason === 'excepted' && f.exception?.active === false)).toBe(true);
+    expect(fs.some((f) => f._matchedLoosely === true)).toBe(true);
+    expect(fs.some((f) => f.exception?.active === false && !('_matchedLoosely' in f) && !('_wasTempActioned' in f))).toBe(true);
+    for (const f of fs) expect(Object.keys(f.exception ?? {}).every((k) => ['active', 'reason', 'kind', 'source'].includes(k))).toBe(true);
+  });
+
+  it('evidence: screenshots and the cover image are data URLs (all replaced by the one tiny synthetic PNG)', () => {
+    expect(bodyOf<{ meta: { coverImage: string } }>('snapshot.evidence').meta.coverImage).toBe(TINY_PNG);
+    const lists = findingsOf('snapshot.evidence').map((f) => f.evidence as string[]);
+    expect(lists.map((l) => l.length)).toEqual([2, 1, 0]);
+    for (const url of lists.flat()) expect(url).toBe(TINY_PNG);
+  });
+
+  it('formdraft: an edit in progress (editingIndex, pending evidence) survives the server', () => {
+    const d = bodyOf<{ formDraft: Record<string, unknown> }>('snapshot.formdraft').formDraft;
+    expect(keys(d)).toEqual(sorted(FORM_DRAFT_KEYS));
+    expect(d.editingIndex).toBe(1);
+    expect(d.evidence).toEqual([TINY_PNG]);
+  });
+
+  it('pipeline-draft: what a finished scan leaves in a draft (provenance fields, scan counters kept, bookkeeping stripped)', () => {
+    const b = bodyOf<Record<string, unknown>>('snapshot.pipeline-draft');
+    expect(b.status).toBe('draft');
+    expect(b.publishedAt).toBeNull();
+    expect(b).toHaveProperty('findings_count');
+    expect(b).toHaveProperty('_excluded_by_rules');
+    const fs = findingsOf('snapshot.pipeline-draft');
+    const merged = fs.find((f) => Array.isArray(f._sourceSubscriptions))!;
+    expect(merged._pipelineScan).toBe(true);
+    expect(merged._sourceSubscription).toBe((merged._sourceSubscriptions as string[])[0]);
+    expect((merged._resources as string[]).length).toBeGreaterThan(5);
+    for (const r of merged._resources as string[]) expect(r).toMatch(/^example-resource-\d+$/);
+    expect(fs.some((f) => f._matchedLoosely === true)).toBe(true);
+    expect(fs.some((f) => f._wasTempActioned === true)).toBe(true);
+    expect(fs.some((f) => f.exception?.kind === 'acknowledge')).toBe(true);
+    expect(fs.some((f) => f.category === 'VULN' && !('_ruleKey' in f))).toBe(true); // the aggregate has no rule key
+  });
+});
+
+describe('Phase 5: hand-built legacy autosave values (localStorage cspm_report_autosave)', () => {
+  const names = ['autosave.minimal', 'autosave.full', 'autosave.formdraft', 'autosave.legacy-old', 'autosave.unknown-keys', 'autosave.future-version'];
+
+  it('every value is `{version, meta, findings, formDraft}` (legacy-old has no formDraft) and says it is hand-built', () => {
+    for (const name of names) {
+      const f = rec(name);
+      expect(f.source, name).toMatch(/^hand-built synthetic/);
+      expect(f.url).toBe('localStorage:cspm_report_autosave');
+      expect(f.method).toBeUndefined();
+      const b = f.body as Record<string, unknown>;
+      expect(Array.isArray(b.findings)).toBe(true);
+      expect(typeof b.meta).toBe('object');
+      if (name !== 'autosave.legacy-old') expect(keys(b.formDraft), name).toEqual(sorted(FORM_DRAFT_KEYS));
+    }
+  });
+
+  it('minimal: a brand-new report; full: cover image, every exception kind, pipeline provenance, a form draft in progress', () => {
+    const min = bodyOf<{ version: number; meta: Record<string, unknown>; findings: unknown[] }>('autosave.minimal');
+    expect(min.version).toBe(1);
+    expect(keys(min.meta)).toEqual(sorted(META_KEYS));
+    expect(min.findings).toEqual([]);
+    const full = bodyOf<{ meta: Record<string, unknown>; findings: Finding[]; formDraft: Record<string, unknown> }>('autosave.full');
+    expect(full.meta.coverImage).toBe(TINY_PNG);
+    expect(full.findings.some((f) => f._pipelineScan === true && Array.isArray(f._resources))).toBe(true);
+    expect(full.findings.some((f) => f.exception?.kind === 'acknowledge')).toBe(true);
+    expect(full.formDraft.editingIndex).toBe(1);
+    for (const f of full.findings) expect('notes' in f || '_wizSourceId' in f, 'transient fields are stripped by buildSnapshot').toBe(false);
+  });
+
+  it('unknown keys (meta, finding, top level) and a future `version` are present for the round-trip / refuse-to-overwrite tests', () => {
+    const u = bodyOf<Record<string, unknown> & { meta: Record<string, unknown>; findings: Finding[] }>('autosave.unknown-keys');
+    expect(u.meta.syntheticExtraMeta).toBeDefined();
+    expect(u.findings[0]).toHaveProperty('syntheticExtraFinding');
+    expect(u.findings[1]).toHaveProperty('syntheticExtraList');
+    expect(u.syntheticExtraTop).toBeDefined();
+    expect(bodyOf<{ version: number }>('autosave.future-version').version).toBe(2);
+  });
+
+  it('state.file (GET /api/download-state/<id>) is the same legacy snapshot, downloaded as an attachment', () => {
+    const f = rec('state.file');
+    expect(f.status).toBe(200);
+    expect(f.url).toMatch(/^\/api\/download-state\/[0-9a-f]{12}$/);
+    expect(f.headers).toEqual({ 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename=cspm_report_state.json' });
+    expect(f.body).toEqual(bodyOf('autosave.full'));
+    expect(rec('state.not-found').status).toBe(404);
+    expect(keys(bodyOf('state.not-found'))).toEqual(['error']);
+  });
+});
+
+describe('Phase 5: product memory writes', () => {
+  it('memory.all-sources: all four sources, a rule key where the entry had one, key = `subscription::title`', () => {
+    const body = bodyOf<{ version: number; entries: Record<string, { source: string; rule_key: string | null; subscription: string; title: string; exception: boolean; reason: string }> }>('memory.all-sources');
+    expect(keys(body)).toEqual(['entries', 'version']);
+    const entries = Object.entries(body.entries);
+    expect(new Set(entries.map(([, e]) => e.source))).toEqual(new Set(['excepted', 'deleted', 'temp_excepted', 'acknowledged']));
+    for (const [key, e] of entries) {
+      expect(keys(e)).toEqual(sorted(['exception', 'reason', 'source', 'subscription', 'title', 'rule_key']));
+      expect(key).toBe(`${e.subscription}::${e.title}`);
+      if (e.rule_key !== null) expect(e.rule_key).toMatch(RULE_KEY);
+    }
+    expect(entries.some(([, e]) => e.rule_key === null)).toBe(true);
+    expect(entries.some(([, e]) => e.rule_key !== null)).toBe(true);
+  });
+
+  it('POST / DELETE memory/entry answer {ok, key} / {ok}; the key is the lower-cased `subscription::title` of the request', () => {
+    const ok = rec('memory.post.ok');
+    expect(ok.method).toBe('POST');
+    expect(ok.status).toBe(200);
+    const req = ok.request as { subscription: string; title: string; source: string; rule_key: string; reason: string };
+    expect(keys(req)).toEqual(sorted(['subscription', 'title', 'reason', 'source', 'rule_key']));
+    expect(keys(ok.body)).toEqual(['key', 'ok']);
+    expect((ok.body as { key: string }).key).toBe(`${req.subscription}::${req.title}`.toLowerCase());
+    expect(rec('memory.delete.ok')).toMatchObject({ method: 'DELETE', status: 200, body: { ok: true } });
+    expect(rec('memory.delete.consumed-temp').url).toMatch(/memory\/entry\?reason=consumed$/);
+    expect(rec('memory.delete.consumed-temp')).toMatchObject({ method: 'DELETE', status: 200, body: { ok: true } });
+  });
+
+  it('error answers are `{error}`: 400 for a bad source / title / marker, 429 `Memory limit reached` at the REAL cap of 2000 rows', () => {
+    for (const name of ['memory.post.400-bad-source', 'memory.post.400-no-title', 'memory.delete.400-bad-marker']) {
+      expect(rec(name).status, name).toBe(400);
+      expect(keys(bodyOf(name)), name).toEqual(['error']);
+    }
+    expect(rec('memory.post.limit-429')).toMatchObject({ method: 'POST', status: 429, body: { error: 'Memory limit reached' } });
+  });
+
+  it('the rate limiter answers 429 `Rate limit exceeded` (and sends no Retry-After header)', () => {
+    const f = rec('rate-limit.429');
+    expect(f).toMatchObject({ method: 'POST', status: 429, body: { error: 'Rate limit exceeded' } });
+    expect(f.headers).toEqual({ 'Content-Type': 'application/json' });
+  });
+});
+
+describe('Phase 5: version writes (POST /api/products/<id>/versions, .../publish)', () => {
+  it('201 answers the version summary of a new DRAFT; a `draft` save updates it in place (same version string)', () => {
+    for (const name of ['versions.post.201', 'versions.post.201-draft-update', 'versions.post.201-after-publish']) {
+      const f = rec(name);
+      expect(f.method).toBe('POST');
+      expect(f.status).toBe(201);
+      expect(keys(f.body), name).toEqual(sorted(VERSION_KEYS));
+      expect(f.body).toMatchObject({ status: 'draft', publishedAt: null });
+      const req = f.request as { type: string; notes: string; snapshot: Record<string, unknown> };
+      expect(keys(req)).toEqual(['notes', 'snapshot', 'type']);
+      expect(req.snapshot).not.toHaveProperty('formDraft'); // the new UI omits the form draft from a version
+    }
+    expect((bodyOf('versions.post.201') as { version: string }).version).toBe((bodyOf('versions.post.201-draft-update') as { version: string }).version);
+    expect((rec('versions.post.201-draft-update').request as { type: string }).type).toBe('draft');
+    expect(bodyOf('versions.post.201-after-publish')).toMatchObject({ version: '1.1', versionType: 'minor' });
+  });
+
+  it('400 with no draft to update, 400 for a missing field, 409 while a draft exists (the server sentence is Hebrew: the UI branches on the status)', () => {
+    expect(rec('versions.post.400-no-draft').status).toBe(400);
+    expect((rec('versions.post.400-no-draft').request as { type: string }).type).toBe('draft');
+    expect(rec('versions.post.400-missing-field')).toMatchObject({ status: 400, body: { error: 'Missing required field: notes' } });
+    expect(rec('versions.post.409-draft-exists').status).toBe(409);
+    expect((rec('versions.post.409-draft-exists').request as { type: string }).type).toBe('minor');
+    for (const name of ['versions.post.400-no-draft', 'versions.post.409-draft-exists']) expect(keys(bodyOf(name)), name).toEqual(['error']);
+  });
+
+  it('publish: 200 answers the summary with status published and a publishedAt; a second publish is 409 `Version already published`', () => {
+    const ok = rec('versions.publish.200');
+    expect(ok).toMatchObject({ method: 'POST', status: 200, body: { status: 'published', version: '1.0' } });
+    expect(keys(ok.body)).toEqual(sorted(VERSION_KEYS));
+    expect((ok.body as { publishedAt: string }).publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    expect(rec('versions.publish.409')).toMatchObject({ method: 'POST', status: 409, body: { error: 'Version already published' } });
+  });
+});
+
+describe('Phase 5: duplicate detection (GET /api/products/<id>/findings/detect-duplicates)', () => {
+  it('no snapshot / too few findings: 200 `{pairs: [], warnings: [<English sentence>]}`', () => {
+    expect(bodyOf('dupes.no-snapshot')).toEqual({ pairs: [], warnings: ['No snapshot found'] });
+    expect(bodyOf('dupes.too-few')).toEqual({ pairs: [], warnings: ['Product has insufficient findings for duplicate detection'] });
+  });
+
+  it('more than 150 findings in one category without ?confirmed=true: `requiresConfirmation` with the categories and the server message', () => {
+    const b = bodyOf<{ requiresConfirmation: boolean; categoriesOverLimit: Array<{ category: string; count: number }>; message: string }>('dupes.requires-confirmation');
+    expect(keys(b)).toEqual(sorted(['requiresConfirmation', 'categoriesOverLimit', 'message']));
+    expect(b.requiresConfirmation).toBe(true);
+    expect(b.categoriesOverLimit).toEqual([{ category: 'CSPM', count: 151 }]);
+    expect(typeof b.message).toBe('string');
+  });
+
+  it('pairs are enriched with the FULL findings (matched by id), as the service returned them, stale ids dropped; ?confirmed=true adds the limit warning', () => {
+    for (const name of ['dupes.pairs', 'dupes.pairs.confirmed']) {
+      const b = bodyOf<{ pairs: Array<{ findingA: Finding; findingB: Finding; similarity: number }>; warnings: string[] }>(name);
+      expect(keys(b), name).toEqual(['pairs', 'warnings']);
+      expect(b.pairs, `${name}: the canned pair that pointed at a missing finding is not returned`).toHaveLength(2);
+      for (const p of b.pairs) {
+        expect(keys(p)).toEqual(['findingA', 'findingB', 'similarity']);
+        expect(keys(p.findingA)).toEqual(sorted(FINDING_KEYS));
+        expect(p.similarity).toBeGreaterThanOrEqual(0.85);
+        expect(p.findingA.id).not.toBe(p.findingB.id);
+      }
+    }
+    expect(bodyOf<{ warnings: string[] }>('dupes.pairs').warnings).toEqual([]);
+    expect(bodyOf<{ warnings: string[] }>('dupes.pairs.confirmed').warnings).toEqual(['Analysis limited to first 150 findings in CSPM (151 total)']);
+    expect(rec('dupes.pairs.confirmed').url).toMatch(/\?confirmed=true$/);
+  });
+
+  it('no key: 501 `Gemini API key not configured`; a failing service: 502 `{error}`', () => {
+    expect(rec('dupes.501-no-key')).toMatchObject({ status: 501, body: { error: 'Gemini API key not configured' } });
+    expect(rec('dupes.502-service-error')).toMatchObject({ status: 502, body: { error: 'API error 503: example upstream failure' } });
+  });
+});
+
+describe('Phase 5: AI routes (501 without a key; success and 502 come from a canned stub of the Gemini service)', () => {
+  const routes: Array<[string, string, string]> = [
+    ['ai.suggest', '/api/suggest', 'suggestion'],
+    ['ai.summarize', '/api/summarize-remediation', 'summary'],
+    ['ai.exec-summary', '/api/generate-exec-summary', 'summary'],
+    ['ai.key-topics', '/api/generate-key-topics', 'topics'],
+  ];
+
+  it('501: `{error}` naming the missing key; the route is the real one', () => {
+    for (const [prefix, url] of routes) {
+      const f = rec(`${prefix}.501`);
+      expect(f).toMatchObject({ method: 'POST', url, status: 501 });
+      expect(keys(f.body), prefix).toEqual(['error']);
+    }
+    expect(bodyOf('ai.suggest.501')).toEqual({ error: 'AI assist not configured (GEMINI_API_KEY not set)' });
+    expect(bodyOf('ai.summarize.501')).toEqual({ error: 'AI not configured' });
+  });
+
+  it('200: `{<text field>, model}`; the text is a string (key topics are ONE newline-separated string, not a list)', () => {
+    for (const [prefix, url, field] of routes) {
+      const f = rec(`${prefix}.ok`);
+      expect(f).toMatchObject({ method: 'POST', url, status: 200 });
+      expect(keys(f.body), prefix).toEqual(sorted([field, 'model']));
+      expect(typeof (f.body as Record<string, unknown>)[field]).toBe('string');
+    }
+    expect((rec('ai.suggest.ok').body as { model: string }).model).toBe('gemini-2.5-flash');
+    expect((rec('ai.exec-summary.ok').body as { model: string }).model).toBe('gemini-2.5-pro');
+  });
+
+  it('400: no text / empty findings; 502: a failing service answers `{error: <message>}`', () => {
+    expect(bodyOf('ai.suggest.400')).toEqual({ error: 'No text provided' });
+    expect(bodyOf('ai.summarize.400')).toEqual({ error: 'No text provided' });
+    expect(bodyOf('ai.exec-summary.400')).toEqual({ error: 'findings must be a non-empty list' });
+    expect(bodyOf('ai.key-topics.400')).toEqual({ error: 'findings must be a non-empty list' });
+    for (const name of ['ai.suggest.400', 'ai.summarize.400', 'ai.exec-summary.400', 'ai.key-topics.400']) expect(rec(name).status, name).toBe(400);
+    for (const name of ['ai.suggest.502', 'ai.key-topics.502']) expect(rec(name)).toMatchObject({ status: 502, body: { error: 'API error 503: example upstream failure' } });
+  });
+});
+
+describe('Phase 5: the recorder says what it wrote', () => {
+  it('writesInCopy lists every write fixture, the seeded products and what was patched in the recorder process', () => {
+    const meta = fixtureMeta() as { writesInCopy: { products: string[]; fixtures: string[]; seeded: string[]; patchedInProcess: string[] } };
+    const withMethod = fixtureNames().filter((n) => rec(n).method !== undefined).sort();
+    expect(meta.writesInCopy.fixtures).toEqual(withMethod);
+    for (const id of meta.writesInCopy.products) expect(id).toMatch(/^product-[a-z]$/);
+    expect(meta.writesInCopy.seeded.length).toBeGreaterThan(5);
+    expect(meta.writesInCopy.patchedInProcess.some((s) => s.includes('StubGemini'))).toBe(true);
+    expect(meta.writesInCopy.patchedInProcess.some((s) => s.includes('RATE_LIMIT_MAX'))).toBe(true);
+    expect((fixtureMeta() as { source: string }).source).toContain('writesInCopy');
+  });
+
+  it('hand-built autosaves and the Phase 1-4 reads have no `method`; every fixture listed in writesInCopy has one (GET, POST or DELETE)', () => {
+    const listed = new Set((fixtureMeta() as { writesInCopy: { fixtures: string[] } }).writesInCopy.fixtures);
+    for (const n of fixtureNames()) {
+      const f = rec(n);
+      if (f.source) expect(f.method, n).toBeUndefined();
+      expect(listed.has(n), n).toBe(f.method !== undefined);
+      if (f.method !== undefined) expect(['GET', 'POST', 'DELETE'], n).toContain(f.method);
+    }
+  });
+});
+
+/*
+ * LEAK GUARD (Phase 5). `leakProblems` is a pure function so the guard can be shown to FAIL on a real-looking value (see the last test): an
+ * allow-list of the synthetic shapes, no real string. It walks a fixture's url, request and body.
+ */
+const GUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+function leakProblems(f: Recorded): string[] {
+  const out: string[] = [];
+  const SERVER = [/^אין טיוטה לעדכון$/, /^יש לפרסם או למחוק את הטיוטה הקיימת לפני יצירת גרסה חדשה$/, /^מוצר זה כולל \d+ ממצאים בקטגוריה [A-Z]+\. הניתוח יוגבל ל-150 הממצאים הראשונים בכל קטגוריה כדי למנוע עלויות API מוגזמות וזמן עיבוד ארוך\.$/];
+  const HE = new Set(['בינונית', 'המלצה', 'השפעה', 'טקסט', 'ימים', 'לדוגמה', 'ממצא', 'סיבה', 'ראשונה', 'שנייה', 'תיאור']);
+  const TITLE_RE = /^(Example finding|ממצא לדוגמה)( \d{3}| title)$/i;
+  const META_FIXED: Record<string, string> = { orgName: 'Example Org', client: 'Example Client - 000000000000', consultant: 'Example Consultant', teamName: 'Example Team' };
+  if (!/^(?:\/api\/(?:products|pipeline)(?:$|\?|\/product-[a-z](?:\/|\?|$))|\/api\/(?!products\/|pipeline\/)|localStorage:)/.test(f.url)) out.push('url');
+  for (const part of [f.body, f.request]) {
+    walk(part, (k, v, parent) => {
+      if (typeof v !== 'string') return;
+      if (GUID.test(v)) out.push(`guid in ${k}`);
+      if (/\/subscriptions\/|arn:aws|\.windows\.net|\.onmicrosoft\./i.test(v)) out.push(`cloud resource id in ${k}`);
+      if (v.startsWith('data:') && v !== TINY_PNG) out.push(`data url in ${k}`);
+      for (const m of v.matchAll(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g)) if (m[1] !== 'example.com') out.push(`e-mail domain in ${k}`);
+      for (const m of v.matchAll(/\d{10,}/g)) if (!/^0+$/.test(m[0])) out.push(`digit run in ${k}`);
+      if ((k === 'subscription' || k === '_sourceSubscription' || k === '_sourceSubscriptions') && !SUB_RE.test(v)) out.push(`subscription in ${k}`);
+      if (k === 'subscriptionIds' && v !== '' && !v.split(/,\s*/).every((s) => SUB_RE.test(s))) out.push('subscriptionIds');
+      if (k === 'owner' && parent && 'severity' in parent && v !== '' && !v.split(/,\s*/).every((s) => SUB_RE.test(s))) out.push('finding owner');
+      if ((k === 'rule_key' || k === '_ruleKey') && !RULE_KEY.test(v)) out.push(`rule key in ${k}`);
+      if (k === '_resources' && !/^example-resource-\d+$/.test(v)) out.push('_resources');
+      if (k === 'title' && parent && ('severity' in parent || 'subscription' in parent) && v !== '' && !TITLE_RE.test(v)) out.push('title');
+      if (k === 'key' && parent && parent.ok === true && !/^sub-\d{3}::(example finding \d{3}|ממצא לדוגמה \d{3})$/.test(v)) out.push('memory key');
+      if (k !== null && k in META_FIXED && parent && 'reportVersion' in parent && v !== '' && v !== META_FIXED[k]) out.push(`meta ${k}`);
+      for (const w of v.match(/[\u0590-\u05FF]+/g) ?? []) if (!HE.has(w) && !SERVER.some((re) => re.test(v))) out.push('hebrew word');
+    });
+  }
+  return [...new Set(out)];
+}
+
+describe('leak guard (Phase 5): url, request and body of every fixture are synthetic', () => {
+  it('no recorded fixture has a GUID, a cloud resource path, a foreign e-mail, a data URL other than the tiny PNG, a real-looking id, rule id or Hebrew word', () => {
+    for (const n of fixtureNames()) expect(leakProblems(rec(n)), n).toEqual([]);
+  });
+
+  it('request bodies are recorded and checked too (a write fixture records what was SENT)', () => {
+    expect(fixtureNames().filter((n) => rec(n).request !== undefined).length).toBeGreaterThan(20);
+  });
+
+  it('the guard FAILS on real-looking values (it is not vacuous) and accepts the synthetic shapes', () => {
+    const bad = (body: unknown, request?: unknown): string[] => leakProblems({ url: '/api/products/product-a/memory', status: 200, body, request } as Recorded);
+    expect(bad({ owner: '3f6c1d9a-2b7e-4a58-9c41-d0e5a8b7c612', severity: 'high' })).not.toEqual([]);
+    expect(bad({ subscription: 'real-subscription-name' })).not.toEqual([]);
+    expect(bad({ _ruleKey: 'configurationfindings|b7e1d2c3-4a5f-4e6d-9c8b-1a2b3c4d5e6f' })).not.toEqual([]);
+    expect(bad({ evidence: ['data:image/png;base64,AAAA'] })).not.toEqual([]);
+    expect(bad({ note: 'ask someone@corp.example.org' })).not.toEqual([]);
+    expect(bad({ technical: ['Resource: /subscriptions/x/resourceGroups/y'] })).not.toEqual([]);
+    expect(bad({ error: 'שם אמיתי של לקוח' })).not.toEqual([]);
+    expect(bad({ ok: true, key: 'sub-001::real title' })).not.toEqual([]);
+    expect(bad({}, { title: 'Real finding title', severity: 'high' })).not.toEqual([]);
+    expect(leakProblems({ url: '/api/products/some-real-id/versions', status: 200, body: {} } as Recorded)).not.toEqual([]);
+    expect(bad({ owner: 'sub-001, sub-002', severity: 'high', title: 'Example finding 001', _ruleKey: 'configurationfindings|rule-001', evidence: [TINY_PNG] })).toEqual([]);
   });
 });

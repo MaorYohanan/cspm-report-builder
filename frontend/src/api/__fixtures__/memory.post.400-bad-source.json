@@ -1,0 +1,15 @@
+{
+  "url": "/api/products/product-o/memory/entry",
+  "method": "POST",
+  "status": 400,
+  "request": {
+    "subscription": "sub-013",
+    "title": "Example finding 013",
+    "reason": "Example reason",
+    "source": "ignored",
+    "rule_key": "configurationfindings|rule-002"
+  },
+  "body": {
+    "error": "source: must be one of excepted, deleted, temp_excepted, acknowledged"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "url": "/api/generate-exec-summary",
+  "method": "POST",
+  "status": 200,
+  "request": {
+    "findings": [
+      {
+        "title": "Example finding 008",
+        "severity": "high",
+        "category": "CSPM",
+        "exception": {
+          "active": false
+        }
+      }
+    ],
+    "client": "Example Client - 000000000000",
+    "model": "gemini-2.5-pro"
+  },
+  "body": {
+    "model": "gemini-2.5-pro",
+    "summary": "טקסט לדוגמה\n\nטקסט לדוגמה"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "url": "/api/suggest",
+  "method": "POST",
+  "status": 400,
+  "request": {
+    "text": "  ",
+    "field": "description"
+  },
+  "body": {
+    "error": "No text provided"
+  }
+}

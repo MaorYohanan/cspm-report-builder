@@ -1,0 +1,18 @@
+{
+  "url": "/api/products/product-o/memory/entry",
+  "method": "POST",
+  "status": 429,
+  "request": {
+    "subscription": "sub-013",
+    "title": "Example finding 013",
+    "reason": "Example reason",
+    "source": "excepted",
+    "rule_key": "configurationfindings|rule-002"
+  },
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "error": "Rate limit exceeded"
+  }
+}

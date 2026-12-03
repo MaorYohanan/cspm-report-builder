@@ -1,0 +1,12 @@
+{
+  "url": "/api/suggest",
+  "method": "POST",
+  "status": 501,
+  "request": {
+    "text": "Example text",
+    "field": "description"
+  },
+  "body": {
+    "error": "AI assist not configured (GEMINI_API_KEY not set)"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "url": "/api/products/product-s/findings/detect-duplicates",
+  "method": "GET",
+  "status": 502,
+  "body": {
+    "error": "API error 503: example upstream failure"
+  }
+}

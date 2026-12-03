@@ -1,0 +1,12 @@
+{
+  "url": "/api/summarize-remediation",
+  "method": "POST",
+  "status": 400,
+  "request": {
+    "title": "",
+    "text": ""
+  },
+  "body": {
+    "error": "No text provided"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "url": "/api/products/product-r/findings/detect-duplicates",
+  "method": "GET",
+  "status": 200,
+  "body": {
+    "categoriesOverLimit": [
+      {
+        "category": "CSPM",
+        "count": 151
+      }
+    ],
+    "message": "מוצר זה כולל 151 ממצאים בקטגוריה CSPM. הניתוח יוגבל ל-150 הממצאים הראשונים בכל קטגוריה כדי למנוע עלויות API מוגזמות וזמן עיבוד ארוך.",
+    "requiresConfirmation": true
+  }
+}

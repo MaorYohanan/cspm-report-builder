@@ -1,0 +1,8 @@
+{
+  "url": "/api/products/product-n/versions/1.0/publish",
+  "method": "POST",
+  "status": 409,
+  "body": {
+    "error": "Version already published"
+  }
+}

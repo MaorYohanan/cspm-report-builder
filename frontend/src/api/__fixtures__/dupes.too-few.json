@@ -1,0 +1,11 @@
+{
+  "url": "/api/products/product-q/findings/detect-duplicates",
+  "method": "GET",
+  "status": 200,
+  "body": {
+    "pairs": [],
+    "warnings": [
+      "Product has insufficient findings for duplicate detection"
+    ]
+  }
+}

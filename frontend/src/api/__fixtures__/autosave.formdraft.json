@@ -1,0 +1,111 @@
+{
+  "url": "localStorage:cspm_report_autosave",
+  "status": 200,
+  "source": "hand-built synthetic legacy autosave (findings.js buildSnapshot shape), no database",
+  "body": {
+    "version": 1,
+    "meta": {
+      "client": "Example Client - 000000000000",
+      "subscriptionIds": "sub-011, sub-012",
+      "cloud": "azure",
+      "env": "prod,dev",
+      "range": "01/11/2026 - 30/11/2026",
+      "consultant": "Example Consultant",
+      "reportDate": "30/11/2026",
+      "reportRisk": "בינונית",
+      "execSummary": "Example text\n\nExample text",
+      "keyTopics": "Example text\nExample text\nExample text",
+      "teamName": "Example Team",
+      "orgName": "Example Org",
+      "footerText": "Example text",
+      "coverNote": "Example text",
+      "coverImage": null,
+      "reportVersion": "1.0",
+      "reportLang": "he"
+    },
+    "findings": [
+      {
+        "id": "CSPM-001",
+        "category": "CSPM",
+        "title": "Example finding 010",
+        "severity": "high",
+        "description": "Example text\nExample text",
+        "impact": "Example text",
+        "technical": [
+          "Cloud: Azure",
+          "Subscription: sub-011",
+          "Region: westeurope",
+          "Resource: example-resource-1",
+          "Type: storageAccount"
+        ],
+        "policies": [
+          "ISO 27001",
+          "NIST CSF",
+          "CIS Controls"
+        ],
+        "recs": [
+          "1. Example text",
+          "2. Example text",
+          "- Example text"
+        ],
+        "priority": "",
+        "owner": "sub-011",
+        "evidence": [],
+        "exception": {
+          "active": false,
+          "reason": ""
+        }
+      },
+      {
+        "id": "CSPM-002",
+        "category": "CSPM",
+        "title": "Example finding 011",
+        "severity": "medium",
+        "description": "Example text\nExample text",
+        "impact": "Example text",
+        "technical": [
+          "Cloud: Azure",
+          "Subscription: sub-012",
+          "Region: westeurope",
+          "Resource: example-resource-1",
+          "Type: storageAccount"
+        ],
+        "policies": [
+          "ISO 27001",
+          "NIST CSF",
+          "CIS Controls"
+        ],
+        "recs": [
+          "1. Example text",
+          "2. Example text",
+          "- Example text"
+        ],
+        "priority": "",
+        "owner": "sub-012",
+        "evidence": [],
+        "exception": {
+          "active": false,
+          "reason": ""
+        }
+      }
+    ],
+    "formDraft": {
+      "editingIndex": 1,
+      "id": "CSPM-002",
+      "title": "Example finding 016",
+      "severity": "high",
+      "category": "CSPM",
+      "description": "Example text\nExample text",
+      "impact": "Example text",
+      "technical": "Cloud: Azure\nSubscription: sub-012\nRegion: westeurope\nResource: example-resource-1\nType: keyVault",
+      "policies": "ISO 27001\nNIST CSF",
+      "recs": "1. Example text\n2. Example text",
+      "owner": "sub-012",
+      "prioritySelect": "בינונית (30–60 ימים)",
+      "priorityCustom": "14 ימים",
+      "evidence": [
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+      ]
+    }
+  }
+}
