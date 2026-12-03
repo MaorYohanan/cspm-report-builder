@@ -1,1 +1,15 @@
-{}
+{
+  "scr.report-wiz-a.ignore.notSupported": "Wiz does not allow ignoring this kind of finding through the API, so nothing was changed. Manage it in the Wiz portal.",
+  "scr.report-wiz-a.ignore.failed": "Could not mark \"{title}\" as ignored in Wiz",
+  "scr.report-wiz-a.rules.loading": "Loading…",
+  "scr.report-wiz-a.rules.failed": "Not loaded",
+  "scr.report-wiz-a.rules.blockedLoadingTitle": "Loading the filter rules",
+  "scr.report-wiz-a.rules.blockedLoadingBody": "Importing waits until the filter rules are loaded, so that no excluded finding gets in by mistake.",
+  "scr.report-wiz-a.rules.blockedFailedTitle": "The filter rules could not be loaded",
+  "scr.report-wiz-a.rules.blockedFailedBody": "Importing is blocked, because without the rules excluded findings would be imported. Try loading them again. Importing by ID is not affected.",
+  "scr.report-wiz-a.query.limitHint": "How many results are shown first. The server always returns the whole result set; \"Show more\" reveals the rest without another request. The value is kept in saved queries.",
+  "scr.report-wiz-a.query.waiting": "Waiting for the request limit: {seconds} s",
+  "scr.report-wiz-a.query.showing": "Showing {shown} of {total} findings",
+  "scr.report-wiz-a.query.showMore": "Show {count} more ({left} left)",
+  "scr.report-wiz-a.query.flaggedByRules": "Flagged by your filter rules (will not be imported): {count}."
+}

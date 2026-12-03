@@ -1,13 +1,17 @@
+import { useMemo } from 'react';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { Badge, SeverityBadge } from '../../../kit/data';
 import { Button, Checkbox } from '../../../kit/forms';
-import { WIZ_QUERY_TYPE_BY_ID } from '../../../mocks';
-import { exclusionOf, type WizDetail, type WizRow } from '../../../mocks/ext-import-export';
+import { canIgnoreInWiz } from '../../../lib/wiz/rowView';
+import type { WizDetail } from '../../../lib/wiz/types';
 import { useSelectable, useWiz } from './ctx';
+import { asRowView, type WizRowLike } from './legacyBridge';
+import { KNOWN_RESULTS, statusText } from './rowText';
 import { Glyph } from './shared/icons';
 
 interface RowsTableProps {
-  rows: readonly WizRow[];
+  /** Derived rows. (The bulk screen still passes fixture rows until package S2 rewrites it: `legacyBridge.ts` maps them.) */
+  rows: readonly WizRowLike[];
   selected: ReadonlySet<string>;
   onSelectedChange: (next: ReadonlySet<string>) => void;
   ariaLabel: string;
@@ -22,7 +26,7 @@ export function DetailLine({ details, ruleId }: { details: readonly WizDetail[];
   const text = (d: WizDetail): string => {
     if (d.key === 'exploit' || d.key === 'fix') return t(d.value === 'yes' ? 'scr.report-wiz-import.detail.yes' : 'scr.report-wiz-import.detail.no');
     if (d.key === 'remediation') return t(`scr.report-wiz-import.detail.remediation.${d.value}` as MessageKey);
-    if (d.key === 'result') return t(`scr.report-wiz-import.result.${d.value}` as MessageKey);
+    if (d.key === 'result') return KNOWN_RESULTS.includes(d.value) ? t(`scr.report-wiz-import.result.${d.value}` as MessageKey) : d.value;
     return d.value;
   };
   return (
@@ -45,9 +49,10 @@ export function DetailLine({ details, ruleId }: { details: readonly WizDetail[];
  * `ignoreInWiz` (never networkExposures or malware): the capability is read from the registry, not hard-coded here.
  * A row the built-in filter or an active rule excludes is shown dimmed with the reason and cannot be picked.
  */
-export function RowsTable({ rows, selected, onSelectedChange, ariaLabel, className, byId = false }: RowsTableProps) {
+export function RowsTable({ rows: given, selected, onSelectedChange, ariaLabel, className, byId = false }: RowsTableProps) {
   const { t } = useI18n();
   const { canWrite, connected, imported, ignored, ignoreRow } = useWiz();
+  const rows = useMemo(() => given.map(asRowView), [given]);
   const selectable = useSelectable({ byId });
   const pickable = rows.filter(selectable);
   const selectedHere = pickable.filter((r) => selected.has(r.id));
@@ -94,9 +99,9 @@ export function RowsTable({ rows, selected, onSelectedChange, ariaLabel, classNa
           {rows.map((r) => {
             const isImported = imported.has(r.id);
             const isIgnored = ignored.has(r.id);
-            const why = byId ? null : exclusionOf(r);
+            const why = byId ? null : r.exclusion;
             const dim = isImported || isIgnored || why !== null;
-            const canIgnore = WIZ_QUERY_TYPE_BY_ID.get(r.typeId)?.ignoreInWiz === true;
+            const canIgnore = canIgnoreInWiz(r.typeId);
             return (
               <tr key={r.id} data-row-id={r.id} data-excluded={why ?? undefined} className={dim ? 'border-b border-hairline bg-sunken text-dimmed last:border-b-0' : 'border-b border-hairline last:border-b-0 hover:bg-hover'}>
                 <td className="px-3 py-2.5 align-middle">
@@ -113,12 +118,16 @@ export function RowsTable({ rows, selected, onSelectedChange, ariaLabel, classNa
                       </bdi>
                     </span>
                     <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
-                      <span className="mono-pill">
-                        <bdi dir="ltr">{r.resource}</bdi>
-                      </span>
-                      <bdi dir="ltr" className="font-mono">
-                        {r.subscription}
-                      </bdi>
+                      {r.resource && (
+                        <span className="mono-pill">
+                          <bdi dir="ltr">{r.resource}</bdi>
+                        </span>
+                      )}
+                      {r.subscription && (
+                        <bdi dir="ltr" className="font-mono">
+                          {r.subscription}
+                        </bdi>
+                      )}
                     </span>
                     <DetailLine details={r.details} ruleId={r.ruleId} />
                   </div>
@@ -133,7 +142,7 @@ export function RowsTable({ rows, selected, onSelectedChange, ariaLabel, classNa
                   ) : why === 'rule' ? (
                     <Badge tone="warning" icon="ban" title={t('scr.report-wiz-import.exclusion.ruleHint')}>{t('scr.report-wiz-import.exclusion.rule')}</Badge>
                   ) : (
-                    <span className="text-sm text-muted">{r.result ? t(`scr.report-wiz-import.result.${r.result}` as MessageKey) : t(`scr.report-wiz-import.status.${r.status}`)}</span>
+                    <span className="text-sm text-muted">{statusText(t, r)}</span>
                   )}
                 </td>
                 <td className="px-3 py-2.5 text-end align-middle">

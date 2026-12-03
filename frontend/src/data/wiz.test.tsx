@@ -253,18 +253,21 @@ describe('the live source', () => {
 });
 
 describe('the mock source', () => {
-  it('serves the same synthetic raw nodes: all 12 types, severity / status narrowing (CSPM reads `result`), unresolved scope, by-id, ignore rules', async () => {
+  it('serves SYNTHETIC RAW nodes derived from the fixture rows: all 12 types, severity / status narrowing (CSPM reads `result`), unresolved scope, by-id, ignore rules', async () => {
     const all = await mockWizSource.issues({ queryType: 'issues' });
-    expect(all.nodes).toHaveLength(3);
+    expect(all.nodes.length).toBeGreaterThan(10);
+    expect(all.nodes.every((n) => typeof n.id === 'string' && Array.isArray(n.sourceRules))).toBe(true); // raw `issues` nodes, not table rows
     expect((await mockWizSource.issues({ queryType: 'issues', severity: ['CRITICAL'] })).nodes.every((n) => n.severity === 'CRITICAL')).toBe(true);
-    expect((await mockWizSource.issues({ queryType: 'configurationFindings', status: ['PASS'] })).nodes.map((n) => n.result)).toEqual(['PASS']);
+    const pass = (await mockWizSource.issues({ queryType: 'configurationFindings', status: ['PASS'] })).nodes;
+    expect(pass.length).toBeGreaterThan(0);
+    expect(pass.every((n) => n.result === 'PASS')).toBe(true);
     expect((await mockWizSource.issues({ queryType: 'issues', scope: { subscription: 'sub-404' } })).unresolvedScope).toBe(true);
-    expect((await mockWizSource.issues({ queryType: 'issues', scope: { subscription: 'sub-001' } })).unresolvedScope).toBe(false);
+    expect((await mockWizSource.issues({ queryType: 'issues', scope: { subscription: 'acme-prod' } })).unresolvedScope).toBe(false);
     const first = all.nodes[0]!;
     expect(await mockWizSource.findById({ id: String(first.id) })).toMatchObject({ kind: 'found', queryType: 'issues', total: 1 });
     expect(await mockWizSource.findById({ id: 'nothing-here' })).toEqual({ kind: 'not-found' });
     await expect(mockWizSource.bulkSingle({ queryType: 'issues', scope: { subscription: '' } })).rejects.toMatchObject({ kind: 'validation' });
-    expect((await mockWizSource.bulkSingle({ queryType: 'issues', scope: { subscription: 'sub-001' } })).resolved.names).toEqual(['sub-001']);
+    expect((await mockWizSource.bulkSingle({ queryType: 'issues', scope: { subscription: 'acme-prod' } })).resolved.names).toEqual(['acme-prod']);
     expect(await mockWizSource.ignore({ issueId: String(first.id), queryType: 'networkExposures' })).toEqual({ kind: 'not-supported' });
     await expect(mockWizSource.ignore({ issueId: String(first.id), queryType: 'malwareFindings' })).rejects.toMatchObject({ kind: 'validation' });
     await expect(mockWizSource.ignore({ issueId: 'nope', queryType: 'issues' })).rejects.toMatchObject({ kind: 'validation' });
@@ -278,7 +281,7 @@ describe('hooks', () => {
     const status = renderHook(() => useWizStatus(), { wrapper });
     const subs = renderHook(() => useWizSubscriptions(), { wrapper });
     expect(status.result.current).toMatchObject({ status: 'ready', data: { kind: 'connected' } });
-    expect(subs.result.current.data?.map((a) => a.name)).toEqual(['sub-001', 'sub-002', 'sub-003']);
+    expect(subs.result.current.data?.map((a) => a.name)).toContain('acme-prod'); // the demo projects (the same list the mock screens used)
     expect(api.calls).toEqual([]);
   });
 
@@ -339,7 +342,7 @@ describe('hooks', () => {
     await act(async () => {
       r = await result.current.actions.issues({ queryType: 'vulnerabilityFindings' });
     });
-    expect(r?.nodes).toHaveLength(3);
+    expect(r?.nodes.length).toBeGreaterThan(0);
     expect(api.calls).toEqual([]);
     expect(mutateBudget.used()).toBe(0);
     expect(result.current.actions.budgetWaitMs()).toBe(0);

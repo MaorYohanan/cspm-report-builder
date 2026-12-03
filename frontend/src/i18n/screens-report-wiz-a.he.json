@@ -1,1 +1,15 @@
-{}
+{
+  "scr.report-wiz-a.ignore.notSupported": "Wiz אינו מאפשר להתעלם מסוג כזה של ממצא דרך ה-API, ולכן דבר לא השתנה. את הממצא אפשר לנהל בפורטל של Wiz.",
+  "scr.report-wiz-a.ignore.failed": "לא ניתן היה לסמן את \"{title}\" כמוזנח ב-Wiz",
+  "scr.report-wiz-a.rules.loading": "נטען…",
+  "scr.report-wiz-a.rules.failed": "לא נטענו",
+  "scr.report-wiz-a.rules.blockedLoadingTitle": "כללי הסינון נטענים",
+  "scr.report-wiz-a.rules.blockedLoadingBody": "הייבוא ימתין עד שכללי הסינון ייטענו, כדי שממצא מוחרג לא ייכנס בטעות.",
+  "scr.report-wiz-a.rules.blockedFailedTitle": "לא ניתן היה לטעון את כללי הסינון",
+  "scr.report-wiz-a.rules.blockedFailedBody": "הייבוא חסום, כי בלי הכללים ייובאו גם ממצאים מוחרגים. נסו לטעון אותם שוב. ייבוא לפי מזהה אינו מושפע.",
+  "scr.report-wiz-a.query.limitHint": "כמה תוצאות מוצגות בהתחלה. השרת מחזיר תמיד את כל התוצאות; \"הצג עוד\" חושף את השאר בלי בקשה נוספת. הערך נשמר בשאילתות שמורות.",
+  "scr.report-wiz-a.query.waiting": "ממתין למגבלת הבקשות: {seconds} שניות",
+  "scr.report-wiz-a.query.showing": "מוצגים {shown} מתוך {total} ממצאים",
+  "scr.report-wiz-a.query.showMore": "הצג עוד {count} ({left} נותרו)",
+  "scr.report-wiz-a.query.flaggedByRules": "מסומנים על ידי כללי הסינון שלכם (לא ייובאו): {count}."
+}

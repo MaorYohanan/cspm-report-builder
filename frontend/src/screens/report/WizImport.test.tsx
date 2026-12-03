@@ -350,16 +350,25 @@ describe('wiz import: filtered query', () => {
     expect(screen.queryByRole('group', { name: T('scr.report-wiz-import.query.severity') })).toBeNull();
   });
 
-  it('there is no load-more: every result is shown, rules hide their matches and the built-in filter flags its own', async () => {
+  it('every result is held in the browser ("show more" reveals the rest, never a request); rules and the built-in filter FLAG their rows instead of hiding them (D2, D6)', async () => {
     const { user, T } = mountScreen(`${PATH}?mode=query`, 'en');
     await user.click(await screen.findByRole('button', { name: T('scr.report-wiz-import.query.fetch') }));
     const summary = await screen.findByTestId('query-exclusion-summary', undefined, { timeout: 4000 });
-    expect(summary).toHaveTextContent(/Hidden by your filter rules: \d+/);
+    expect(summary).toHaveTextContent(/Flagged by your filter rules \(will not be imported\): \d+/);
     expect(screen.queryByRole('button', { name: /Load \d+ more/ })).toBeNull();
-    const shown = document.querySelectorAll('[data-mode="query"] tr[data-row-id]').length;
-    expect(shown).toBeGreaterThan(0);
-    // no row shown is one an active rule matches
-    for (const tr of document.querySelectorAll<HTMLElement>('[data-mode="query"] tr[data-row-id]')) expect(tr.getAttribute('data-excluded')).not.toBe('rule');
+    const rowsNow = () => document.querySelectorAll<HTMLElement>('[data-mode="query"] tr[data-row-id]');
+    const firstPage = rowsNow().length;
+    expect(firstPage).toBeGreaterThan(0);
+    // reveal everything (client side), then check the flags
+    for (let i = 0; i < 20; i += 1) {
+      const more = screen.queryByRole('button', { name: /^Show \d+ more/ });
+      if (!more) break;
+      await user.click(more);
+    }
+    const flaggedByRule = [...rowsNow()].filter((tr) => tr.getAttribute('data-excluded') === 'rule');
+    expect(summary.textContent).toContain(`filter rules (will not be imported): ${flaggedByRule.length}.`);
+    expect(flaggedByRule.length).toBeGreaterThan(0);
+    for (const tr of document.querySelectorAll<HTMLElement>('[data-mode="query"] tr[data-excluded]')) expect(within(tr).getByRole('checkbox')).toBeDisabled();
   });
 
   it('a failed query shows the error state with a retry (?fetch=error)', async () => {

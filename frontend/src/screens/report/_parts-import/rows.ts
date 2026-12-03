@@ -1,12 +1,15 @@
+import type { WizRowView } from '../../../lib/wiz/types';
 import { SEVERITY_RANK } from '../../../mocks';
-import type { WizRow } from '../../../mocks/ext-import-export';
 
 export type RowSort = 'severity' | 'title' | 'resource' | 'newest';
 export const ROW_SORTS: readonly RowSort[] = ['severity', 'title', 'resource', 'newest'];
 
-export function sortRows(rows: readonly WizRow[], sort: RowSort): WizRow[] {
+/** The fields the sorts read: a derived row (`WizRowView`) has all of them (and so has the fixture row the bulk screen still sorts until package S2). */
+type Sortable = Pick<WizRowView, 'severity' | 'title' | 'resource' | 'createdAt'>;
+
+export function sortRows<T extends Sortable>(rows: readonly T[], sort: RowSort): T[] {
   const copy = [...rows];
-  const bySeverity = (a: WizRow, b: WizRow) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];
+  const bySeverity = (a: T, b: T) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];
   switch (sort) {
     case 'title':
       return copy.sort((a, b) => a.title.localeCompare(b.title) || bySeverity(a, b));

@@ -2,7 +2,9 @@ import { useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { toast } from '../../../kit/overlays';
 import { applyMemory, planSmartTemplates, type MemoryApplyResult, type PlannedTemplate, type WizRow } from '../../../mocks/ext-import-export';
+import type { WizRowView } from '../../../lib/wiz/types';
 import type { ImportOptions } from './ctx';
+import { viewToMockRow } from './legacyBridge';
 import { useTicker } from './shared/useTicker';
 
 export interface TemplateOffer {
@@ -54,8 +56,13 @@ export function useImportFlow({ onImported }: { onImported: (rows: readonly WizR
     toast.info(t('scr.report-wiz-import.memory.toast', { matched: n(result.matched), loose: n(result.loose), unmatched: n(result.unmatched) }));
   };
 
-  const begin = (rows: readonly WizRow[], opts: ImportOptions) => {
-    if (rows.length === 0) return;
+  /**
+   * TEMPORARY BRIDGE (Phase 6 S1): the screens now hand over derived `WizRowView`s; this FAKE flow still works on fixture rows, so they are mapped back (`legacyBridge.ts`).
+   * Package S2 replaces the whole flow with the real pipeline (`runImport`, `applyImport`, memory, `planTemplates`, enrichment) and deletes the mapping.
+   */
+  const begin = (views: readonly WizRowView[], opts: ImportOptions) => {
+    if (views.length === 0) return;
+    const rows = views.map(viewToMockRow);
     options.current = opts;
     const planned = opts.source === 'by-id' ? [] : planSmartTemplates(rows);
     if (planned.length > 0) setOffer({ rows: [...rows], planned });

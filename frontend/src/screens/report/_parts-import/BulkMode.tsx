@@ -8,7 +8,7 @@ import { Dialog, confirm, toast } from '../../../kit/overlays';
 import { cx } from '../../../kit/shared/cx';
 import { FINDINGS, WIZ_QUERY_TYPE_BY_ID, loc, wizTypesFor, type WizQueryTypeId } from '../../../mocks';
 import { BULK_DEFAULT_SEVERITIES, bulkRowsFor, countExclusions, exclusionOf, resolveScope, type WizRow } from '../../../mocks/ext-import-export';
-import { useWiz } from './ctx';
+import { useLegacyWiz as useWiz } from './legacyBridge'; // TEMPORARY (Phase 6 S1): the page contract in the fixture-era shape; S2 rewrites this screen on `useWiz()` and deletes the bridge.
 import { PAGE_SIZE, ROW_SORTS, sortRows, type RowSort } from './rows';
 import { RowsTable } from './RowsTable';
 import { Glyph } from './shared/icons';
