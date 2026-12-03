@@ -16,10 +16,11 @@ export function Avatar({ name, size = 'md', className }: { name: string; size?: 
  * Finding title: user content (usually English) that hugs the inline-start edge in both directions and is cut at its END.
  * `dir="auto"` isolates the run, so an English title never reorders inside Hebrew chrome.
  */
-export function TitleText({ children, className }: { children: ReactNode; className?: string }) {
+export function TitleText({ children, className, wrap }: { children: ReactNode; className?: string; wrap?: boolean }) {
   return (
     <span className={cx('flex min-w-0 justify-start', className)}>
-      <bdi dir="auto" className="min-w-0 truncate">
+      {/* `wrap`: up to two lines (one in compact density) before the ellipsis, for lists where the title column is narrow. */}
+      <bdi dir="auto" className={cx('min-w-0', wrap ? 'line-clamp-2 break-words compact:line-clamp-1 compact:truncate' : 'truncate')}>
         {children}
       </bdi>
     </span>

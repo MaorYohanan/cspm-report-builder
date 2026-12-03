@@ -573,3 +573,9 @@ _Source: the smart-templates v4 work (branch `feature/smart-templates-v4`, spec 
 **Why:** the Library cannot state the retention period (no endpoint exposes it), and finding templates have no server-side length checks (DB columns 200/500: Postgres would 500 on longer values, SQLite ignores).
 **Effort:** Small
 
+
+### BL-67 · Wider page content area (smaller outer margins)
+**What:** make the page borders narrower app-wide: less space between the window edge and the content, roughly 50% less than today (new UI, all pages: the `wide` / page container widths and the horizontal page padding).
+**Why:** requested by the user on 2026-12-03 to use the screen better; to be thought through by the user AFTER the whole UI upgrade ends, so nothing is decided yet (how far, whether Details/Review stay narrower for readability, interplay with the Report card rail and the Findings expand modes).
+**Notes:** do not start before the user reopens it. When it is picked up, check all four report steps, Overview and tables at 1280 / 1440 / 1920 wide in he and en (RTL/LTR), and the existing no-document-overflow check (`frontend/scripts/check-doc-overflow.mjs`).
+**Effort:** Small-Medium (mostly layout tokens, then a visual pass over every screen)

@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { ColumnSettings } from './ColumnSettings';
+import { COLUMN_IDS, moveColumn, type ColumnId } from './columnPrefs';
 import { priorityCode, priorityLabel, priorityRank } from '../../../lib/priority';
 import { useI18n } from '../../../i18n';
 import { DataTable, EmptyState, IdPill, SEV_BAR, SeverityBadge, SeveritySignal, StateBadge, type DataTableColumn } from '../../../kit/data';
@@ -10,16 +12,16 @@ import type { WorkFinding } from './model';
 const sevKey = (s: Severity) => `severity.${s}` as const;
 
 function FindingTitleCell({ f }: { f: WorkFinding }) {
+  const hasBadges = f.state !== 'normal' || f.looseMatch;
   return (
     <div className="flex min-w-0 flex-1 flex-col justify-center gap-1 compact:flex-row compact:items-center compact:gap-2">
-      <TitleText className="text-[length:var(--fs-ui)] leading-snug font-medium compact:order-2 compact:flex-1">{f.title}</TitleText>
-      <span className="flex min-w-0 items-center gap-1.5 compact:contents">
-        <IdPill className="compact:order-1 compact:shrink-0">{f.id}</IdPill>
-        <span className="flex items-center gap-1 compact:order-3">
+      <TitleText wrap={!hasBadges} className="text-[length:var(--fs-ui)] leading-snug font-medium compact:flex-1">{f.title}</TitleText>
+      {hasBadges && (
+        <span className="flex items-center gap-1">
           {f.state !== 'normal' && <StateBadge state={f.state} />}
           {f.looseMatch && <StateBadge state="looseMatch" />}
         </span>
-      </span>
+      )}
     </div>
   );
 }
@@ -38,15 +40,20 @@ export interface FindingsListProps {
   filtered: boolean;
   /** Human-readable list of the active filters, shown in the filtered-empty state. */
   filterSummary?: string;
-  /** Optional columns the View menu can hide. */
-  hiddenColumns?: ReadonlySet<'owner' | 'priority'>;
+  /** Columns hidden by the user (the title column is never hidden). */
+  hiddenColumns?: ReadonlySet<ColumnId>;
+  /** Column order (default: severity, title, owner, priority). */
+  columnOrder?: readonly ColumnId[];
+  /** With both change handlers the header shows the settings icon and the headers can be dragged. */
+  onColumnOrderChange?: (order: ColumnId[]) => void;
+  onHiddenColumnsChange?: (hidden: Set<ColumnId>) => void;
   loading?: boolean;
   onSortingChange?: (sorting: Array<{ id: string; desc: boolean }>) => void;
   className?: string;
 }
 
-/** The findings grid: severity edge bar, severity signal, title with mono ID pill and state badges, owner, priority. */
-export function FindingsList({ rows, totals, grouped, selectedIds, onSelectedIdsChange, activeId, onActiveIdChange, onOpen, onClearFilters, filtered, filterSummary, hiddenColumns, loading, onSortingChange, className }: FindingsListProps) {
+/** The findings grid: severity edge bar, severity signal, mono ID pill, title with state badges, owner, priority. */
+export function FindingsList({ rows, totals, grouped, selectedIds, onSelectedIdsChange, activeId, onActiveIdChange, onOpen, onClearFilters, filtered, filterSummary, hiddenColumns, columnOrder, onColumnOrderChange, onHiddenColumnsChange, loading, onSortingChange, className }: FindingsListProps) {
   const { t, lang } = useI18n();
 
   const columns = useMemo<DataTableColumn<WorkFinding>[]>(
@@ -70,13 +77,20 @@ export function FindingsList({ rows, totals, grouped, selectedIds, onSelectedIds
           </span>
         ),
       },
+      { id: 'id', header: t('findings.col.id'), width: '92px', sortValue: (f) => f.id, cell: (f) => <IdPill>{f.id}</IdPill> },
       { id: 'title', header: t('findings.col.title'), sortValue: (f) => f.title.toLowerCase(), cell: (f) => <FindingTitleCell f={f} /> },
       { id: 'owner', header: t('findings.col.owner'), width: '56px', align: 'center', sortValue: (f) => f.owner, cell: (f) => <Avatar name={f.owner} /> },
       { id: 'priority', header: t('scr.report-findings.col.priority'), width: '64px', align: 'center', sortValue: (f) => String(priorityRank(f.priority)), cell: (f) => <span className="font-mono text-sm font-semibold" title={priorityLabel(f.priority, lang)}>{priorityCode(f.priority) || '—'}</span> },
     ],
     [t, lang],
   );
-  const visibleColumns = useMemo(() => columns.filter((c) => !hiddenColumns?.has(c.id as 'owner' | 'priority')), [columns, hiddenColumns]);
+  const order = columnOrder ?? COLUMN_IDS;
+  const visibleColumns = useMemo(() => {
+    const rank = (id: string) => order.indexOf(id as ColumnId);
+    return columns.filter((c) => !hiddenColumns?.has(c.id as ColumnId)).sort((a, b) => rank(a.id) - rank(b.id));
+  }, [columns, hiddenColumns, order]);
+  const customisable = Boolean(onColumnOrderChange && onHiddenColumnsChange);
+  const isDefault = (hiddenColumns?.size ?? 0) === 0 && order.every((id, i) => id === COLUMN_IDS[i]);
 
   return (
     <DataTable<WorkFinding>
@@ -98,6 +112,25 @@ export function FindingsList({ rows, totals, grouped, selectedIds, onSelectedIds
       {...(onSortingChange ? { onSortingChange } : {})}
       globalShortcuts
       loading={loading}
+      {...(customisable
+        ? {
+            // Dropping a header on another header moves the dragged column there (hidden columns keep their place in the full order).
+            onColumnReorder: (from: string, to: string) => onColumnOrderChange!(moveColumn(order, from as ColumnId, to as ColumnId)),
+            headerAction: (
+              <ColumnSettings
+                order={order}
+                hidden={hiddenColumns ?? new Set<ColumnId>()}
+                onOrderChange={onColumnOrderChange!}
+                onHiddenChange={onHiddenColumnsChange!}
+                onReset={() => {
+                  onColumnOrderChange!([...COLUMN_IDS]);
+                  onHiddenColumnsChange!(new Set());
+                }}
+                isDefault={isDefault}
+              />
+            ),
+          }
+        : {})}
       {...(grouped
         ? {
             groupBy: {

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import { createColumnHelper, createSortedRowModel, rowSortingFeature, sortFn_alphanumeric, sortFn_basic, tableFeatures, useTable, type Row, type SortingState } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useI18n } from '../../i18n';
@@ -75,8 +75,14 @@ export interface DataTableProps<T extends object> {
   globalShortcuts?: boolean;
   /** Override the density-driven row height (px). */
   rowHeight?: number;
+  /** Makes the column headers draggable: called with the dragged column id and the id of the header it was dropped on. */
+  onColumnReorder?: (fromId: string, toId: string) => void;
+  /** Control rendered in an extra narrow column at the inline-end of the header row (e.g. a column-settings button). */
+  headerAction?: ReactNode;
   className?: string;
 }
+
+const HEADER_ACTION_W = '36px';
 
 type RowT<T extends object> = Row<typeof features, T>;
 type Item<T extends object> = { kind: 'group'; key: string; count: number; total?: number } | { kind: 'row'; row: RowT<T>; groupKey?: string };
@@ -196,10 +202,14 @@ export function DataTable<T extends object>({
   emptyState,
   globalShortcuts,
   rowHeight,
+  onColumnReorder,
+  headerAction,
   className,
 }: DataTableProps<T>) {
   const { t, n } = useI18n();
   const uid = useId();
+  const [dragCol, setDragCol] = useState<string | null>(null);
+  const [overCol, setOverCol] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
   const anchorRef = useRef<string | null>(null);
@@ -479,8 +489,12 @@ export function DataTable<T extends object>({
     setSorting(cur === false ? [{ id, desc: false }] : cur === 'asc' ? [{ id, desc: true }] : []);
   };
 
-  const template = `${selectable ? '40px ' : ''}${columns.map((c) => c.width ?? 'minmax(0,1fr)').join(' ')}`;
-  const colCount = columns.length + (selectable ? 1 : 0);
+  const template = `${selectable ? '40px ' : ''}${columns.map((c) => c.width ?? 'minmax(0,1fr)').join(' ')}${headerAction ? ` ${HEADER_ACTION_W}` : ''}`;
+  const colCount = columns.length + (selectable ? 1 : 0) + (headerAction ? 1 : 0);
+  const endDrag = () => {
+    setDragCol(null);
+    setOverCol(null);
+  };
   const rowId = (id: string) => `${uid}-r-${id}`;
   const showEmpty = !loading && rows.length === 0;
 
@@ -525,7 +539,35 @@ export function DataTable<T extends object>({
             {columns.map((c) => {
               const sorted = c.sortValue ? sortOf(c.id) : false;
               return (
-                <div key={c.id} role="columnheader" aria-sort={c.sortValue ? (sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none') : undefined} className="min-w-0">
+                <div
+                  key={c.id}
+                  role="columnheader"
+                  data-col={c.id}
+                  aria-sort={c.sortValue ? (sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none') : undefined}
+                  className={cx('min-w-0 rounded-sm', onColumnReorder && 'cursor-grab active:cursor-grabbing', dragCol === c.id && 'opacity-50', overCol === c.id && dragCol !== c.id && 'bg-[var(--bg-selected)]')}
+                  {...(onColumnReorder
+                    ? {
+                        draggable: true,
+                        onDragStart: (e: ReactDragEvent) => {
+                          setDragCol(c.id);
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', c.id);
+                        },
+                        onDragOver: (e: ReactDragEvent) => {
+                          if (!dragCol || dragCol === c.id) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (overCol !== c.id) setOverCol(c.id);
+                        },
+                        onDrop: (e: ReactDragEvent) => {
+                          e.preventDefault();
+                          if (dragCol && dragCol !== c.id) onColumnReorder(dragCol, c.id);
+                          endDrag();
+                        },
+                        onDragEnd: endDrag,
+                      }
+                    : {})}
+                >
                   {c.sortValue ? (
                     <SortHeader sorted={sorted} onClick={() => toggleSort(c.id)} align={c.align ?? 'start'}>
                       {c.header}
@@ -536,6 +578,11 @@ export function DataTable<T extends object>({
                 </div>
               );
             })}
+            {headerAction && (
+              <div role="columnheader" className="flex items-center justify-center">
+                {headerAction}
+              </div>
+            )}
           </div>
         </div>
 

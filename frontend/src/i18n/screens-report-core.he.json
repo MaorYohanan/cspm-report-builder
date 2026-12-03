@@ -592,5 +592,12 @@
   "scr.report-findings.expand.filters_one": "סינון אחד פעיל, לחיצה תציג את הסינונים",
   "scr.report-findings.expand.filters_two": "{count} סינונים פעילים, לחיצה תציג את הסינונים",
   "scr.report-findings.expand.filters_other": "{count} סינונים פעילים, לחיצה תציג את הסינונים",
-  "scr.report-findings.expand.esc": "לחזרה"
+  "scr.report-findings.expand.esc": "לחזרה",
+  "scr.report-findings.columns.settings": "עמודות הטבלה",
+  "scr.report-findings.columns.title": "הצגה וסידור עמודות",
+  "scr.report-findings.columns.hint": "סמנו את העמודות להצגה. גררו כותרת עמודה, או השתמשו בחיצים, כדי לשנות את הסדר.",
+  "scr.report-findings.columns.locked": "מוצגת תמיד",
+  "scr.report-findings.columns.moveUp": "הזז את {name} למעלה",
+  "scr.report-findings.columns.moveDown": "הזז את {name} למטה",
+  "scr.report-findings.columns.reset": "איפוס עמודות"
 }

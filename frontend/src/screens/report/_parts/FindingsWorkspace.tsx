@@ -58,6 +58,7 @@ import { useBulkActions } from './useBulkActions';
 import { useDismissActions } from './useDismissActions';
 import { useMemorySync } from './useMemorySync';
 import { useDuplicateActions } from './useDuplicateActions';
+import { parseColumnOrder, parseHiddenColumns, serializeColumns, type ColumnId } from './columnPrefs';
 import { useEditorActions, type EditorRequest } from './useEditorActions';
 import { useEnrichActions } from './useEnrichActions';
 import { useFindingsRailSections } from './useFindingsRailSections';
@@ -127,12 +128,14 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
     setGroupedNow(on);
     setGroupPref(on ? '1' : '0');
   };
-  const hiddenColumns = useMemo(() => new Set(hiddenColsPref.split(',').filter((c): c is 'owner' | 'priority' => c === 'owner' || c === 'priority')), [hiddenColsPref]);
-  const toggleColumn = (id: 'owner' | 'priority', visible: boolean) => {
+  const [colOrderPref, setColOrderPref] = useStoredString('cspm2_findings_col_order', '');
+  const hiddenColumns = useMemo(() => parseHiddenColumns(hiddenColsPref), [hiddenColsPref]);
+  const columnOrder = useMemo(() => parseColumnOrder(colOrderPref), [colOrderPref]);
+  const toggleColumn = (id: ColumnId, visible: boolean) => {
     const next = new Set(hiddenColumns);
     if (visible) next.delete(id);
     else next.add(id);
-    setHiddenColsPref([...next].join(','));
+    setHiddenColsPref(serializeColumns(next));
   };
   const density = usePrefs((p) => p.density);
   const setDensity = usePrefs((p) => p.setDensity);
@@ -361,6 +364,9 @@ export function FindingsWorkspace({ initialEditor = null }: FindingsWorkspacePro
         filtered={filtersOn}
         filterSummary={filterSummary}
         hiddenColumns={hiddenColumns}
+        columnOrder={columnOrder}
+        onColumnOrderChange={(o) => setColOrderPref(serializeColumns(o))}
+        onHiddenColumnsChange={(h) => setHiddenColsPref(serializeColumns(h))}
         onSortingChange={(s) => {
           setSorting(s);
           setPage(1);

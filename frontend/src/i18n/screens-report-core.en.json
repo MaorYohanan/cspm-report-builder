@@ -592,5 +592,12 @@
   "scr.report-findings.expand.filters_one": "1 filter active, click to show the filters",
   "scr.report-findings.expand.filters_two": "{count} filters active, click to show the filters",
   "scr.report-findings.expand.filters_other": "{count} filters active, click to show the filters",
-  "scr.report-findings.expand.esc": "to go back"
+  "scr.report-findings.expand.esc": "to go back",
+  "scr.report-findings.columns.settings": "Table columns",
+  "scr.report-findings.columns.title": "Show and arrange columns",
+  "scr.report-findings.columns.hint": "Tick the columns to show. Drag a column header, or use the arrows, to change the order.",
+  "scr.report-findings.columns.locked": "Always shown",
+  "scr.report-findings.columns.moveUp": "Move {name} up",
+  "scr.report-findings.columns.moveDown": "Move {name} down",
+  "scr.report-findings.columns.reset": "Reset columns"
 }
