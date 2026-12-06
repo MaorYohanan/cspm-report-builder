@@ -22,6 +22,8 @@ export default defineConfig(({ command, isPreview }) => ({
     proxy: {
       '/api': { target: API_TARGET, changeOrigin: false },
       '/auth': { target: API_TARGET, changeOrigin: false },
+      // The default report cover (data/defaultCover.ts fetches /assets/cover.png as a data URL, like the legacy page).
+      '/assets': { target: API_TARGET, changeOrigin: false },
     },
   },
   preview: { port: 5173, strictPort: true, host: '127.0.0.1' },

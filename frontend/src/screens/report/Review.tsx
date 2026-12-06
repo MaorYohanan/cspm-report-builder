@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useI18n } from '../../i18n';
 import { Skeleton } from '../../kit/data';
@@ -68,13 +68,24 @@ export function Review() {
   const hasTemporary = findings.some((f) => f.state === 'temporary');
   const approved = live ? docApproved : mockApproved;
   const setApproved = (v: boolean) => (live ? actions.setCtx({ summaryApproved: v }) : setMockApproved(v));
-  const [baseline, setBaseline] = useState(() => {
+  const [baseline, setBaselineState] = useState(() => {
     const chosen = live ? docBaselineChosen : useReportStore.getState().baselineChosen;
     return chosen ? (baselineVersions(rows).at(-1) ?? 'none') : 'none';
   });
+  // The picker is only written back to the report once the user has touched it (or, in mock mode, always): in live mode the
+  // versions list usually loads AFTER the first render, so the initial 'none' must never reset a baseline confirmed earlier.
+  const touched = useRef(false);
+  const setBaseline = (v: string) => {
+    touched.current = true;
+    setBaselineState(v);
+  };
+  const latestBaseline = baselineVersions(rows).at(-1);
+  useEffect(() => {
+    if (live && docBaselineChosen && !touched.current && baseline === 'none' && latestBaseline) setBaselineState(latestBaseline);
+  }, [live, docBaselineChosen, baseline, latestBaseline]);
   useEffect(() => {
     if (live) {
-      if (docBaselineChosen !== (baseline !== 'none')) actions.setCtx({ baselineChosen: baseline !== 'none' });
+      if (touched.current && docBaselineChosen !== (baseline !== 'none')) actions.setCtx({ baselineChosen: baseline !== 'none' });
     } else setMockBaselineChosen(baseline !== 'none');
   }, [live, baseline, docBaselineChosen, actions, setMockBaselineChosen]);
   const trend = search.get('trend');

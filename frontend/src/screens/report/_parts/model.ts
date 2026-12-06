@@ -1,6 +1,7 @@
 import { useCallback, useReducer } from 'react';
 import type { MessageKey } from '../../../i18n';
 import type { DocFinding } from '../../../lib/report/doc';
+import { selectGolden5 } from '../../../lib/report/html/golden5';
 import { PRIORITY_VALUES, priorityRank } from '../../../lib/priority';
 import { AI_RECS_MARK, EXTRA_NOTES, WAS_TEMP_ACTIONED_IDS } from '../../../mocks/ext-report-core';
 import { useReportStore } from '../../_lib/reportStore';
@@ -230,12 +231,11 @@ export function recategorize<T extends { id: string; category: Category }>(list:
  * (critical first) in LIST order, top 5. The preview must equal the PDF, so no extra tie-breaker is applied here.
  */
 export function pickGolden5(list: readonly { id: string; severity: Severity; state: FindingState }[], count = 5): string[] {
-  return list
-    .filter((f) => f.state === 'normal')
-    .map((f, i) => ({ f, i }))
-    .sort((a, b) => SEVERITY_RANK[a.f.severity] - SEVERITY_RANK[b.f.severity] || a.i - b.i)
+  // One selector for the rail, Review, Export and the PDF (lib/report/html/golden5.ts, golden-tested against the legacy builder):
+  // only the shape is adapted here (a finding with any state other than `normal` has an active exception).
+  return selectGolden5(list.map((f) => ({ id: f.id, severity: f.severity, exception: { active: f.state !== 'normal' } })))
     .slice(0, count)
-    .map(({ f }) => f.id);
+    .map((f) => f.id);
 }
 
 /** Text of "copy finding" (legacy findings.js 499-530): id, title, severity, category, description, impact and recommendations, labelled in the UI language. */
