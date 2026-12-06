@@ -19,6 +19,8 @@ type TrendPhase = 'ready' | 'loading' | 'fail';
 interface BaselineCardProps {
   canWrite: boolean;
   baseline: string;
+  /** LIVE: the report remembers that the baseline was confirmed (the sidecar flag; it does not say which version, so the default applies): no suggestion banner. */
+  confirmed?: boolean;
   onBaselineChange: (v: string) => void;
   forceTrend?: TrendPhase | null;
 }
@@ -29,7 +31,7 @@ interface BaselineCardProps {
  */
 export function BaselineCard(props: BaselineCardProps) {
   const live = useReportFacts().live;
-  return live ? <LiveBaselineCard canWrite={props.canWrite} baseline={props.baseline} onBaselineChange={props.onBaselineChange} /> : <MockBaselineCard {...props} />;
+  return live ? <LiveBaselineCard canWrite={props.canWrite} baseline={props.baseline} confirmed={props.confirmed ?? false} onBaselineChange={props.onBaselineChange} /> : <MockBaselineCard {...props} />;
 }
 
 function MockBaselineCard({ canWrite, baseline, onBaselineChange, forceTrend }: BaselineCardProps) {
@@ -169,7 +171,7 @@ const PREV_EXCEPTED = 'הוחרג';
  * only on a click, and a failure leaves the table. The Review-owned `baseline` prop is the explicit choice ('none' = not chosen yet): the card
  * suggests the legacy default and the user confirms it with one click (which marks the baseline as reviewed).
  */
-function LiveBaselineCard({ canWrite, baseline, onBaselineChange }: { canWrite: boolean; baseline: string; onBaselineChange: (v: string) => void }) {
+function LiveBaselineCard({ canWrite, baseline, confirmed, onBaselineChange }: { canWrite: boolean; baseline: string; confirmed: boolean; onBaselineChange: (v: string) => void }) {
   const { t, n } = useI18n();
   const facts = useReportFacts();
   const [picked, setPicked] = useState<string | undefined>(undefined);
@@ -208,7 +210,7 @@ function LiveBaselineCard({ canWrite, baseline, onBaselineChange }: { canWrite: 
   );
 
   const hasPicker = c.published.length > 0;
-  const suggested = canWrite && chosen === undefined && c.baseline !== null && c.baseline === c.defaultBaseline;
+  const suggested = canWrite && !confirmed && chosen === undefined && c.baseline !== null && c.baseline === c.defaultBaseline;
 
   let body: ReactNode = null;
   switch (c.status) {

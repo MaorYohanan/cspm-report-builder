@@ -90,6 +90,9 @@ export function Export() {
   const level = live ? (cap?.level ?? 'ok') : mockLevel;
   const sizeShown = live && cap ? (cap.reason === 'bodyBytes' ? cap.bodyBytes : cap.bytes) : mockPayload;
   const sizeMax = live && cap ? (cap.reason === 'bodyBytes' ? cap.bodyMax : cap.max) : MAX_EXPORT_BYTES;
+  // LIVE sizes are binary megabytes with one decimal, the unit of the server's "20 MB" limit and of the "was not sent" copy (the decimal formatter would print
+  // the 20 MiB limit as "21 MB"). MOCK keeps the demo's decimal figures.
+  const sizeText = (bytes: number): string => (live ? `\u2066${n(bytes / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB\u2069` : formatBytes(bytes, lang));
 
   // The golden list is the builder's own selector (`selectGolden5` through `golden5Cards`): what shows here is what the PDF prints.
   const golden = golden5List(reportFindings);
@@ -233,15 +236,15 @@ export function Export() {
               <Banner tone={level === 'over' ? 'danger' : 'warning'} className="mt-5" title={level === 'over' ? t('scr.report-export.size.overTitle') : t('scr.report-export.size.nearTitle')}>
                 <span data-testid="payload-warning">
                   {t(live ? (level === 'over' ? 'scr.report-live-p7.export.size.overBody' : 'scr.report-live-p7.export.size.nearBody') : level === 'over' ? 'scr.report-export.size.overBody' : 'scr.report-export.size.nearBody', {
-                    size: formatBytes(sizeShown, lang),
-                    max: formatBytes(sizeMax, lang),
+                    size: sizeText(sizeShown),
+                    max: sizeText(sizeMax),
                   })}
                 </span>
               </Banner>
             )}
             {live && !noFindings && (
               <p className="mt-3 text-xs text-muted" data-testid="payload-size">
-                {cap ? t('scr.report-live-p7.export.pdf.sizeReady', { size: formatBytes(sizeShown, lang), max: formatBytes(sizeMax, lang) }) : t('scr.report-live-p7.export.pdf.sizeMeasuring')}
+                {cap ? t('scr.report-live-p7.export.pdf.sizeReady', { size: sizeText(sizeShown), max: sizeText(sizeMax) }) : t('scr.report-live-p7.export.pdf.sizeMeasuring')}
               </p>
             )}
             {!noFindings && draft && (

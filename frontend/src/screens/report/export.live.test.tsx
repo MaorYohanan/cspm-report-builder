@@ -507,6 +507,10 @@ describe('export (live): the 20 MB cap, measured on the real request', () => {
     const { user } = setup([PDF(), { url: '/assets/cover.png', status: 404, body: 'x' }]);
     const note = await screen.findByTestId('payload-warning');
     expect(note).toHaveTextContent(/at most/);
+    // the limit is the server's 20 MB (binary), printed as such in the warning and in the size line (the decimal formatter said "21 MB")
+    expect(note.textContent).toMatch(/20\.0 MB/);
+    expect(note.textContent).not.toMatch(/21(\.\d)? MB/);
+    expect((await screen.findByTestId('payload-size')).textContent).toMatch(/limit \u2066?20\.0 MB/);
     await user.click(await readyEditor());
     await waitFor(() => expect(posts('/api/render-pdf')).toHaveLength(1));
   }, 120_000);

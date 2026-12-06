@@ -579,3 +579,18 @@ _Source: the smart-templates v4 work (branch `feature/smart-templates-v4`, spec 
 **Why:** requested by the user on 2026-12-03 to use the screen better; to be thought through by the user AFTER the whole UI upgrade ends, so nothing is decided yet (how far, whether Details/Review stay narrower for readability, interplay with the Report card rail and the Findings expand modes).
 **Notes:** do not start before the user reopens it. When it is picked up, check all four report steps, Overview and tables at 1280 / 1440 / 1920 wide in he and en (RTL/LTR), and the existing no-document-overflow check (`frontend/scripts/check-doc-overflow.mjs`).
 **Effort:** Small-Medium (mostly layout tokens, then a visual pass over every screen)
+
+### BL-68 · Report PDF/HTML builder: legacy output quirks kept byte for byte (Phase 7 port)
+**What:** the Phase 7 port of `buildReportHtml` (`frontend/src/lib/report/html/`) is byte-identical to the legacy builder, so these latent legacy oddities are still in every PDF. Each fix is a PDF change (needs the user's explicit approval, own commit, flag-gated, one revert): (1) English reports print the literal text `state.findings` in six places (find/replace accident in the i18n table); (2) the Golden 5 chapter, the regression chapter, TOC entries, status words and exception banners are Hebrew-only even in English reports, and `pdf_service.py` header/footer are Hebrew; (3) the Golden 5 chapter is numbered "3." while the other headings go 1, 2, 4, 5; (4) `reportRisk` is read but never printed; (5) category-mode order depends on the hidden Findings-table sort state (the new UI passes list order); (6) the cover `src` is unescaped and `escapeHtml` leaves quotes alone; (7) the `golden5Present` test in the regression injection looks for a class that never matches (always false); (8) the PDF prints a risk percent on weights 10/7/4/1 while Review shows a score on 4/3/2/1 (D10, labelled in the UI, not unified).
+**Why:** found by the Phase 7 planning/port work (2026-12-06); none is a regression, all pre-date the new UI.
+**Effort:** Small each, but each needs PDF QA (`qa` agent) and a user decision.
+
+### BL-69 · Recent exports per product (needs a small backend change)
+**What:** the Export step's history card can only show exports made in this browser session plus Library totals, because `list-outputs` returns `{filename,size,type}` sorted by a random uuid name and the stored PDF name (`cspm_report_<hex8>.pdf`) is not the download name. A per-product recent-outputs list needs the backend to return the stored file name (response header) and an mtime / product id in `list-outputs`.
+**Why:** Phase 7 decision D9 (no backend additions in the UI upgrade).
+**Effort:** Small (backend) + Small (UI).
+
+### BL-70 · Backend wishes from the Phase 7 plan (only if the user reopens "no backend additions")
+**What:** narrative language parameter for the AI routes, the key-topics body shape, a stable `error_code` on the export/AI routes, and the render-pdf cap counted in bytes like the other export routes (it counts characters today).
+**Why:** Phase 7 decision D15; the new UI works around each of them.
+**Effort:** Small each.

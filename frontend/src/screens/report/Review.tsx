@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useI18n } from '../../i18n';
 import { Skeleton } from '../../kit/data';
@@ -68,26 +68,20 @@ export function Review() {
   const hasTemporary = findings.some((f) => f.state === 'temporary');
   const approved = live ? docApproved : mockApproved;
   const setApproved = (v: boolean) => (live ? actions.setCtx({ summaryApproved: v }) : setMockApproved(v));
-  const [baseline, setBaselineState] = useState(() => {
-    const chosen = live ? docBaselineChosen : useReportStore.getState().baselineChosen;
-    return chosen ? (baselineVersions(rows).at(-1) ?? 'none') : 'none';
-  });
-  // The picker is only written back to the report once the user has touched it (or, in mock mode, always): in live mode the
-  // versions list usually loads AFTER the first render, so the initial 'none' must never reset a baseline confirmed earlier.
-  const touched = useRef(false);
+  // MOCK: a confirmed baseline is the latest fixture version. LIVE: the sidecar only stores THAT it was confirmed, not which version, so the page starts
+  // with 'none' (the card then uses the legacy default: the highest published version BELOW the loaded one) and passes `confirmed` to hide the suggestion.
+  // Seeding it with the latest published version (the old behaviour) compared the report with itself after a reload.
+  const [baseline, setBaselineState] = useState(() => (!live && useReportStore.getState().baselineChosen ? (baselineVersions(rows).at(-1) ?? 'none') : 'none'));
+  // LIVE: the picker writes the flag straight into the report's sidecar at the moment the user touches it (never from an effect: the versions list
+  // usually arrives AFTER the first render, and the initial 'none' must not reset a baseline confirmed earlier; picking "No comparison" while the state is
+  // already 'none' must still clear the flag, which an effect keyed on the state would miss). MOCK: the flow store follows the state.
   const setBaseline = (v: string) => {
-    touched.current = true;
     setBaselineState(v);
+    if (live) actions.setCtx({ baselineChosen: v !== 'none' });
   };
-  const latestBaseline = baselineVersions(rows).at(-1);
   useEffect(() => {
-    if (live && docBaselineChosen && !touched.current && baseline === 'none' && latestBaseline) setBaselineState(latestBaseline);
-  }, [live, docBaselineChosen, baseline, latestBaseline]);
-  useEffect(() => {
-    if (live) {
-      if (touched.current && docBaselineChosen !== (baseline !== 'none')) actions.setCtx({ baselineChosen: baseline !== 'none' });
-    } else setMockBaselineChosen(baseline !== 'none');
-  }, [live, baseline, docBaselineChosen, actions, setMockBaselineChosen]);
+    if (!live) setMockBaselineChosen(baseline !== 'none');
+  }, [live, baseline, setMockBaselineChosen]);
   const trend = search.get('trend');
 
   return (
@@ -109,7 +103,7 @@ export function Review() {
             </div>
           )}
           <Anchor id={REVIEW_ANCHORS.baseline}>
-            <BaselineCard canWrite={canWrite} baseline={baseline} onBaselineChange={setBaseline} forceTrend={trend === 'fail' ? 'fail' : trend === 'loading' ? 'loading' : null} />
+            <BaselineCard canWrite={canWrite} baseline={baseline} confirmed={live && docBaselineChosen} onBaselineChange={setBaseline} forceTrend={trend === 'fail' ? 'fail' : trend === 'loading' ? 'loading' : null} />
           </Anchor>
           <RiskCard findings={findings} printRows={printRows} />
         </div>
