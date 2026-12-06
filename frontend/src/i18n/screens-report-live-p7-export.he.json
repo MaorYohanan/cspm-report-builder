@@ -1,1 +1,19 @@
-{}
+{
+  "scr.report-live-p7.export.pdf.estimate": "הערכה גסה: כ-{pages} עמודים, A4, עם תוכן עניינים וסימניות. המספר המדויק ידוע רק ב-PDF המוכן.",
+  "scr.report-live-p7.export.pdf.sizeReady": "גודל תוכן הדוח שנשלח לשרת: {size} (המגבלה {max}).",
+  "scr.report-live-p7.export.pdf.sizeMeasuring": "מודדים את הגודל המדויק של הבקשה…",
+  "scr.report-live-p7.export.pdf.preparing": "מכינים את תוכן הדוח ואז שולחים אותו לשרת.",
+  "scr.report-live-p7.export.size.nearBody": "טקסט הדוח הוא כ-{size} והשרת מקבל לכל היותר {max}. תמונות הראיות ותמונת הכריכה מוטמעות בו ותופסות את רוב המקום: כדאי לכווץ תמונות גדולות לפני הייצוא.",
+  "scr.report-live-p7.export.size.overBody": "טקסט הדוח הוא כ-{size}, מעל {max} שהשרת מקבל, ולכן שום דבר לא נשלח. הסירו או כווצו תמונות ראיות גדולות או את תמונת הכריכה ונסו שוב.",
+  "scr.report-live-p7.export.rail.rough": "הערכה גסה, לא ה-PDF עצמו.",
+  "scr.report-live-p7.export.preview.descPdf": "תוכן הדוח שממנו נבנה ה-PDF: פרק חמשת הממצאים המשמעותיים לפי ההגדרה למעלה, בלי סימן מים. מעברי העמודים נקבעים כשה-PDF נבנה.",
+  "scr.report-live-p7.export.preview.descHtml": "דוח ה-HTML כפי שמופיע בהורדת התצוגה המקדימה, עם סימן \"טיוטה\" כשהגרסה שנטענה היא טיוטה.",
+  "scr.report-live-p7.export.preview.building": "בונים את התצוגה המקדימה…",
+  "scr.report-live-p7.export.preview.failed": "לא הצלחנו לבנות את התצוגה המקדימה. סגרו את החלון ונסו שוב.",
+  "scr.report-live-p7.export.preview.frameTitle": "תצוגה מקדימה של הדוח",
+  "scr.report-live-p7.export.preview.sandboxNote": "מוצג במסגרת מבודדת: סקריפטים וקישורים בתוך הדוח לא פועלים.",
+  "scr.report-live-p7.export.preview.openTab": "פתיחה בלשונית חדשה",
+  "scr.report-live-p7.export.preview.blocked": "הדפדפן חסם את הלשונית החדשה",
+  "scr.report-live-p7.export.preview.blockedHint": "אפשרו חלונות קופצים בדף הזה, או הורידו את קובץ ה-HTML במקום.",
+  "scr.report-live-p7.export.preview.blockedDownload": "הורדת HTML"
+}

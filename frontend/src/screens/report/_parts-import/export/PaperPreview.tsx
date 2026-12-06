@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { translate, useI18n, type MessageKey } from '../../../../i18n';
 import { DistributionBar, EnvChip, RiskTierBadge, SeverityBadge, type ChartDatum } from '../../../../kit/data';
 import { Button } from '../../../../kit/forms';
@@ -8,6 +9,7 @@ import { SEVERITIES, countBySeverity, riskScore, riskTier, sortBySeverity } from
 import { useReportFindings } from '../../../_lib';
 import { useReportFacts } from '../../../_lib/useReportFacts';
 import { PREVIEW_PAGES, type PdfLang, type PreviewPage } from './model';
+import { yieldToPaint, type BuiltReport, type HtmlKind } from './reportBuild';
 
 
 /** The sheet itself: a paper surface with the gold top rule. `compact` is the sidebar version, otherwise the large dialog one. */
@@ -165,6 +167,102 @@ export function PreviewDialog({ open, onOpenChange, page, onPageChange, draft, l
           <PaperPage page={page} draft={draft} lang={lang} />
         </div>
       </div>
+    </Dialog>
+  );
+}
+
+/* ------------------------------------------------------------------ LIVE: the real report HTML */
+
+/** Width of an A4 page at 96 dpi: the report HTML is laid out for it, so the frame is this wide and scaled down to fit the dialog. */
+const PAGE_WIDTH = 794;
+const FRAME_HEIGHT = 520;
+
+/**
+ * The real report HTML in an ISOLATED frame: `sandbox` with no tokens (no scripts, no same-origin), `srcDoc` (no network, no Blob URL to leak). The
+ * frame is laid out at A4 width and scaled to the space it has, so a whole page is readable; the content scrolls inside it.
+ */
+export function ReportFrame({ html, title }: { html: string; title: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => setScale(Math.min(1, el.clientWidth > 0 ? el.clientWidth / PAGE_WIDTH : 1));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={box} dir="ltr" className="relative w-full overflow-hidden rounded-md border border-hairline bg-surface" style={{ height: FRAME_HEIGHT }} data-testid="report-frame-box">
+      <iframe
+        title={title}
+        sandbox=""
+        srcDoc={html}
+        data-testid="report-frame"
+        className="absolute top-0 start-0 border-0 bg-surface"
+        style={{ width: PAGE_WIDTH, height: FRAME_HEIGHT / scale, transform: `scale(${scale})`, transformOrigin: '0 0' }}
+      />
+    </div>
+  );
+}
+
+interface ReportPreviewDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** `pdf`: what the PDF is built from. `preview`: the HTML preview (Draft mark of a loaded draft, never Golden 5). */
+  variant: HtmlKind;
+  getHtml: (kind: HtmlKind) => Promise<BuiltReport>;
+  /** Opens the HTML in a new tab (the caller handles a blocked window). */
+  onOpenTab: (html: string) => void;
+}
+
+/** LIVE preview dialog: builds the HTML after the dialog is on screen, shows it in the sandboxed frame, offers "Open in a new tab". Mounted fresh on every open. */
+export function ReportPreviewDialog(props: ReportPreviewDialogProps) {
+  return props.open ? <PreviewContent {...props} /> : null;
+}
+
+function PreviewContent({ onOpenChange, variant, getHtml, onOpenTab }: ReportPreviewDialogProps) {
+  const { t } = useI18n();
+  const [state, setState] = useState<{ status: 'building' | 'ready' | 'failed'; html: string }>({ status: 'building', html: '' });
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      await yieldToPaint();
+      try {
+        const built = await getHtml(variant);
+        if (!cancelled) setState({ status: 'ready', html: built.html });
+      } catch {
+        if (!cancelled) setState({ status: 'failed', html: '' });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [variant, getHtml]);
+  return (
+    <Dialog
+      open
+      onOpenChange={onOpenChange}
+      size="lg"
+      title={t('scr.report-export.preview.dialogTitle')}
+      description={t(variant === 'pdf' ? 'scr.report-live-p7.export.preview.descPdf' : 'scr.report-live-p7.export.preview.descHtml')}
+      footer={
+        <>
+          <Button variant="secondary" disabled={state.status !== 'ready'} iconStart={<Icon name="external-link" width={16} height={16} />} onClick={() => onOpenTab(state.html)}>
+            {t('scr.report-live-p7.export.preview.openTab')}
+          </Button>
+          <span className="text-sm text-muted">{t('scr.report-live-p7.export.preview.sandboxNote')}</span>
+        </>
+      }
+    >
+      {state.status === 'ready' ? (
+        <ReportFrame html={state.html} title={t('scr.report-live-p7.export.preview.frameTitle')} />
+      ) : (
+        <p role="status" className="rounded-md bg-sunken px-4 py-10 text-center text-sm text-muted" data-testid="report-preview-status">
+          {t(state.status === 'failed' ? 'scr.report-live-p7.export.preview.failed' : 'scr.report-live-p7.export.preview.building')}
+        </p>
+      )}
     </Dialog>
   );
 }

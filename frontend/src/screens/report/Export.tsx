@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useI18n, type MessageKey } from '../../i18n';
+import { useExporter, useExportHistory } from '../../data/exports';
+import { useHrefFor } from '../../app/hrefFor';
+import { useI18n } from '../../i18n';
 import { Badge, Banner, SeverityBadge, Skeleton } from '../../kit/data';
+import { setMockExportFailure } from '../../mocks/exportPort';
 import { Button, SegmentedControl, Switch } from '../../kit/forms';
 import { Icon, LinkButton } from '../../kit/layout';
 import { toast } from '../../kit/overlays';
@@ -11,14 +14,14 @@ import { useReportFacts } from '../_lib/useReportFacts';
 import { FormatsCard } from './_parts-import/export/FormatsCard';
 import { HistoryCard, ServerCard } from './_parts-import/export/HistoryCard';
 import { ExportPages } from './_parts-import/export/ExportPages';
-import { estimatePayloadBytes, estimatePdf, forcedStatus, golden5Preview, MAX_EXPORT_BYTES, payloadLevel, pdfName, seedHistory, type ExportEntry, type PdfLang, type PreviewPage } from './_parts-import/export/model';
-import { PreviewDialog } from './_parts-import/export/PaperPreview';
+import { estimatePayloadBytes, estimatePdf, failureText, forcedStatus, golden5List, MAX_EXPORT_BYTES, payloadLevel, pdfName, seedHistory, type ExportEntry, type PdfLang, type PreviewPage } from './_parts-import/export/model';
+import { PreviewDialog, ReportPreviewDialog } from './_parts-import/export/PaperPreview';
+import { openHtmlInNewTab, yieldToPaint, type HtmlKind } from './_parts-import/export/reportBuild';
+import { useExportReport } from './_parts-import/export/useExportReport';
 import { VersionCard } from './_parts-import/export/VersionCard';
 import { formatBytes } from './_parts-import/shared/format';
 import { Glyph } from './_parts-import/shared/icons';
 import { useRetry } from './_parts-import/shared/useRetry';
-
-const PDF_MS = 1800;
 
 function ExportSkeleton() {
   const { t } = useI18n();
@@ -45,49 +48,101 @@ export function Export() {
   const { t, n, lang } = useI18n();
   const { canWrite, isEmpty } = useScreenState();
   const reportFindings = useReportFindings(isEmpty);
-  const report = useReportFacts();
+  const facts = useReportFacts();
   const [options, setOptions] = useExportOptions();
   const retry = useRetry();
+  const hrefFor = useHrefFor();
   const [search] = useSearchParams();
-  const [exporting, setExporting] = useState(false);
-  const [history, setHistory] = useState<ExportEntry[]>(() => seedHistory(report));
+  const [history, setHistory] = useState<ExportEntry[]>(() => seedHistory(facts));
   const [page, setPage] = useState<PreviewPage>('cover');
   const [previewOpen, setPreviewOpen] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const [previewVariant, setPreviewVariant] = useState<HtmlKind>('pdf');
+  const [preparing, setPreparing] = useState(false);
+  const pdfRunning = useRef(false);
 
   const pdfLang: PdfLang = options.language;
-  // The estimate follows the findings of the report store (exclude one in Findings and the page count changes here);
+  // The ROUGH estimate follows the findings of the report store (exclude one in Findings and the page count changes here);
   // state=empty is the "no findings" guard: nothing to export, every output except the JSON configuration is disabled.
   const est = estimatePdf({ golden5: options.golden5, severitySort: options.severitySort, lang: pdfLang }, reportFindings);
   const noFindings = est.findings === 0;
-  const draft = report.status === 'draft';
-  const payloadHook = search.get('payload');
-  const payload = payloadHook === 'over' ? MAX_EXPORT_BYTES + 2_000_000 : payloadHook === 'near' ? Math.round(MAX_EXPORT_BYTES * 0.8) : estimatePayloadBytes(est.findings);
-  const level = payloadLevel(payload);
-  // A request over the cap is certain to be refused (413); otherwise only a simulated failure applies.
-  const failStatus = level === 'over' ? 413 : forcedStatus(search);
-  const golden = golden5Preview(reportFindings);
 
-  const exportPdf = () => {
-    setExporting(true);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      setExporting(false);
-      if (failStatus !== null) {
-        toast.error(t('scr.report-export.pdf.errorToast'), { description: t(`scr.report-export.err.${failStatus}` as MessageKey), action: { label: t('scr.state.retry'), onClick: exportPdf } });
-        return;
+  // The data layer. The role gate follows the page's own (`canWrite`: the session in live mode, `?role=` in the demo).
+  const exporter = useExporter({ role: canWrite ? 'editor' : 'viewer' });
+  const report = useExportReport({ golden5: options.golden5, severitySort: options.severitySort, enabled: !noFindings });
+  const live = report.live;
+  const draft = report.loadedDraft;
+  const sessionHistory = useExportHistory();
+
+  // MOCK hooks, never read in live mode: `?pdf=fail` / `?fail=400|403|413|500` make the mock port fail; `?payload=near|over` fakes the request size
+  // (over = a 413 from the mock server, near = the warning only).
+  const payloadHook = search.get('payload');
+  const mockPayload = payloadHook === 'over' ? MAX_EXPORT_BYTES + 2_000_000 : payloadHook === 'near' ? Math.round(MAX_EXPORT_BYTES * 0.8) : estimatePayloadBytes(est.findings);
+  const mockLevel = payloadLevel(mockPayload);
+  const mockFail = mockLevel === 'over' ? 413 : forcedStatus(search);
+  useEffect(() => {
+    if (live) return;
+    setMockExportFailure(mockFail);
+    return () => setMockExportFailure(null);
+  }, [live, mockFail]);
+
+  // The size warning: LIVE = the exact request (built HTML + real body, the 20 MB rule of the server); MOCK = the demo's number.
+  const cap = report.measure.cap;
+  const level = live ? (cap?.level ?? 'ok') : mockLevel;
+  const sizeShown = live && cap ? (cap.reason === 'bodyBytes' ? cap.bodyBytes : cap.bytes) : mockPayload;
+  const sizeMax = live && cap ? (cap.reason === 'bodyBytes' ? cap.bodyMax : cap.max) : MAX_EXPORT_BYTES;
+
+  // The golden list is the builder's own selector (`selectGolden5` through `golden5Cards`): what shows here is what the PDF prints.
+  const golden = golden5List(reportFindings);
+
+  const exportPdfRef = useRef<() => Promise<void>>(async () => undefined);
+  const exportPdf = useCallback(async (): Promise<void> => {
+    if (pdfRunning.current) return;
+    pdfRunning.current = true;
+    // The busy state first: a big report is built only after it was painted.
+    setPreparing(true);
+    try {
+      if (live) await yieldToPaint();
+      const built = await report.getHtml('pdf');
+      const outcome = await exporter.exportPdf({ html: built.html, snapshot: report.snapshot('render') });
+      if (outcome.ok) {
+        const name = live ? outcome.name : pdfName(pdfLang, facts);
+        if (!live) setHistory((h) => [{ id: `gen-pdf-${Date.now()}`, name, kind: 'pdf', sizeBytes: est.sizeBytes }, ...h]);
+        toast.success(t('scr.report-export.pdf.doneToast', { file: name }));
+      } else if (outcome.reason !== 'busy' && outcome.reason !== 'aborted') {
+        toast.error(t('scr.report-export.pdf.errorToast'), {
+          description: failureText(t, outcome, !live),
+          ...(outcome.retryable ? { action: { label: t('scr.state.retry'), onClick: () => void exportPdfRef.current() } } : {}),
+        });
       }
-      const name = pdfName(pdfLang, report);
-      setHistory((h) => [{ id: `gen-pdf-${Date.now()}`, name, kind: 'pdf', sizeBytes: est.sizeBytes }, ...h]);
-      toast.success(t('scr.report-export.pdf.doneToast', { file: name }));
-    }, PDF_MS);
+    } finally {
+      pdfRunning.current = false;
+      setPreparing(false);
+    }
+  }, [live, report, exporter, pdfLang, facts, est.sizeBytes, t]);
+  useEffect(() => {
+    exportPdfRef.current = exportPdf;
+  });
+  const exporting = preparing || exporter.isBusy('pdf');
+
+  // What the history card lists: the PDFs this session made (live) or the demo's list (mock).
+  const entries: ExportEntry[] = live ? sessionHistory.filter((r) => r.kind === 'pdf').map((r, i) => ({ id: `session-${r.at}-${i}`, name: r.name, kind: 'pdf', sizeBytes: r.bytes })) : history;
+
+  const openPreview = (variant: HtmlKind) => {
+    setPreviewVariant(variant);
+    setPreviewOpen(true);
+  };
+  const openTab = (html: string) => {
+    if (openHtmlInNewTab(html)) return;
+    toast.warning(t('scr.report-live-p7.export.preview.blocked'), {
+      description: t('scr.report-live-p7.export.preview.blockedHint'),
+      action: { label: t('scr.report-live-p7.export.preview.blockedDownload'), onClick: () => void exporter.exportReportHtml({ html, meta: report.snapshot('render').meta }) },
+    });
   };
 
   const previewProps = { pages: est.pages, page, onPageChange: setPage, draft, lang: pdfLang };
   const openPage = (p: PreviewPage) => {
     setPage(p);
-    setPreviewOpen(true);
+    openPreview('pdf');
   };
 
   return (
@@ -95,11 +150,11 @@ export function Export() {
       current="export"
       description={t('scr.report-export.description')}
       actions={
-        <LinkButton variant="ghost" to="/mock/library/files" iconEnd={<Icon name="chevron" directional width={14} height={14} />}>
+        <LinkButton variant="ghost" to={hrefFor('library')} iconEnd={<Icon name="chevron" directional width={14} height={14} />}>
           {t('scr.report-export.hist.open')}
         </LinkButton>
       }
-      railSections={[{ id: 'pages', title: t('scr.report-export.rail.pages'), content: <ExportPages pages={est.pages} sizeBytes={est.sizeBytes} page={page} onOpen={openPage} /> }]}
+      railSections={[{ id: 'pages', title: t('scr.report-export.rail.pages'), content: <ExportPages pages={est.pages} sizeBytes={est.sizeBytes} page={page} onOpen={openPage} rough={live} /> }]}
     >
       <StateGate onRetry={retry} skeleton={<ExportSkeleton />} empty={false}>
         <div className="flex min-w-0 flex-col gap-5">
@@ -114,7 +169,7 @@ export function Export() {
                     {t('scr.report-export.pdf.title')}
                   </h2>
                   <p className="mt-0.5 text-sm text-muted" data-testid="pdf-estimate">
-                    {noFindings ? t('scr.report-export.pdf.estimateNone') : t('scr.report-export.pdf.estimate', { pages: n(est.pages), size: formatBytes(est.sizeBytes, lang) })}
+                    {noFindings ? t('scr.report-export.pdf.estimateNone') : live ? t('scr.report-live-p7.export.pdf.estimate', { pages: n(est.pages) }) : t('scr.report-export.pdf.estimate', { pages: n(est.pages), size: formatBytes(est.sizeBytes, lang) })}
                   </p>
                 </div>
               </div>
@@ -146,8 +201,8 @@ export function Export() {
                 <p className="text-xs text-muted">{t('scr.report-export.pdf.goldenListHint')}</p>
                 <ol className="mt-2 flex flex-col gap-1.5">
                   {golden.map((g) => (
-                    <li key={g.id} className="flex items-center gap-2 text-sm">
-                      <SeverityBadge severity={g.severity} />
+                    <li key={g.finding.id} className="flex items-center gap-2 text-sm">
+                      <SeverityBadge severity={g.finding.severity} />
                       <bdi dir="auto" className="min-w-0 truncate text-ink">
                         {g.title}
                       </bdi>
@@ -176,8 +231,18 @@ export function Export() {
             )}
             {!noFindings && level !== 'ok' && (
               <Banner tone={level === 'over' ? 'danger' : 'warning'} className="mt-5" title={level === 'over' ? t('scr.report-export.size.overTitle') : t('scr.report-export.size.nearTitle')}>
-                <span data-testid="payload-warning">{t(level === 'over' ? 'scr.report-export.size.overBody' : 'scr.report-export.size.nearBody', { size: formatBytes(payload, lang), max: formatBytes(MAX_EXPORT_BYTES, lang) })}</span>
+                <span data-testid="payload-warning">
+                  {t(live ? (level === 'over' ? 'scr.report-live-p7.export.size.overBody' : 'scr.report-live-p7.export.size.nearBody') : level === 'over' ? 'scr.report-export.size.overBody' : 'scr.report-export.size.nearBody', {
+                    size: formatBytes(sizeShown, lang),
+                    max: formatBytes(sizeMax, lang),
+                  })}
+                </span>
               </Banner>
+            )}
+            {live && !noFindings && (
+              <p className="mt-3 text-xs text-muted" data-testid="payload-size">
+                {cap ? t('scr.report-live-p7.export.pdf.sizeReady', { size: formatBytes(sizeShown, lang), max: formatBytes(sizeMax, lang) }) : t('scr.report-live-p7.export.pdf.sizeMeasuring')}
+              </p>
             )}
             {!noFindings && draft && (
               <p className="mt-5 flex items-start gap-2 rounded-md bg-sunken px-3 py-2 text-sm text-muted" data-testid="draft-note">
@@ -192,14 +257,14 @@ export function Export() {
             )}
 
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              <Button variant="primary" size="lg" loading={exporting} disabled={noFindings || !canWrite} iconStart={<Icon name="download" width={18} height={18} />} onClick={exportPdf}>
+              <Button variant="primary" size="lg" loading={exporting} disabled={noFindings || !canWrite} iconStart={<Icon name="download" width={18} height={18} />} onClick={() => void exportPdf()}>
                 {exporting ? t('scr.report-export.pdf.exporting') : t('scr.report-export.pdf.export')}
               </Button>
-              <Button size="lg" disabled={noFindings} iconStart={<Glyph name="eye" size={18} />} onClick={() => setPreviewOpen(true)}>
+              <Button size="lg" disabled={noFindings} iconStart={<Glyph name="eye" size={18} />} onClick={() => openPreview('pdf')}>
                 {t('scr.report-export.pdf.preview')}
               </Button>
               <span role="status" aria-live="polite" className="text-sm text-muted">
-                {exporting ? t('scr.report-export.pdf.working') : ''}
+                {exporting ? t(live ? 'scr.report-live-p7.export.pdf.preparing' : 'scr.report-export.pdf.working') : ''}
               </span>
             </div>
             {!canWrite && (
@@ -209,14 +274,18 @@ export function Export() {
             )}
           </section>
 
-          <FormatsCard disabled={noFindings} canWrite={canWrite} failStatus={failStatus} />
+          <FormatsCard disabled={noFindings} canWrite={canWrite} exporter={exporter} report={report} onOpenPreview={() => openPreview('preview')} />
           <div id={SAVE_VERSION_ID} tabIndex={-1} className="scroll-mt-4 rounded-xl">
             <VersionCard canWrite={canWrite} findings={est.findings} />
           </div>
           <ServerCard canWrite={canWrite} />
-          <HistoryCard entries={history} />
+          <HistoryCard entries={entries} />
         </div>
-        <PreviewDialog {...previewProps} open={previewOpen} onOpenChange={setPreviewOpen} />
+        {live ? (
+          <ReportPreviewDialog open={previewOpen} onOpenChange={setPreviewOpen} variant={previewVariant} getHtml={report.getHtml} onOpenTab={openTab} />
+        ) : (
+          <PreviewDialog {...previewProps} open={previewOpen} onOpenChange={setPreviewOpen} />
+        )}
       </StateGate>
     </ReportLayout>
   );

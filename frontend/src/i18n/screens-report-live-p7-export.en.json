@@ -1,1 +1,19 @@
-{}
+{
+  "scr.report-live-p7.export.pdf.estimate": "Rough estimate: about {pages} pages, A4, with a table of contents and bookmarks. The exact count is known only in the finished PDF.",
+  "scr.report-live-p7.export.pdf.sizeReady": "Size of the report content sent to the server: {size} (limit {max}).",
+  "scr.report-live-p7.export.pdf.sizeMeasuring": "Measuring the exact size of the request…",
+  "scr.report-live-p7.export.pdf.preparing": "Preparing the report content, then sending it to the server.",
+  "scr.report-live-p7.export.size.nearBody": "The report text is about {size} and the server accepts at most {max}. Evidence images and the cover image are embedded in it and take most of the space: shrink large images before exporting.",
+  "scr.report-live-p7.export.size.overBody": "The report text is about {size}, above the {max} the server accepts, so nothing is sent. Remove or shrink large evidence images or the cover image, then try again.",
+  "scr.report-live-p7.export.rail.rough": "Rough estimate, not the real PDF.",
+  "scr.report-live-p7.export.preview.descPdf": "The report content the PDF is built from: the Golden 5 chapter as set above, no watermark. Page breaks are decided when the PDF is built.",
+  "scr.report-live-p7.export.preview.descHtml": "The HTML report as the preview download shows it, with the Draft mark when the loaded version is a draft.",
+  "scr.report-live-p7.export.preview.building": "Building the preview…",
+  "scr.report-live-p7.export.preview.failed": "The preview could not be built. Close this window and try again.",
+  "scr.report-live-p7.export.preview.frameTitle": "Report preview",
+  "scr.report-live-p7.export.preview.sandboxNote": "Shown in an isolated frame: scripts and links inside the report do not run.",
+  "scr.report-live-p7.export.preview.openTab": "Open in a new tab",
+  "scr.report-live-p7.export.preview.blocked": "The browser blocked the new tab",
+  "scr.report-live-p7.export.preview.blockedHint": "Allow pop-ups for this page, or download the HTML file instead.",
+  "scr.report-live-p7.export.preview.blockedDownload": "Download HTML"
+}

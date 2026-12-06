@@ -1,4 +1,7 @@
-import { LIBRARY_FILES, SEVERITY_RANK, countByState, type Finding, type LibraryKind } from '../../../../mocks';
+import type { ExportOutcome } from '../../../../data/exports';
+import type { MessageKey, Params } from '../../../../i18n';
+import { golden5Cards, type Golden5Card } from '../../../../lib/report/html';
+import { LIBRARY_FILES, countByState, type Finding, type LibraryKind } from '../../../../mocks';
 import type { ReportFacts } from '../../../_lib/useReportFacts';
 
 export type PdfLang = 'he' | 'en';
@@ -19,7 +22,7 @@ export interface PdfOptions {
 }
 
 /**
- * Pages and size are a rough estimate from the report content (the real number needs a render). Acknowledged findings are
+ * ROUGH ESTIMATE (both modes, always labelled so): pages and size from the report content; the real number needs a render. Acknowledged findings are
  * left out of the PDF; excluded (kind exclude / temporary) findings stay in as FULL cards with an exception banner.
  */
 export function estimatePdf(opts: PdfOptions, report: readonly Finding[]): { pages: number; sizeBytes: number; findings: number } {
@@ -36,17 +39,21 @@ export const reportStem = (r: Pick<ReportFacts, 'productId' | 'version'>): strin
 export const pdfName = (lang: PdfLang, r: Pick<ReportFacts, 'productId' | 'version' | 'status'>): string => `${reportStem(r)}${r.status === 'draft' ? '-draft' : ''}-report-${lang}.pdf`;
 
 /**
- * The Golden 5 chapter exactly as the builder picks it (`buildGolden5Html` in export.js): the first five NON-excepted findings
- * by severity, stable order inside a severity. It takes no input, so the UI shows this list read-only (no pin / reorder /
- * exclude). Titles are cut at 80 characters in the PDF.
+ * The Golden 5 chapter as the PDF prints it, for the read-only list on the PDF card. There is ONE selector, `selectGolden5` of the ported builder
+ * (`lib/report/html/golden5.ts`, the code the PDF itself runs): no active exception, severity weight descending, stable order, the first five. The
+ * card text is `golden5Cards` too, so the title is cut at 80 characters plus "…" exactly like the chapter. A workspace row counts as excepted when
+ * its state is not `normal` (excluded, temporary and acknowledged findings all carry an active exception).
  */
-export function golden5Preview(report: readonly Finding[]): Array<{ id: string; title: string; severity: Finding['severity'] }> {
-  return report
-    .map((f, i) => ({ f, i }))
-    .filter(({ f }) => f.state === 'normal')
-    .sort((a, b) => SEVERITY_RANK[a.f.severity] - SEVERITY_RANK[b.f.severity] || a.i - b.i)
-    .slice(0, 5)
-    .map(({ f }) => ({ id: f.id, title: f.title.length > 80 ? `${f.title.slice(0, 77)}...` : f.title, severity: f.severity }));
+export interface Golden5Row {
+  id: string;
+  title: string;
+  severity: Finding['severity'];
+  exception: { active: boolean };
+}
+
+export function golden5List(report: readonly Finding[]): Golden5Card<Golden5Row>[] {
+  const rows: Golden5Row[] = report.map((f) => ({ id: f.id, title: f.title, severity: f.severity, exception: { active: f.state !== 'normal' } }));
+  return golden5Cards(rows);
 }
 
 /**
@@ -68,7 +75,7 @@ export const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
 /** From this share of the cap the page warns before the server refuses (evidence images are embedded as base64 and dominate the size). */
 export const WARN_EXPORT_BYTES = Math.round(MAX_EXPORT_BYTES * 0.75);
 
-/** Rough size of the request body the export sends: the report HTML with its embedded evidence images. */
+/** MOCK ONLY: a guess at the request size. The live page measures the real request body (`useExportReport`), cover image included. */
 export function estimatePayloadBytes(findings: number): number {
   return 400_000 + findings * 38_000;
 }
@@ -85,4 +92,13 @@ export function forcedStatus(params: URLSearchParams): ExportErrorStatus | null 
   if (params.get('pdf') === 'fail') return 500;
   const raw = Number(params.get('fail'));
   return (EXPORT_ERROR_STATUSES as readonly number[]).includes(raw) ? (raw as ExportErrorStatus) : null;
+}
+
+/**
+ * The sentence for a failed export. LIVE: the data layer's own key (`exportErrorKey`: role, size, limiter, server, network ...). MOCK: the demo's
+ * per-status texts (`?fail=403` ...), which the mock port reproduces with a status.
+ */
+export function failureText(t: (key: MessageKey, params?: Params) => string, outcome: Extract<ExportOutcome, { ok: false }>, mock: boolean): string {
+  if (mock && outcome.status !== undefined && (EXPORT_ERROR_STATUSES as readonly number[]).includes(outcome.status)) return t(`scr.report-export.err.${outcome.status}` as MessageKey);
+  return outcome.errorKey ? t(outcome.errorKey, outcome.errorParams) : t('scr.report-live-p7.err.unknown');
 }

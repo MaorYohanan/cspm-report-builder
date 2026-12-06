@@ -408,9 +408,12 @@ describe('readiness reads the working report', () => {
     setup('/report/export');
     await screen.findByTestId('report-card');
     await user.click(await screen.findByRole('button', { name: E['scr.report-export.pdf.preview'] }));
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('Example Client Ltd');
-    expect(dialog).toHaveTextContent('v3.2');
+    await screen.findByRole('dialog');
+    // Phase 7 D: the preview is the REAL report HTML in a sandboxed frame (it used to be the schematic paper)
+    const html = (await screen.findByTestId('report-frame')).getAttribute('srcdoc') ?? '';
+    expect(html).toContain('Example Client Ltd');
+    expect(html).toContain('3.2');
+    expect(leaks(html)).toEqual([]);
     expect(leaks(document.body.textContent ?? '')).toEqual([]);
   });
 });

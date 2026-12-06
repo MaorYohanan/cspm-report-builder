@@ -1,16 +1,22 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ExportKind, ExportOutcome, Exporter } from '../../../../data/exports';
 import { useI18n, type MessageKey } from '../../../../i18n';
 import { Card } from '../../../../kit/data';
 import { Button } from '../../../../kit/forms';
 import { Icon } from '../../../../kit/layout';
 import { confirm, toast } from '../../../../kit/overlays';
 import type { LibraryKind } from '../../../../mocks';
+import { useImportReportFile } from '../../../_lib/reportLoad';
 import { useReportFacts } from '../../../_lib/useReportFacts';
 import { KindIcon } from '../shared/KindIcon';
-import { reportStem, type ExportErrorStatus } from './model';
+import { failureText, reportStem } from './model';
+import { yieldToPaint } from './reportBuild';
+import type { ExportReport } from './useExportReport';
 
 interface Format {
   id: 'zip' | 'html' | 'xlsx' | 'csv' | 'json' | 'preview';
+  /** The exporter's kind (`preview` is the report-HTML download). */
+  exportKind: ExportKind;
   kind: LibraryKind;
   file: string;
   title: MessageKey;
@@ -22,52 +28,94 @@ interface Format {
 }
 
 const formatsFor = (stem: string): readonly Format[] => [
-  { id: 'zip', kind: 'zip', file: `${stem}-bundle.zip`, title: 'scr.report-export.fmt.zip', hint: 'scr.report-export.fmt.zipHint', server: true },
-  { id: 'html', kind: 'html', file: `${stem}-interactive.html`, title: 'scr.report-export.fmt.html', hint: 'scr.report-export.fmt.htmlHint', server: true },
-  { id: 'xlsx', kind: 'xlsx', file: `${stem}-findings.xlsx`, title: 'scr.report-export.fmt.xlsx', hint: 'scr.report-export.fmt.xlsxHint', server: true },
-  { id: 'csv', kind: 'csv', file: `${stem}-findings.csv`, title: 'scr.report-export.fmt.csv', hint: 'scr.report-export.fmt.csvHint', server: false },
-  { id: 'json', kind: 'json', file: `${stem}-config.json`, title: 'scr.report-export.fmt.json', hint: 'scr.report-export.fmt.jsonHint', server: false, allowEmpty: true },
-  { id: 'preview', kind: 'html', file: `${stem}-preview.html`, title: 'scr.report-export.fmt.preview', hint: 'scr.report-export.fmt.previewHint', server: false },
+  { id: 'zip', exportKind: 'zip', kind: 'zip', file: `${stem}-bundle.zip`, title: 'scr.report-export.fmt.zip', hint: 'scr.report-export.fmt.zipHint', server: true },
+  { id: 'html', exportKind: 'interactiveHtml', kind: 'html', file: `${stem}-interactive.html`, title: 'scr.report-export.fmt.html', hint: 'scr.report-export.fmt.htmlHint', server: true },
+  { id: 'xlsx', exportKind: 'xlsx', kind: 'xlsx', file: `${stem}-findings.xlsx`, title: 'scr.report-export.fmt.xlsx', hint: 'scr.report-export.fmt.xlsxHint', server: true },
+  { id: 'csv', exportKind: 'csv', kind: 'csv', file: `${stem}-findings.csv`, title: 'scr.report-export.fmt.csv', hint: 'scr.report-export.fmt.csvHint', server: false },
+  { id: 'json', exportKind: 'json', kind: 'json', file: `${stem}-config.json`, title: 'scr.report-export.fmt.json', hint: 'scr.report-export.fmt.jsonHint', server: false, allowEmpty: true },
+  { id: 'preview', exportKind: 'reportHtml', kind: 'html', file: `${stem}-preview.html`, title: 'scr.report-export.fmt.preview', hint: 'scr.report-export.fmt.previewHint', server: false },
 ];
-
-const DOWNLOAD_MS = 1100;
 
 interface FormatsCardProps {
   /** No findings: every format except the JSON configuration is disabled. */
   disabled: boolean;
   canWrite: boolean;
-  /** A simulated server failure for the server-built formats (see `forcedStatus`). */
-  failStatus: ExportErrorStatus | null;
+  /** The page's exporter (one instance: the PDF card shares it) and the working-report source (snapshot, HTML). */
+  exporter: Exporter;
+  report: ExportReport;
+  /** LIVE: opens the preview dialog (the real report HTML in a sandboxed frame). */
+  onOpenPreview: () => void;
 }
 
 /**
  * Secondary formats, quieter than the PDF card. ZIP, interactive HTML and XLSX are built by the server and need an editor:
  * viewers see them disabled with a note, while CSV, the JSON configuration and the preview work for everyone. Only the PDF
- * is stored on the server, so nothing here adds to the outputs history. JSON can be loaded back (after an overwrite confirm).
+ * is stored on the server, so nothing here adds to the outputs history. JSON can be loaded back (after the replace guard).
+ * Every download is one `useExporter` call: the data layer builds the body, checks the 20 MB cap, saves the file under the legacy name.
  */
-export function FormatsCard({ disabled, canWrite, failStatus }: FormatsCardProps) {
+export function FormatsCard({ disabled, canWrite, exporter, report, onOpenPreview }: FormatsCardProps) {
   const { t } = useI18n();
   const facts = useReportFacts();
+  const importer = useImportReportFile();
   const FORMATS = useMemo(() => formatsFor(reportStem(facts)), [facts]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const timer = useRef<number | undefined>(undefined);
+  const [preparing, setPreparing] = useState<string | null>(null);
+  const running = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const downloadRef = useRef<(f: Format) => Promise<void>>(async () => undefined);
 
-  const download = (f: Format) => {
-    setBusy(f.id);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      setBusy(null);
-      if (f.server && failStatus !== null) {
-        toast.error(t('scr.report-export.fmt.errorToast', { name: t(f.title) }), { description: t(`scr.report-export.err.${failStatus}` as MessageKey), action: { label: t('scr.state.retry'), onClick: () => download(f) } });
-        return;
+  const outcomeOf = async (f: Format): Promise<ExportOutcome> => {
+    switch (f.id) {
+      case 'zip': {
+        // The same HTML as the PDF, Golden 5 included (decision D14); built after the busy state is on screen (a big report must not freeze the click).
+        await yieldToPaint();
+        const built = await report.getHtml('pdf');
+        return exporter.exportZip({ html: built.html, snapshot: report.snapshot('render') });
       }
-      toast.success(t('scr.report-export.fmt.toast', { file: f.file }));
-    }, DOWNLOAD_MS);
+      case 'html':
+        return exporter.exportInteractiveHtml({ snapshot: report.snapshot('render') });
+      case 'xlsx':
+        return exporter.exportXlsx({ snapshot: report.snapshot('render') });
+      case 'csv': {
+        const snapshot = report.snapshot('render');
+        return exporter.exportCsv({ findings: snapshot.findings, meta: snapshot.meta });
+      }
+      case 'json':
+        return exporter.exportJson({ snapshot: report.snapshot('file') });
+      case 'preview': {
+        await yieldToPaint();
+        const built = await report.getHtml('preview');
+        return exporter.exportReportHtml({ html: built.html, meta: report.snapshot('render').meta });
+      }
+    }
   };
+
+  const download = async (f: Format): Promise<void> => {
+    // One format at a time: a second click while the first one is still preparing its HTML is ignored (the exporter locks per kind after that).
+    if (running.current !== null) return;
+    running.current = f.id;
+    setPreparing(f.id);
+    try {
+      const outcome = await outcomeOf(f);
+      if (outcome.ok) {
+        toast.success(t('scr.report-export.fmt.toast', { file: report.live ? outcome.name : f.file }));
+      } else if (outcome.reason !== 'busy' && outcome.reason !== 'aborted') {
+        toast.error(t('scr.report-export.fmt.errorToast', { name: t(f.title) }), {
+          description: failureText(t, outcome, !report.live),
+          ...(outcome.retryable ? { action: { label: t('scr.state.retry'), onClick: () => void downloadRef.current(f) } } : {}),
+        });
+      }
+    } finally {
+      running.current = null;
+      setPreparing(null);
+    }
+  };
+  useEffect(() => {
+    downloadRef.current = download;
+  });
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
+    // MOCK demo only: LIVE uses `useImportReportFile` (parse, the replace guard, load, toast) through its own input below.
     const ok = await confirm({
       danger: true,
       title: t('scr.report-export.fmt.loadJsonTitle'),
@@ -95,31 +143,35 @@ export function FormatsCard({ disabled, canWrite, failStatus }: FormatsCardProps
               </div>
               <p className="text-sm text-muted">{t(f.hint)}</p>
               <div className="mt-auto flex flex-wrap gap-2">
-                <Button size="sm" disabled={off} loading={busy === f.id} iconStart={<Icon name="download" width={14} height={14} />} onClick={() => download(f)} aria-label={t('scr.report-export.fmt.downloadAria', { name: t(f.title) })}>
+                <Button size="sm" disabled={off} loading={preparing === f.id || exporter.isBusy(f.exportKind)} iconStart={<Icon name="download" width={14} height={14} />} onClick={() => void download(f)} aria-label={t('scr.report-export.fmt.downloadAria', { name: t(f.title) })}>
                   {t('scr.report-export.fmt.download')}
                 </Button>
                 {f.id === 'json' && (
                   <>
-                    <Button size="sm" variant="ghost" disabled={!canWrite} onClick={() => fileRef.current?.click()}>
+                    <Button size="sm" variant="ghost" disabled={!canWrite} onClick={() => (report.live ? importer.open() : fileRef.current?.click())}>
                       {t('scr.report-export.fmt.loadJson')}
                     </Button>
-                    <input
-                      ref={fileRef}
-                      type="file"
-                      accept=".json,application/json"
-                      className="sr-only"
-                      tabIndex={-1}
-                      aria-label={t('scr.report-export.fmt.loadJson')}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = '';
-                        void onFile(file);
-                      }}
-                    />
+                    {report.live ? (
+                      <input {...importer.inputProps} />
+                    ) : (
+                      <input
+                        ref={fileRef}
+                        type="file"
+                        accept=".json,application/json"
+                        className="sr-only"
+                        tabIndex={-1}
+                        aria-label={t('scr.report-export.fmt.loadJson')}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          void onFile(file);
+                        }}
+                      />
+                    )}
                   </>
                 )}
                 {f.id === 'preview' && (
-                  <Button size="sm" variant="ghost" disabled={disabled} onClick={() => toast.info(t('scr.report-export.fmt.previewOpened'))}>
+                  <Button size="sm" variant="ghost" disabled={disabled} onClick={() => (report.live ? onOpenPreview() : toast.info(t('scr.report-export.fmt.previewOpened')))}>
                     {t('scr.report-export.fmt.open')}
                   </Button>
                 )}

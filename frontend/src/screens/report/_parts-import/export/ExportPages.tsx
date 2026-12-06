@@ -9,13 +9,15 @@ export interface ExportPagesProps {
   page: PreviewPage;
   /** Opens the full preview on that page. */
   onOpen: (page: PreviewPage) => void;
+  /** Live: say that the page count and size are a rough estimate (the real PDF is built by the server). */
+  rough?: boolean;
 }
 
 /**
  * Export's block of the report card: the page strip (cover, summary, findings, each opens the full preview on that page)
  * and the estimate of pages and size. The big paper preview itself opens in the dialog.
  */
-export function ExportPages({ pages, sizeBytes, page, onOpen }: ExportPagesProps) {
+export function ExportPages({ pages, sizeBytes, page, onOpen, rough = false }: ExportPagesProps) {
   const { t, n, lang } = useI18n();
   return (
     <div className="flex flex-col gap-3" data-testid="export-pages">
@@ -54,6 +56,11 @@ export function ExportPages({ pages, sizeBytes, page, onOpen }: ExportPagesProps
           </dd>
         </div>
       </dl>
+      {rough && (
+        <p className="text-xs text-muted" data-testid="rail-rough">
+          {t('scr.report-live-p7.export.rail.rough')}
+        </p>
+      )}
     </div>
   );
 }
