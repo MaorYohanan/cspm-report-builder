@@ -128,21 +128,6 @@ def api_wizi_status():
         return jsonify({"enabled": False, "error": "Connection failed"})
 
 
-@wiz_bp.route("/projects")
-@require_role("editor")
-def api_wizi_projects():
-    """Fetch available projects from Wizi."""
-    if not os.environ.get("WIZI_CLIENT_ID") or not os.environ.get("WIZI_CLIENT_SECRET"):
-        return jsonify({"error": "Wizi integration not configured"}), 501
-    try:
-        wiz = get_wiz_service()
-        nodes = wiz.fetch_projects()
-        return jsonify({"projects": nodes})
-    except Exception:
-        _log.exception("Failed to fetch Wiz projects")
-        return jsonify({"error": "Internal error"}), 502
-
-
 @wiz_bp.route("/subscriptions")
 @require_role("editor")
 def api_wizi_subscriptions():
@@ -512,65 +497,6 @@ def api_wizi_issues():
         _log.exception("Unexpected error in api_wizi_issues")
         return jsonify({"error": "Internal error"}), 502
 
-
-
-@wiz_bp.route("/bulk-fetch", methods=["POST"])
-@require_role("editor")
-def api_wizi_bulk_fetch():
-    """Fetch findings across all 9 query types for a subscription."""
-    if not os.environ.get("WIZI_CLIENT_ID") or not os.environ.get("WIZI_CLIENT_SECRET"):
-        return jsonify({"error": "Wizi integration not configured"}), 501
-
-    data = request.get_json(silent=True) or {}
-    subscription = (data.get("subscription") or "").strip()
-    subscription_wiz_id = (data.get("subscriptionWizId") or "").strip()
-    subscription_external_id = (data.get("subscriptionExternalId") or "").strip()
-    subscription_name = (data.get("subscriptionName") or "").strip()
-    if not subscription:
-        return jsonify({"error": "יש להזין שם Subscription"}), 400
-
-    # --- Resolve subscription name → cloud account UUIDs + externalIds ---
-    wiz = get_wiz_service()
-    if subscription_wiz_id:
-        # Frontend already resolved the IDs from the subscription list — use directly
-        resolved = {
-            "ids": [subscription_wiz_id],
-            "externalIds": [subscription_external_id] if subscription_external_id else [],
-            "names": [subscription_name] if subscription_name else [],
-        }
-    else:
-        resolved = wiz.resolve_subscription(subscription)
-    resolved_sub_ids = resolved["ids"]
-    resolved_sub_ext_ids = resolved["externalIds"]
-    resolved_sub_names = resolved["names"]
-
-    # --- Fetch all 9 query types sequentially ---
-    results = {}
-    errors = {}
-
-    for query_type, (gql, root_key) in QUERY_TYPE_MAP.items():
-        try:
-            filter_by = build_bulk_filter(
-                query_type, resolved_sub_ids, resolved_sub_ext_ids, resolved_sub_names,
-                vuln_filters=VULN_ACTIONABLE_FILTERS,
-            )
-
-            # Use paginated fetch to get ALL findings without 500 limit
-            all_nodes = wiz.fetch_all_findings_paginated(query_type, filter_by)
-
-            results[query_type] = {
-                "nodes": all_nodes,
-                "totalCount": len(all_nodes),
-            }
-        except Exception:
-            _log.exception("bulk-fetch failed for query type %s", query_type)
-            errors[query_type] = "Internal error"
-
-    return jsonify({
-        "results": results,
-        "resolvedSubscription": resolved,
-        "errors": errors,
-    })
 
 
 @wiz_bp.route("/bulk-fetch-single", methods=["POST"])

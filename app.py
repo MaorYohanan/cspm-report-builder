@@ -7,7 +7,6 @@ Endpoints:
   POST /api/upload-state     → upload a JSON state file, returns its id
   GET  /api/download-state/<id> → download a previously uploaded state
   GET  /api/list-states      → list available state files
-  POST /api/upload-html      → upload an HTML report file
   GET  /api/download-output/<filename> → download any file from output/
   GET  /api/list-outputs     → list files in output/
 """

@@ -185,23 +185,6 @@ query InventoryFindings($first: Int, $after: String, $filterBy: InventoryFinding
 }
 """
 
-END_OF_LIFE_QUERY = """
-query EndOfLifeFindings($first: Int, $after: String, $filterBy: EndOfLifeFindingFilters) {
-  endOfLifeFindings(first: $first, after: $after, filterBy: $filterBy) {
-    totalCount
-    pageInfo { hasNextPage endCursor }
-    nodes {
-      id severity status
-      technology { name version endOfLifeDate vendorSupportStatus }
-      resource {
-        name nativeType region cloudPlatform
-        cloudAccount { name externalId cloudProvider }
-      }
-    }
-  }
-}
-"""
-
 MALWARE_FINDINGS_QUERY = """
 query MalwareFindings($first: Int, $after: String, $filterBy: MalwareFindingFilters) {
   malwareFindings(first: $first, after: $after, filterBy: $filterBy) {

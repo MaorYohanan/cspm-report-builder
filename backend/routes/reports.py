@@ -1,9 +1,8 @@
 """
-Reports Blueprint - PDF rendering and HTML upload routes.
+Reports Blueprint - PDF rendering and export routes.
 
 Routes:
   POST /api/render-pdf       → accepts JSON state, returns PDF
-  POST /api/upload-html      → upload an HTML report file
   POST /api/export/xlsx      → findings as formatted XLSX workbook (BL-40)
   POST /api/export-zip       → renders PDF + findings JSON, returns ZIP bundle
 """
@@ -38,11 +37,6 @@ pdf_service = PDFService()
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 OUTPUT_DIR = BASE_DIR / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-
-def _safe_filename(name: str) -> str:
-    """Strip path separators to prevent directory traversal."""
-    return Path(name).name
 
 
 def _slug(s: str) -> str:
@@ -142,28 +136,6 @@ def api_render_pdf():
         as_attachment=True,
         download_name=filename,
     )
-
-
-@reports_bp.route("/api/upload-html", methods=["POST"])
-@require_role("editor")
-def api_upload_html():
-    """Upload an HTML report to the output folder."""
-    if "file" in request.files:
-        f = request.files["file"]
-        content = f.read()
-        original_name = _safe_filename(f.filename or "report.html")
-        if Path(original_name).suffix.lower() != ".html":
-            return jsonify({"error": "Only .html files are accepted"}), 400
-    else:
-        content = request.get_data()
-        original_name = "report.html"
-
-    stem = Path(original_name).stem
-    out_name = f"{stem}_{uuid.uuid4().hex[:8]}.html"
-    out_path = OUTPUT_DIR / out_name
-    out_path.write_bytes(content)
-
-    return jsonify({"filename": out_name}), 201
 
 
 @reports_bp.route("/api/export/html", methods=["POST"])
