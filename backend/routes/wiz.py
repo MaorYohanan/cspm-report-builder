@@ -553,6 +553,15 @@ def api_wizi_bulk_fetch_single():
     except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
         _log.error("Wiz upstream error in bulk fetch: %s", e)
         return jsonify({"error": "Upstream Wiz API error"}), 502
+    except RuntimeError as e:
+        msg = str(e)
+        if msg.startswith(("GraphQL error", "Wiz 400")):
+            # Wiz itself answered with an error (e.g. its generic "internal error" + request id): a 502, not our 500,
+            # so the UI says "Wiz failed" and the message carries Wiz's request id for support.
+            _log.error("Wiz answered an error for %s in bulk fetch: %s", query_type, msg[:400])
+            return jsonify({"error": f"Wiz error ({query_type}): {msg[:240]}"}), 502
+        _log.exception("Unexpected error in api_wizi_bulk_fetch_single")
+        return jsonify({"error": "Internal error"}), 500
     except Exception:
         _log.exception("Unexpected error in api_wizi_bulk_fetch_single")
         return jsonify({"error": "Internal error"}), 500

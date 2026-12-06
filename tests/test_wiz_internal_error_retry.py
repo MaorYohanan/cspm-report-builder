@@ -79,3 +79,46 @@ def test_other_graphql_errors_are_not_retried():
         with pytest.raises(RuntimeError, match="not found"):
             svc.fetch_all_findings_paginated("softwareSupplyChainFindings", {})
     assert g.call_count == 1
+
+
+# --- the route: a Wiz-side error is a 502 that names Wiz, not our own "Internal error" 500 -------------------------
+
+@pytest.fixture()
+def client(monkeypatch):
+    import os
+
+    for var in ("GOOGLE_CLIENT_ID", "APP_TOKEN"):
+        os.environ.pop(var, None)
+    import app as app_module  # noqa: PLC0415
+
+    app_module.app.config["TESTING"] = True
+    monkeypatch.setenv("WIZI_CLIENT_ID", "x")
+    monkeypatch.setenv("WIZI_CLIENT_SECRET", "y")
+    return app_module.app.test_client()
+
+
+class _FakeWiz:
+    def __init__(self, exc):
+        self.exc = exc
+
+    def fetch_all_findings_paginated(self, query_type, filter_by):
+        raise self.exc
+
+
+BODY = {"subscription": "sub-001", "subscriptionWizId": "id-1", "queryType": "softwareSupplyChainFindings"}
+
+
+def test_a_wiz_graphql_error_is_a_502_with_wizs_message(client, monkeypatch):
+    exc = RuntimeError("GraphQL error: oops! an internal error has occurred. for reference purposes, this is your request id: abc")
+    monkeypatch.setattr("backend.routes.wiz.get_wiz_service", lambda: _FakeWiz(exc))
+    resp = client.post("/api/wizi/bulk-fetch-single", json=BODY)
+    assert resp.status_code == 502
+    assert "request id: abc" in resp.get_json()["error"]
+    assert "softwareSupplyChainFindings" in resp.get_json()["error"]
+
+
+def test_any_other_failure_is_still_a_plain_500(client, monkeypatch):
+    monkeypatch.setattr("backend.routes.wiz.get_wiz_service", lambda: _FakeWiz(RuntimeError("boom with /app/secret/path")))
+    resp = client.post("/api/wizi/bulk-fetch-single", json=BODY)
+    assert resp.status_code == 500
+    assert resp.get_json() == {"error": "Internal error"}
