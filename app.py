@@ -420,8 +420,17 @@ def handle_unhandled_exception(exc):
 
 @app.route("/")
 def index():
-    """Serve the builder UI."""
-    return send_file(BASE_DIR / "index.html")
+    """Entry point. Cutover (UI upgrade phase 8): the React UI at /app/ is THE UI, so / redirects there.
+
+    Guarded so a tree without a frontend build never loses its entry page: no build -> the legacy page while it still exists,
+    else a clear JSON error (never an empty 200).
+    """
+    if (FRONTEND_DIST / "index.html").is_file():
+        return redirect("/app/")
+    legacy_page = BASE_DIR / "index.html"
+    if legacy_page.is_file():
+        return send_file(legacy_page)
+    return jsonify({"error": "The UI is not built (run `npm ci && npm run build` in frontend/)"}), 503
 
 
 @app.route("/assets/<path:filename>")

@@ -136,7 +136,8 @@ def me():
 @auth_bp.route("/admin")
 @require_role("admin")
 def admin_page():
-    return render_template("admin.html")
+    """Old bookmark: the admin area lives in the React UI now (users, templates, audit log, backup)."""
+    return redirect("/app/admin/users")
 
 
 # ---------------------------------------------------------------------------

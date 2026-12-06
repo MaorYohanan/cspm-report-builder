@@ -86,7 +86,22 @@ def test_path_traversal_never_leaves_the_build_folder(client, dist, path):
     assert resp.status_code in (200, 301, 308, 404)
 
 
-def test_the_legacy_ui_is_untouched(client, dist):
+def test_root_redirects_to_the_new_ui_when_it_is_built(client, dist):
     resp = client.get("/")
-    assert resp.status_code == 200
-    assert b"<title>spa</title>" not in resp.data
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/app/")
+
+
+def test_root_without_a_build_never_redirects_into_a_404(client, app_module, tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "FRONTEND_DIST", tmp_path / "missing")
+    resp = client.get("/")
+    # Legacy page while it still exists in the tree; a clear JSON 503 once it has been removed. Never a redirect to a dead end.
+    assert resp.status_code in (200, 503)
+    if resp.status_code == 503:
+        assert resp.get_json()["error"]
+
+
+def test_old_admin_bookmark_lands_in_the_new_admin_area(client, dist):
+    resp = client.get("/admin")
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/app/admin/users")
