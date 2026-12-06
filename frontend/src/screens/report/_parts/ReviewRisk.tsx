@@ -1,10 +1,18 @@
 import { useI18n } from '../../../i18n';
 import { Card, RiskTierBadge, SEV_BAR, SeverityBadge, TierGauge } from '../../../kit/data';
 import { RISK_TIER_THRESHOLDS, riskBreakdown, riskTier, type Finding } from '../../../mocks';
+import { useExportOptions } from '../../_lib';
+import { printedRisk, type PrintRow } from './reviewShared';
 
 /* ------------------------------------------------------------------ risk score: why is it 55 */
-export function RiskCard({ findings }: { findings: readonly Finding[] }) {
+/**
+ * `findings` drive the score and tier shown here (Review's own 4/3/2/1 scale). `printRows` are the findings the PDF builder reads: they give the
+ * read-only "printed in the PDF" line (the builder's `calcRiskScore`: another scale, never unified, decision D10).
+ */
+export function RiskCard({ findings, printRows }: { findings: readonly Finding[]; printRows: readonly PrintRow[] }) {
   const { t, n } = useI18n();
+  const [options] = useExportOptions();
+  const printed = printedRisk(printRows, options.language);
   const { rows, total, dismissed } = riskBreakdown(findings);
   const tier = riskTier(total);
   const [a, b, c] = RISK_TIER_THRESHOLDS;
@@ -78,6 +86,12 @@ export function RiskCard({ findings }: { findings: readonly Finding[] }) {
         </ul>
       </div>
       <p className="text-sm text-muted">{t('scr.report-review.risk.explain')}</p>
+      <div className="flex flex-col gap-1 rounded-md border border-hairline bg-sunken px-3 py-2" data-testid="risk-printed">
+        <p className="text-md font-semibold text-heading" data-percent={printed.percent}>
+          {printRows.length === 0 ? t('scr.report-live-p7.review.risk.printedNone') : t('scr.report-live-p7.review.risk.printed', { percent: n(printed.percent), label: printed.text })}
+        </p>
+        <p className="text-xs text-muted">{t('scr.report-live-p7.review.risk.printedHelp')}</p>
+      </div>
     </Card>
   );
 }

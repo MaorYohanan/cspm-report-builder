@@ -1,1 +1,24 @@
-{}
+{
+  "scr.report-live-p7.review.ai.cancel": "Cancel",
+  "scr.report-live-p7.review.ai.retry": "Try again",
+  "scr.report-live-p7.review.ai.ready": "The AI draft is ready. Read it below before you accept it.",
+  "scr.report-live-p7.review.ai.viewerNote": "Writing drafts with AI is available to editors and admins.",
+  "scr.report-live-p7.review.ai.tooMany": "The AI can handle up to {max} findings at a time. This report has {count}.",
+  "scr.report-live-p7.review.summary.working": "Writing a draft from {count} findings…",
+  "scr.report-live-p7.review.summary.privacy": "Pressing the button sends the title, severity and category of each finding (acknowledged findings are left out) to the Gemini AI service. Nothing is sent before you press it.",
+  "scr.report-live-p7.review.summary.replaceNote": "Accepting replaces the text below. Your approval is cleared until you approve the new text.",
+  "scr.report-live-p7.review.topics.generate": "Suggest topics with AI",
+  "scr.report-live-p7.review.topics.regenerate": "Suggest again",
+  "scr.report-live-p7.review.topics.working": "Looking for key topics in {count} findings…",
+  "scr.report-live-p7.review.topics.noFindings": "There are no findings to suggest topics from.",
+  "scr.report-live-p7.review.topics.privacy": "Pressing the button sends the title and severity of each finding (acknowledged findings are left out) to the Gemini AI service. Nothing is sent before you press it.",
+  "scr.report-live-p7.review.topics.proposal": "Topics suggested by AI",
+  "scr.report-live-p7.review.topics.use": "Use these topics",
+  "scr.report-live-p7.review.topics.replace": "Replace the current topics",
+  "scr.report-live-p7.review.topics.add": "Add to the current topics",
+  "scr.report-live-p7.review.options.regressionValue": "Version PDF only",
+  "scr.report-live-p7.review.options.regressionNote": "Regression analysis (what was fixed, what is new and what came back since the baseline) is shown in the baseline card below and is added to the PDF of a saved version when it is a minor version. It is never added to the PDF of this report.",
+  "scr.report-live-p7.review.risk.printed": "Printed in the PDF: {percent} % ({label})",
+  "scr.report-live-p7.review.risk.printedNone": "Printed in the PDF: no score, the report has no findings",
+  "scr.report-live-p7.review.risk.printedHelp": "The score above adds points by severity (critical 4, high 3, medium 2, low 1) and gives a tier. The PDF prints a different figure: a percentage of the worst possible case (critical 10, high 7, medium 4, low 1, out of 10 per finding) with a four level label. The two scales are not converted into each other, so the numbers differ on purpose."
+}

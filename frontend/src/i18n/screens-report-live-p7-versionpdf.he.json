@@ -1,1 +1,11 @@
-{}
+{
+  "scr.report-live-p7.versionpdf.preparing": "מכין PDF לגרסה v{version}…",
+  "scr.report-live-p7.versionpdf.done": "ה-PDF של גרסה v{version} הורד. דוח העבודה לא שונה.",
+  "scr.report-live-p7.versionpdf.doneDraft": "ה-PDF של טיוטה v{version} הורד, עם סימן מים של טיוטה. דוח העבודה לא שונה.",
+  "scr.report-live-p7.versionpdf.failed": "ייצוא ה-PDF של גרסה v{version} נכשל",
+  "scr.report-live-p7.versionpdf.retry": "ניסיון חוזר",
+  "scr.report-live-p7.versionpdf.note.versionsListFailed": "רשימת הגרסאות לא נקראה, ולכן פרק ההשוואה לגרסה הקודמת לא נכלל.",
+  "scr.report-live-p7.versionpdf.note.priorFetchFailed": "הגרסה הקודמת לא נקראה, ולכן פרק ההשוואה לגרסה הקודמת לא נכלל.",
+  "scr.report-live-p7.versionpdf.note.trendFailed": "ניתוח המגמות של הבינה המלאכותית לא התקבל, ולכן בפרק ההשוואה מופיעה הטבלה בלבד.",
+  "scr.report-live-p7.versionpdf.err.notFound": "הגרסה לא נמצאה בשרת. ייתכן שהיא נמחקה. רעננו את הרשימה ונסו שוב."
+}

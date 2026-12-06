@@ -6,8 +6,9 @@ import { useExportOptions } from '../../_lib';
 
 /* ------------------------------------------------------------------ report options */
 /**
- * READ-ONLY summary of the export options. Language, severity sort, Golden 5 and the regression chapter are ONE setting
- * (`useExportOptions`) and the Export step is the only place that edits it (parity gap A18 / C1).
+ * READ-ONLY summary of the export options. Language, severity sort and Golden 5 are ONE setting (`useExportOptions`, persisted in the legacy
+ * keys) and the Export step is the only place that edits it (parity gap A18 / C1). The regression chapter is NOT an option of the main PDF
+ * (decision D6): it lives in the baseline card below and in the PDF of a saved minor version, so its row is an explanation, not a switch.
  */
 export function OptionsCard() {
   const { t } = useI18n();
@@ -18,7 +19,7 @@ export function OptionsCard() {
     { id: 'language', label: t('scr.report-review.options.language'), value: options.language === 'he' ? t('scr.report-details.lang.he') : t('scr.report-details.lang.en') },
     { id: 'sort', label: t('scr.report-review.options.sort'), value: on(options.severitySort) },
     { id: 'golden5', label: t('scr.report-review.golden.title'), value: on(options.golden5) },
-    { id: 'regression', label: t('scr.report-review.options.regression'), value: on(options.regressionChapter) },
+    { id: 'regression', label: t('scr.report-review.options.regression'), value: t('scr.report-live-p7.review.options.regressionValue') },
   ];
   return (
     <Card
@@ -41,6 +42,9 @@ export function OptionsCard() {
           </div>
         ))}
       </dl>
+      <p className="text-xs text-muted" data-testid="regression-note">
+        {t('scr.report-live-p7.review.options.regressionNote')}
+      </p>
       {options.language === 'en' && <p className="text-xs text-muted">{t('scr.report-review.options.enNote')}</p>}
     </Card>
   );

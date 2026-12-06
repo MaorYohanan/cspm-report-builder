@@ -4,6 +4,7 @@ import { useDataMode } from '../../api/dataMode';
 import { messageKeyOf } from '../../api/errorMessages';
 import { useHrefFor } from '../../app/hrefFor';
 import { classifyVersionError, isNoWorkingReport, markReportSaved, syncLoadedStatus, useVersions, useWorkingReportAvailable, type VersionRow as VersionItem } from '../../data';
+import { useVersionPdf } from '../../data/versionPdf';
 import { useI18n } from '../../i18n';
 import { Banner, Card, DeltaText, EmptyState, Skeleton, TIER_BAR, TIER_KEY, type Tier } from '../../kit/data';
 import { Button, ChipGroup } from '../../kit/forms';
@@ -100,6 +101,31 @@ export function ProductVersions() {
   const scanRunning = useProductsStore((s) => !live && !!productId && isScanRunning(s.scans, productId));
   const pid = productId ?? '';
   const fail = (e: unknown) => toast.error(t(messageKeyOf(e)));
+  const versionPdf = useVersionPdf(productId);
+
+  /**
+   * LIVE PDF of a stored version (decision D4): built from the stored version without touching the working report, so there is no replace question. One toast per
+   * version (same id) walks preparing -> done / failed; a retryable failure offers "try again". A double click is ignored by the hook (busy lock per version).
+   */
+  const runVersionPdf = async (v: VersionItem): Promise<void> => {
+    const id = `version-pdf-${v.version}`;
+    const running = versionPdf.exportVersionPdf(v.version);
+    toast.info(t('scr.report-live-p7.versionpdf.preparing', { version: v.version }), { id });
+    const out = await running;
+    if (out.ok) {
+      toast.success(t(out.isDraft ? 'scr.report-live-p7.versionpdf.doneDraft' : 'scr.report-live-p7.versionpdf.done', { version: v.version }), {
+        id,
+        ...(out.notes.length > 0 ? { description: out.notes.map((note) => t(`scr.report-live-p7.versionpdf.note.${note}` as const)).join(' ') } : {}),
+      });
+    } else if (out.reason === 'aborted') toast.dismiss(id);
+    else if (out.reason !== 'busy') {
+      toast.error(t('scr.report-live-p7.versionpdf.failed', { version: v.version }), {
+        id,
+        ...(out.errorKey ? { description: t(out.errorKey, out.errorParams) } : {}),
+        ...(out.retryable ? { action: { label: t('scr.report-live-p7.versionpdf.retry'), onClick: () => void runVersionPdf(v) } } : {}),
+      });
+    }
+  };
 
   const showBlocked = (v: VersionItem, why: 'published' | 'scanRunning') =>
     alert({
@@ -155,9 +181,13 @@ export function ProductVersions() {
         fail(e);
       }
     },
-    // Legacy client path: the stored snapshot REPLACES the working report, the client builds the HTML and /api/render-pdf renders it.
-    // No server endpoint for a stored version exists and the PDF generator is untouched.
+    // Legacy client path (the client builds the HTML, /api/render-pdf renders it; the PDF generator is untouched). Live: the stored version is rendered as it is
+    // (D4), the working report is never replaced. The mock keeps the demo confirm.
     onPdf: async (v) => {
+      if (live) {
+        await runVersionPdf(v);
+        return;
+      }
       const ok = await confirm({
         title: t('scr.product-versions.pdf.title', { version: v.version }),
         message: [t('scr.product-versions.pdf.body'), ...(v.status === 'draft' ? [t('scr.product-versions.pdf.draft')] : []), ...(isMinorVersion(v.version) ? [t('scr.product-versions.pdf.minor')] : [])],
@@ -166,10 +196,6 @@ export function ProductVersions() {
         cancelLabel: t('common.cancel'),
       });
       if (!ok) return;
-      if (live) {
-        toast.info(t('scr.product-pages.live.pending.pdf'));
-        return;
-      }
       toast.info(v.status === 'draft' ? t('scr.product-versions.toast.pdfDraft', { version: v.version }) : t('scr.product-versions.toast.pdf', { version: v.version }));
     },
     onPublish: async (v) => {

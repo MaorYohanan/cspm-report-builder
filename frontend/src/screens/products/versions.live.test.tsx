@@ -271,15 +271,7 @@ describe('hand-offs that need the report workspace', () => {
     expect(await screen.findByText(T('scr.product-versions.toast.json', { name: 'v1.1.json' }))).toBeInTheDocument();
   });
 
-  it('PDF of a stored version: confirm first, then an honest "not connected yet" note (no request, no claim of a PDF)', async () => {
-    const { api, user } = setupLive(PATH, [meAs('editor')]);
-    await user.click(await menuOf('1.1'));
-    await user.click(await screen.findByRole('menuitem', { name: new RegExp(T('scr.product-versions.row.pdf')) }));
-    const dialog = await screen.findByRole('alertdialog');
-    await user.click(within(dialog).getByRole('button', { name: T('scr.product-versions.pdf.confirm') }));
-    expect(await screen.findByText(T('scr.product-pages.live.pending.pdf'))).toBeInTheDocument();
-    expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
-  });
+  // The live PDF of a stored version is covered by versionPdf.live.test.tsx (it used to end in a "not connected yet" note).
 
   it('Load into the report (empty working report): no question, GET versions/<v>, the report becomes the version (product + loaded), then the Findings step', async () => {
     const { api, user, router } = setupLive(PATH, [{ url: '/api/products/product-b/versions/1.1', body: fixtureBody('versions.detail') }]);

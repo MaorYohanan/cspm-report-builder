@@ -1,1 +1,11 @@
-{}
+{
+  "scr.report-live-p7.versionpdf.preparing": "Preparing the PDF of version v{version}…",
+  "scr.report-live-p7.versionpdf.done": "The PDF of version v{version} was downloaded. The working report was not changed.",
+  "scr.report-live-p7.versionpdf.doneDraft": "The PDF of draft v{version} was downloaded, with a draft watermark. The working report was not changed.",
+  "scr.report-live-p7.versionpdf.failed": "Exporting the PDF of version v{version} failed",
+  "scr.report-live-p7.versionpdf.retry": "Try again",
+  "scr.report-live-p7.versionpdf.note.versionsListFailed": "The list of versions could not be read, so the comparison chapter against the previous version was left out.",
+  "scr.report-live-p7.versionpdf.note.priorFetchFailed": "The previous version could not be read, so the comparison chapter against it was left out.",
+  "scr.report-live-p7.versionpdf.note.trendFailed": "The AI trend text did not arrive, so the comparison chapter shows the table only.",
+  "scr.report-live-p7.versionpdf.err.notFound": "The version was not found on the server. It may have been deleted. Refresh the list and try again."
+}

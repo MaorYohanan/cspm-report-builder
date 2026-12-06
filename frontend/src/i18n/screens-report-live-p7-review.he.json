@@ -1,1 +1,24 @@
-{}
+{
+  "scr.report-live-p7.review.ai.cancel": "ביטול",
+  "scr.report-live-p7.review.ai.retry": "ניסיון חוזר",
+  "scr.report-live-p7.review.ai.ready": "טיוטת ה-AI מוכנה. קראו אותה למטה לפני שמקבלים אותה.",
+  "scr.report-live-p7.review.ai.viewerNote": "כתיבת טיוטות ב-AI זמינה לעורכים ולמנהלים.",
+  "scr.report-live-p7.review.ai.tooMany": "ה-AI מטפל בעד {max} ממצאים בבת אחת. בדוח הזה יש {count}.",
+  "scr.report-live-p7.review.summary.working": "כותב טיוטה מתוך {count} ממצאים…",
+  "scr.report-live-p7.review.summary.privacy": "לחיצה על הכפתור שולחת לשירות Gemini את הכותרת, החומרה והקטגוריה של כל ממצא (ממצאים שהוכרו לא נשלחים). לפני הלחיצה שום דבר לא נשלח.",
+  "scr.report-live-p7.review.summary.replaceNote": "קבלת הטיוטה מחליפה את הטקסט שמופיע למטה. האישור שלכם יבוטל עד שתאשרו את הטקסט החדש.",
+  "scr.report-live-p7.review.topics.generate": "הצעת נושאים ב-AI",
+  "scr.report-live-p7.review.topics.regenerate": "הצעה חדשה",
+  "scr.report-live-p7.review.topics.working": "מחפש נושאים מרכזיים ב-{count} ממצאים…",
+  "scr.report-live-p7.review.topics.noFindings": "אין ממצאים שאפשר להציע מהם נושאים.",
+  "scr.report-live-p7.review.topics.privacy": "לחיצה על הכפתור שולחת לשירות Gemini את הכותרת והחומרה של כל ממצא (ממצאים שהוכרו לא נשלחים). לפני הלחיצה שום דבר לא נשלח.",
+  "scr.report-live-p7.review.topics.proposal": "נושאים שה-AI הציע",
+  "scr.report-live-p7.review.topics.use": "שימוש בנושאים האלה",
+  "scr.report-live-p7.review.topics.replace": "החלפת הנושאים הקיימים",
+  "scr.report-live-p7.review.topics.add": "הוספה לנושאים הקיימים",
+  "scr.report-live-p7.review.options.regressionValue": "רק ב-PDF של גרסה",
+  "scr.report-live-p7.review.options.regressionNote": "ניתוח הרגרסיה (מה תוקן, מה חדש ומה חזר מאז גרסת הבסיס) מופיע בכרטיס הבסיס שלמטה, ומתווסף ל-PDF של גרסה שמורה כשהיא גרסת משנה. הוא אף פעם לא מתווסף ל-PDF של הדוח הזה.",
+  "scr.report-live-p7.review.risk.printed": "מודפס ב-PDF: {percent}% ({label})",
+  "scr.report-live-p7.review.risk.printedNone": "מודפס ב-PDF: אין ציון, בדוח אין ממצאים",
+  "scr.report-live-p7.review.risk.printedHelp": "הציון שלמעלה צובר נקודות לפי חומרה (קריטי 4, גבוה 3, בינוני 2, נמוך 1) ומתרגם אותן לרמה. ה-PDF מדפיס מספר אחר: אחוז מהמקרה החמור ביותר האפשרי (קריטי 10, גבוה 7, בינוני 4, נמוך 1, מתוך 10 לכל ממצא) עם תווית בארבע רמות. אין המרה בין שתי הסקאלות, ולכן המספרים שונים בכוונה."
+}

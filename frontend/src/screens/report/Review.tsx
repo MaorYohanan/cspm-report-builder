@@ -16,6 +16,7 @@ import { SummaryCard } from './_parts/ReviewSummary';
 import { TopicsCard } from './_parts/ReviewTopics';
 import { ReviewOutline } from './_parts/ReviewRail';
 import { baselineVersions } from './_parts/reviewModel';
+import { usePrintRows } from './_parts/reviewShared';
 
 function ReviewSkeleton() {
   const { t } = useI18n();
@@ -53,6 +54,7 @@ export function Review() {
   const [search] = useSearchParams();
   const { canWrite, isEmpty } = useScreenState();
   const findings = useReportFindings(isEmpty);
+  const printRows = usePrintRows(isEmpty);
   const live = useReportFacts().live;
   const rows = useBaselineRows();
   const actions = useReportActions();
@@ -98,7 +100,7 @@ export function Review() {
           <Anchor id={REVIEW_ANCHORS.baseline}>
             <BaselineCard canWrite={canWrite} baseline={baseline} onBaselineChange={setBaseline} forceTrend={trend === 'fail' ? 'fail' : trend === 'loading' ? 'loading' : null} />
           </Anchor>
-          <RiskCard findings={findings} />
+          <RiskCard findings={findings} printRows={printRows} />
         </div>
       </StateGate>
     </ReportLayout>
