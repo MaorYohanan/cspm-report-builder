@@ -149,7 +149,7 @@ interface LegacyModule {
 }
 /** `static/js/src/exclude_rules.js` without its `import` lines (it touches the DOM only inside functions), `export`s dropped, plus a rules setter. Same trick as tests/test_pod_namespace.py:315-340. */
 function loadLegacy(): LegacyModule {
-  const src = readFileSync(resolve(process.cwd(), '..', 'static', 'js', 'src', 'exclude_rules.js'), 'utf-8');
+  const src = readFileSync(resolve(process.cwd(), 'src', 'test', 'legacy-oracle', 'exclude_rules.legacy.js.txt'), 'utf-8');
   const body = src
     .split(/\r?\n/)
     .filter((l) => !l.startsWith('import '))

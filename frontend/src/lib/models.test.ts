@@ -26,6 +26,8 @@ import { APP_TIME_ZONE } from './tz';
 import { VERSION_NOTES_MAX, draftExists, lastPublished, nextVersionAfter, planNextVersion, planScanDraft } from './versioning';
 
 const backendFile = (...parts: string[]) => readFileSync(resolve(process.cwd(), '..', ...parts), 'utf-8');
+/** The old UI is gone; its last sources are frozen as text under src/test/legacy-oracle (see the README there). */
+const oracle = (name: string) => readFileSync(resolve(process.cwd(), 'src', 'test', 'legacy-oracle', name), 'utf-8');
 
 describe('time zone', () => {
   it('is the fixed organisation zone, never the viewer zone', () => {
@@ -55,14 +57,14 @@ describe('risk tier (one constant)', () => {
   });
 
   it('the legacy pipeline source still has these bounds', () => {
-    const source = backendFile('static', 'js', 'src', 'pipeline.js');
+    const source = oracle('pipeline.legacy.js.txt');
     for (const bound of RISK_TIER_MAX) expect(source).toContain(`score <= ${bound}`);
   });
 });
 
 describe('priority model', () => {
   it('stores the legacy Hebrew tiers, equal to the legacy select options and the severity map', () => {
-    const html = backendFile('index.html');
+    const html = oracle('index.legacy.html.txt');
     for (const v of PRIORITY_VALUES) expect(html, v).toContain(`<option value="${v}"`);
     expect(PRIORITY_TIERS.map((t) => t.value)).toEqual(['מיידי (0–7 ימים)', 'גבוהה (עד 30 ימים)', 'בינונית (30–60 ימים)', 'נמוכה (60–120 ימים)', 'למעקב']);
     const source = backendFile('static', 'js', 'src', 'priority-defaults.js');
@@ -247,7 +249,7 @@ describe('audit vocabulary', () => {
     expect(LEGACY_AUDIT_ACTIONS).toHaveLength(16);
     expect(AUDIT_ACTIONS).toHaveLength(23);
     expect(LEGACY_AUDIT_ENTITY_TYPES).toHaveLength(6);
-    const legacy = backendFile('static', 'js', 'src', 'audit-log.js');
+    const legacy = oracle('audit-log.legacy.js.txt');
     for (const a of LEGACY_AUDIT_ACTIONS) expect(legacy, a).toContain(`'${a}':`);
     const labels = [...legacy.matchAll(/^\s+'([a-z_.]+)': '/gm)].map((m) => m[1]);
     expect(labels.sort()).toEqual([...LEGACY_AUDIT_ACTIONS].sort());

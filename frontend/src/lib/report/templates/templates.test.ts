@@ -15,7 +15,7 @@ import fixtures from './__fixtures__/legacy-outputs.json';
  *    tests/test_config_fill.py, tests/test_apply_templates.py and tests/test_smart_templates_v4.py).
  */
 // Vitest runs from frontend/ (npm test); the legacy source is its sibling folder `static/js/src` (also copied next to frontend/ for the Docker UI stage).
-const legacySource = readFileSync(resolve(process.cwd(), '../static/js/src/findings.js'), 'utf8');
+const legacySource = readFileSync(resolve(process.cwd(), 'src/test/legacy-oracle/findings.legacy.js.txt'), 'utf8');
 
 interface LegacyListed {
   category: string;

@@ -94,7 +94,7 @@ describe('oracle vectors (generated from the Python twins by scripts/gen-wiz-ext
 });
 
 /* ------------------------------------------------------------------ legacy parity: the REAL wizi.js function bodies */
-const WIZI = readFileSync(resolve(process.cwd(), '..', 'static', 'js', 'src', 'wizi.js'), 'utf-8');
+const WIZI = readFileSync(resolve(process.cwd(), 'src', 'test', 'legacy-oracle', 'wizi.legacy.js.txt'), 'utf-8');
 
 /** The source text of `function name(...) { ... }` (brace matching; the functions used here hold no brace inside a string). */
 function fnSource(name: string): string {

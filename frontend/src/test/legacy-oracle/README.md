@@ -6,3 +6,7 @@
 They are read as TEXT (`?raw`) by the parity tests of the verbatim ports (`lib/report/csv*.test.ts`, `fileName.test.ts`) so that
 the CSV writer/reader and the file-name rules are proven equal to what the old UI did. Never edit them, never import them as code
 (the `.txt` extension keeps ESLint, tsc and Vite from treating them as source).
+
+Also frozen here (read as text by the parity tests `lib/models.test.ts`, `lib/wiz/excludeRules.test.ts`, `lib/wiz/extract.test.ts`,
+`lib/report/templates/templates.test.ts`): `index.legacy.html.txt`, `audit-log.legacy.js.txt`, `exclude_rules.legacy.js.txt`,
+`pipeline.legacy.js.txt`, `wizi.legacy.js.txt`.
