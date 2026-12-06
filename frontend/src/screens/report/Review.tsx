@@ -8,7 +8,12 @@ import { REVIEW_ANCHORS, StateGate, useReportFindings, useReportStore, useScreen
 import { useReportActions, useReportDoc } from '../../data/report/hooks';
 import { useReportFacts } from '../_lib/useReportFacts';
 import { useBaselineRows } from './_parts/useBaselineRows';
-import { BaselineCard, GoldenCard, OptionsCard, RiskCard, SummaryCard, TopicsCard } from './_parts/ReviewParts';
+import { BaselineCard } from './_parts/ReviewBaseline';
+import { GoldenCard } from './_parts/ReviewGolden';
+import { OptionsCard } from './_parts/ReviewOptions';
+import { RiskCard } from './_parts/ReviewRisk';
+import { SummaryCard } from './_parts/ReviewSummary';
+import { TopicsCard } from './_parts/ReviewTopics';
 import { ReviewOutline } from './_parts/ReviewRail';
 import { baselineVersions } from './_parts/reviewModel';
 

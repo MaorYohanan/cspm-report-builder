@@ -2,9 +2,25 @@ import { useMemo } from 'react';
 import { adaptDuplicates } from '../../api/adapters';
 import { pickByMode, useDataMode } from '../../api/dataMode';
 import type { DuplicateDetection } from '../../api/domain';
-import { deleteMemoryEntry, detectDuplicates, generateExecSummary, generateKeyTopics, getMemory, suggestText, summarizeRemediation, upsertMemoryEntry } from '../../api/endpoints';
+import type { DownloadedFile } from '../../api/client';
+import {
+  deleteMemoryEntry,
+  detectDuplicates,
+  exportHtml,
+  exportXlsx,
+  exportZip,
+  generateExecSummary,
+  generateKeyTopics,
+  generateRegressionTrend,
+  getMemory,
+  renderPdf,
+  saveStateJson,
+  suggestText,
+  summarizeRemediation,
+  upsertMemoryEntry,
+} from '../../api/endpoints';
 import { ApiError } from '../../api/errors';
-import type { ApiMemorySource, ExecSummaryFindingInput } from '../../api/types';
+import type { ApiMemorySource, ExecSummaryFindingInput, ExportHtmlRequest, ExportXlsxRequest, ExportZipRequest, RegressionTrendRequest, RenderPdfRequest, RenderPdfVersionRef } from '../../api/types';
 import { memoryEntriesToList, type MemoryListEntry } from '../../lib/report/memoryMatch';
 import { mockReportPorts } from '../../mocks/reportPorts';
 
@@ -92,10 +108,53 @@ export interface DuplicatesPort {
   detect(productId: string, opts?: { confirmed?: boolean; signal?: AbortSignal }): Promise<DuplicateDetection>;
 }
 
+/* ------------------------------------------------------------------ exports (Phase 7, F0b) */
+/** What the server answers to `saveState`: the id (12 hex) and the stored file name `state_<id>.json`. The server names the file; the client cannot choose. */
+export interface ExportSaveResult {
+  id: string;
+  filename: string;
+}
+/** The AI paragraph of the regression chapter / Review preview. */
+export interface RegressionTrendResult {
+  text: string;
+  model: string;
+}
+export interface PdfRenderInput {
+  body: RenderPdfRequest;
+  /** The PDF of a STORED version: audit query `?productId&ver` (both or neither). */
+  version?: RenderPdfVersionRef | undefined;
+}
+
+/**
+ * The server-built exports. Bodies are built by `lib/report/exportPayload.ts` (whitelists); a port call is exactly one request (retry, busy locks,
+ * the 20 MB cap check, saving the file and `cspm_has_exported` are the caller's job: `data/exports.ts`). Every method may reject with an `ApiError`
+ * (`api/errors.ts`; classify with `exportErrorKey`). All of them need the `editor` role (a viewer gets 403) and count toward the limiter (30 / 60 s).
+ */
+export interface ExportPort {
+  /** `POST /api/render-pdf`: the PDF bytes (the server also keeps a copy in `output/`). */
+  renderPdf(input: PdfRenderInput, signal?: AbortSignal): Promise<DownloadedFile>;
+  /** `POST /api/export-zip`: `report.pdf` + `findings.json`. */
+  exportZip(body: ExportZipRequest, signal?: AbortSignal): Promise<DownloadedFile>;
+  /** `POST /api/export/html`: the interactive HTML report. */
+  exportHtml(body: ExportHtmlRequest, signal?: AbortSignal): Promise<DownloadedFile>;
+  /** `POST /api/export/xlsx`: the findings workbook. */
+  exportXlsx(body: ExportXlsxRequest, signal?: AbortSignal): Promise<DownloadedFile>;
+  /** `POST /api/generate-regression-trend` (each list at most 500). */
+  regressionTrend(input: RegressionTrendRequest, signal?: AbortSignal): Promise<RegressionTrendResult>;
+  /** `POST /api/upload-state` with the snapshot as a raw JSON body. */
+  saveState(snapshot: unknown, signal?: AbortSignal): Promise<ExportSaveResult>;
+  /**
+   * MOCK ONLY. A pause that stands in for the server round trip of a format built in the browser (CSV, JSON, report HTML), so the demo shows the same
+   * "working" state as today. The live port has none: those formats are instant.
+   */
+  settle?(signal?: AbortSignal): Promise<void>;
+}
+
 export interface ReportPorts {
   memory: MemoryPort;
   ai: AiPort;
   duplicates: DuplicatesPort;
+  exports: ExportPort;
 }
 
 /* ------------------------------------------------------------------ live implementations (thin: D / E / F complete them) */
@@ -146,7 +205,25 @@ export const liveDuplicatesPort: DuplicatesPort = {
   detect: async (productId, opts = {}) => adaptDuplicates(await detectDuplicates(productId, opts.confirmed === true, opts.signal)),
 };
 
-export const liveReportPorts: ReportPorts = { memory: liveMemoryPort, ai: liveAiPort, duplicates: liveDuplicatesPort };
+/** The server refuses more than 500 entries per list of the trend request (400); the port refuses first, with the same ApiError shape. */
+export const REGRESSION_TREND_MAX_ITEMS = 500;
+
+export const liveExportPort: ExportPort = {
+  renderPdf: (input, signal) => renderPdf(input.body, input.version, signal),
+  exportZip: (body, signal) => exportZip(body, signal),
+  exportHtml: (body, signal) => exportHtml(body, signal),
+  exportXlsx: (body, signal) => exportXlsx(body, signal),
+  regressionTrend: async (input, signal) => {
+    const { prev_snapshot_data: prev, curr_findings: curr, zombies } = input;
+    if (prev.findings.length > REGRESSION_TREND_MAX_ITEMS || curr.length > REGRESSION_TREND_MAX_ITEMS || zombies.length > REGRESSION_TREND_MAX_ITEMS) throw invalid('a list holds more than 500 entries');
+    const model = input.model?.trim();
+    const res = await generateRegressionTrend({ prev_snapshot_data: prev, curr_findings: curr, zombies, ...(model ? { model } : {}) }, signal);
+    return { text: res.trend_text, model: res.model };
+  },
+  saveState: (snapshot, signal) => saveStateJson(snapshot, signal),
+};
+
+export const liveReportPorts: ReportPorts = { memory: liveMemoryPort, ai: liveAiPort, duplicates: liveDuplicatesPort, exports: liveExportPort };
 
 /** The ports of the current data mode (both objects are module constants: hook order and identity never depend on anything). */
 export function useReportPorts(): ReportPorts {

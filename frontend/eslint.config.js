@@ -63,6 +63,21 @@ export default tseslint.config(
     },
   },
   {
+    // Phase 7 boundary (R9): the pure report-HTML library (`src/lib/report/html/`, may not exist yet) is covered by the `src/lib/report/**/*.ts` rule
+    // above; this block repeats it so that `.tsx` files cannot slip in there either. No React, no zustand, no fixtures/API/data/screens/kit/app.
+    files: ['src/lib/report/html/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [{ name: 'react', message: 'src/lib/report/html is pure TypeScript: no React.' }, { name: 'zustand', message: 'src/lib/report/html is pure TypeScript: the store lives in src/data/report.' }],
+          patterns: [{ regex: '(^|/)(mocks|api|data|screens|components|kit|app)(/|$)', message: 'src/lib/report/html may import only from src/lib (pure code). Fixtures live in src/mocks, the data layer in src/data.' }],
+        },
+      ],
+    },
+  },
+  {
     // Phase 6 boundary (R2): the pure Wiz import library (registry, extractors, rule matcher, filters, builders, pipeline) knows nothing about
     // React, the API layer, screens or fixtures; the data layer (`data/wiz.ts`) and the store bridge are the only callers that touch the outside.
     files: ['src/lib/wiz/**/*.ts'],

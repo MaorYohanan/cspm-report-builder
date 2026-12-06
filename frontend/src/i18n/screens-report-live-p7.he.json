@@ -1,0 +1,12 @@
+{
+  "scr.report-live-p7.err.noFindings": "אין ממצאים לייצוא. ממצאים שאושרו אינם נכללים בקבצים שנשלחים ללקוח.",
+  "scr.report-live-p7.err.badRequest": "השרת לא הצליח להשתמש בתוכן הדוח. בדקו את הדוח ונסו שוב.",
+  "scr.report-live-p7.err.forbidden": "ייצוא PDF, ZIP, HTML אינטראקטיבי ו-XLSX דורש הרשאת עורך או מנהל. קבצי CSV ו-JSON זמינים לכולם.",
+  "scr.report-live-p7.err.tooLarge": "הבקשה גדולה מ-20MB, המגבלה של השרת. הקטינו או הסירו תמונות ראיות גדולות ונסו שוב.",
+  "scr.report-live-p7.err.tooLargeLocal": "גודל הבקשה ({size}) חורג מ-{max}, ולכן השרת לא יקבל אותה והיא לא נשלחה. הסירו תמונות ראיות גדולות או תמונת שער כבדה ונסו שוב.",
+  "scr.report-live-p7.err.rateLimit": "בוצעו יותר מדי פעולות בזמן קצר. המתינו דקה ונסו שוב.",
+  "scr.report-live-p7.err.server": "השרת לא הצליח לבנות את הקובץ. הדוח לא נפגע. נסו שוב, ואם זה חוזר פנו למנהל המערכת.",
+  "scr.report-live-p7.err.notConfigured": "השירות הזה אינו מוגדר בשרת.",
+  "scr.report-live-p7.err.network": "אין תקשורת עם השרת. בדקו את החיבור ונסו שוב.",
+  "scr.report-live-p7.err.unknown": "הייצוא נכשל מסיבה לא צפויה. נסו שוב."
+}

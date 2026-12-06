@@ -58,4 +58,22 @@ export {
   type WizSource,
   type WizSubscriptionsOptions,
 } from './wiz';
+export {
+  useExporter,
+  useLastExport,
+  useExportHistory,
+  resetExportSession,
+  exportErrorKey,
+  isExportRetryable,
+  exportKindNeedsEditor,
+  canExportKind,
+  HAS_EXPORTED_KEY,
+  type ExportFailure,
+  type ExportFailureReason,
+  type ExportKind,
+  type ExportOutcome,
+  type ExportRecord,
+  type Exporter,
+  type ExporterDeps,
+} from './exports';
 export * from './report';

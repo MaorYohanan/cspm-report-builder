@@ -139,3 +139,31 @@ declare module '@legacy/new-findings.js' {
   /** The findings of the list that were not in the snapshot, in list order. */
   export function newFindingsSince<T extends object>(snapshot: ReadonlySet<T>, findings: ReadonlyArray<T> | null | undefined): T[];
 }
+
+declare module '@legacy/export-sanitize.js' {
+  /** COPIES of the findings without the internal temp-action / pipeline / memory bookkeeping (`_wasTempActioned`, `_sourceSubscription(s)`, `_ruleKey` ...) and the `temp_excepted` source. Never mutates. */
+  export function stripInternalExportFields<T extends object>(findings: ReadonlyArray<T> | null | undefined): T[];
+  /** BL-23: drops the findings dismissed with `exception.kind === 'acknowledge'` (customer-facing output only). Never mutates. */
+  export function omitAcknowledgedFindings<T extends object>(findings: ReadonlyArray<T> | null | undefined): T[];
+}
+
+declare module '@legacy/regression-utils.js' {
+  /** A finding excepted in the baseline (not a temporary exception) and active now, matched by trimmed lowercase title; carries `prevStatus`. */
+  export function detectZombies<T extends object>(baselineFindings: ReadonlyArray<T> | null | undefined, currFindings: ReadonlyArray<T> | null | undefined): Array<T & { prevStatus: string }>;
+  /** The sanitised shape POST /api/generate-regression-trend reads. */
+  export function toTrendFinding(f: unknown): { title: string; severity: string; exception: { active: boolean; temp: boolean } };
+}
+
+/* Phase 7 (report HTML port, lib/report/html): the two pure legacy functions the ported builder calls unchanged. `declare module` blocks of the same file merge with the ones above. */
+declare module '@legacy/linkify.js' {
+  /** HTML for a piece of finding text with its links (the text is escaped first). `lang` = the language of the link NAMES ('he' default). */
+  export function linkifyText(text: unknown, opts?: { mode?: 'app' | 'report'; lang?: string }): string;
+}
+
+declare module '@legacy/report-technical.js' {
+  /** `<ul>` (or `opts.empty` when there are no items) for a finding's technical details in the report: 12-item cap, Reference lines never cut. */
+  export function technicalListHtml(
+    technical: ReadonlyArray<unknown> | null | undefined,
+    opts?: { strip?: (text: string) => string; liDir?: (text: string) => string; lang?: string; empty?: string },
+  ): string;
+}

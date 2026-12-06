@@ -4,6 +4,7 @@
  * writes; admin = delete product / version, audit log, users, templates, backup.
  */
 import { apiDownload, apiFetch, apiGet, type DownloadedFile } from '../client';
+import { ApiError } from '../errors';
 import { classifyRestoreError, classifyRuleError, classifyTemplateError, classifyUserError, refined } from '../serverErrors';
 import type {
   AuditLogQuery,
@@ -20,6 +21,9 @@ import type {
   DiffSummaryRequest,
   DiffSummaryResponse,
   ExceptionRowRaw,
+  ExportHtmlRequest,
+  ExportXlsxRequest,
+  ExportZipRequest,
   ExecSummaryRequest,
   ExecSummaryResponse,
   ExcludeRulePatch,
@@ -36,6 +40,10 @@ import type {
   ProductInputRaw,
   ProductListItemRaw,
   ProductRaw,
+  RegressionTrendRequest,
+  RegressionTrendResponse,
+  RenderPdfRequest,
+  RenderPdfVersionRef,
   RestoreResponse,
   SaveVersionRequest,
   ScanStatusRaw,
@@ -120,6 +128,42 @@ export const generateKeyTopics = (body: KeyTopicsRequest, signal?: AbortSignal):
  */
 export const detectDuplicates = (productId: string, confirmed = false, signal?: AbortSignal): Promise<DetectDuplicatesResponse> =>
   apiGet<DetectDuplicatesResponse>(`/api/products/${seg(productId)}/findings/detect-duplicates`, confirmed ? { confirmed: true } : undefined, signal);
+
+/** AI paragraph about what changed since the baseline version (editor; Review and the version PDF's regression chapter). 400 a list over 500; 501 AI off; 502 upstream. */
+export const generateRegressionTrend = (body: RegressionTrendRequest, signal?: AbortSignal): Promise<RegressionTrendResponse> =>
+  aiPost<RegressionTrendResponse>('/api/generate-regression-trend', body, signal);
+
+/* ------------------------------------------------------------------ report exports (reports.py; every route is `editor`, every POST counts toward the limiter) */
+const exportPost = (path: string, body: unknown, fallbackName: string, query?: Record<string, string>, signal?: AbortSignal): Promise<DownloadedFile> =>
+  apiDownload(path, { method: 'POST', body, ...(query ? { query } : {}), ...(signal ? { signal } : {}) }, fallbackName);
+
+const VERSION_PRODUCT_RE = /^[\w.-]+$/;
+const VERSION_VER_RE = /^[\d.]+$/;
+const refused = (message: string): ApiError => new ApiError({ status: 400, kind: 'validation', message });
+
+/**
+ * Renders the report HTML as a PDF (`html` + the seven whitelisted meta keys). With `version` (the PDF of a stored version) the route also gets
+ * `?productId=&ver=`, audit metadata only: both or neither, and a malformed one is refused here with the same 400 the server would answer.
+ * The server stores a copy in `output/` under a random name; the download name it sends is a slug the client replaces with `buildFilename`.
+ */
+export const renderPdf = (body: RenderPdfRequest, version?: Partial<RenderPdfVersionRef>, signal?: AbortSignal): Promise<DownloadedFile> => {
+  const productId = version?.productId ?? '';
+  const ver = version?.ver ?? '';
+  if (productId || ver) {
+    if (!productId || !ver) return Promise.reject(refused('Both productId and ver are required together'));
+    if (productId.length > 200 || ver.length > 20 || !VERSION_PRODUCT_RE.test(productId) || !VERSION_VER_RE.test(ver)) return Promise.reject(refused('invalid productId or ver'));
+  }
+  return exportPost('/api/render-pdf', body, 'report.pdf', productId ? { productId, ver } : undefined, signal);
+};
+/** `report.pdf` + `findings.json` in one ZIP (built in memory by the server). */
+export const exportZip = (body: ExportZipRequest, signal?: AbortSignal): Promise<DownloadedFile> => exportPost('/api/export-zip', body, 'report.zip', undefined, signal);
+/** The interactive, searchable HTML report (a viewer template with the snapshot embedded). */
+export const exportHtml = (body: ExportHtmlRequest, signal?: AbortSignal): Promise<DownloadedFile> => exportPost('/api/export/html', body, 'report.html', undefined, signal);
+/** The findings as a formatted XLSX workbook (acknowledged findings are left out; 400 "No findings to export" when none remain). */
+export const exportXlsx = (body: ExportXlsxRequest, signal?: AbortSignal): Promise<DownloadedFile> => exportPost('/api/export/xlsx', body, 'findings.xlsx', undefined, signal);
+/** editor. Saves the report state on the server as a RAW JSON body (what the legacy button posts; the server names the file `state_<12 hex>.json`). 201; 400 "Invalid JSON". */
+export const saveStateJson = (snapshot: unknown, signal?: AbortSignal): Promise<UploadStateResponse> =>
+  apiFetch<UploadStateResponse>('/api/upload-state', { method: 'POST', body: snapshot, ...(signal ? { signal } : {}) });
 
 /* ------------------------------------------------------------------ exceptions, pipeline, scans */
 export const listExceptions = (signal?: AbortSignal): Promise<ExceptionRowRaw[]> => apiGet<ExceptionRowRaw[]>('/api/exceptions', undefined, signal);

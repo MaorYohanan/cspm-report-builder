@@ -1,0 +1,12 @@
+{
+  "scr.report-live-p7.err.noFindings": "There are no findings to export. Acknowledged findings are not included in files sent to the customer.",
+  "scr.report-live-p7.err.badRequest": "The server could not use the report content. Check the report and try again.",
+  "scr.report-live-p7.err.forbidden": "Exporting PDF, ZIP, interactive HTML and XLSX needs the editor or admin role. CSV and JSON files are available to everyone.",
+  "scr.report-live-p7.err.tooLarge": "The request is larger than 20 MB, the server limit. Shrink or remove large evidence images and try again.",
+  "scr.report-live-p7.err.tooLargeLocal": "The request size ({size}) is over {max}, so the server would refuse it and it was not sent. Remove large evidence images or a heavy cover image and try again.",
+  "scr.report-live-p7.err.rateLimit": "Too many actions in a short time. Wait a minute and try again.",
+  "scr.report-live-p7.err.server": "The server could not build the file. The report is not affected. Try again, and contact the administrator if it keeps happening.",
+  "scr.report-live-p7.err.notConfigured": "This service is not configured on the server.",
+  "scr.report-live-p7.err.network": "Cannot reach the server. Check the connection and try again.",
+  "scr.report-live-p7.err.unknown": "The export failed for an unexpected reason. Try again."
+}

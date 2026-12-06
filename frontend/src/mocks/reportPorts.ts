@@ -1,6 +1,7 @@
 import type { DuplicateDetection, DuplicatePair as LiveDuplicatePair } from '../api/domain';
 import type { AiPort, DuplicatesPort, MemoryPort, MemoryRemove, ReportPorts } from '../data/report/ports';
 import { FINDINGS } from './findings';
+import { mockExportPort } from './exportPort';
 import { DUPLICATE_PAIRS, mockImprove, mockSummarizeRemediation } from './ext-report-core';
 
 /**
@@ -46,4 +47,4 @@ export const mockDuplicatesPort: DuplicatesPort = {
   detect: (): Promise<DuplicateDetection> => Promise.resolve({ kind: 'result', pairs: DUPLICATE_PAIRS.map((p) => pairOf(p.a, p.b, p.similarity)), warnings: [], reason: null }),
 };
 
-export const mockReportPorts: ReportPorts = { memory: mockMemoryPort, ai: mockAiPort, duplicates: mockDuplicatesPort };
+export const mockReportPorts: ReportPorts = { memory: mockMemoryPort, ai: mockAiPort, duplicates: mockDuplicatesPort, exports: mockExportPort };

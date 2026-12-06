@@ -547,6 +547,77 @@ export interface DeleteFileResponse {
   deleted: true;
 }
 
+/* ------------------------------------------------------------------ report exports (reports.py; Phase 7) */
+/*
+ * Request shapes of the four export routes, as `backend/routes/reports.py` reads them. Every one is an `editor` route (a viewer gets 403) and counts toward
+ * the limiter (30 mutating requests / 60 s / IP). Bodies are capped at 20 MB (413): `render-pdf` counts the html CHARACTERS, the others the body BYTES; the
+ * global Flask cap (50 MB) answers an HTML page, which the client maps to `tooLarge` as well. The bodies are built by `lib/report/exportPayload.ts`
+ * (whitelists: no form draft, notes, uid or cover image leaves the browser); these types are the wire contract only.
+ */
+/** The only `meta` keys `pdf_service` (header / footer) and the server file name read. Nothing else is sent to render-pdf. */
+export interface RenderPdfMeta {
+  client: string;
+  cloud: string;
+  env: string;
+  reportDate: string;
+  consultant: string;
+  teamName: string;
+  footerText: string;
+}
+/** POST /api/render-pdf `{html, meta}` -> the PDF attachment (also stored in `output/`). 400 not an object / missing html / half-given `productId`+`ver`; 413; 500 "PDF rendering failed". */
+export interface RenderPdfRequest {
+  html: string;
+  meta: RenderPdfMeta;
+}
+/** Audit-only query of render-pdf for the PDF of a stored version: BOTH or NEITHER (400 otherwise); `productId` matches `[\w.-]+` (max 200), `ver` matches `[\d.]+` (max 20). */
+export interface RenderPdfVersionRef {
+  productId: string;
+  ver: string;
+}
+/** A finding as an export sends it (sanitised legacy shape; the server reads `exception` to drop acknowledged ones and the XLSX columns). */
+export type ExportFindingRaw = Record<string, unknown>;
+/** POST /api/export-zip `{html, meta, findings}` -> `report.pdf` + `findings.json {version: 1, meta, findings}` (acknowledged dropped server-side too; built in memory). 400 bad JSON / missing html; 413; 500. */
+export interface ExportZipRequest {
+  html: string;
+  meta: Record<string, unknown>;
+  findings: ExportFindingRaw[];
+}
+/** POST /api/export/html: the report snapshot `{version, meta, findings}`; the interactive template embeds it (`report_data|tojson`). 400 not a JSON object; 413; 500 "Export failed". */
+export interface ExportHtmlRequest {
+  version: number;
+  meta: Record<string, unknown>;
+  findings: ExportFindingRaw[];
+}
+/** POST /api/export/xlsx `{meta, findings}` -> the 12-column sheet. 400 `{error: "No findings to export"}` when nothing is left after acknowledged ones are dropped; 413; 500. */
+export interface ExportXlsxRequest {
+  meta: Record<string, unknown>;
+  findings: ExportFindingRaw[];
+}
+
+/** One finding as POST /api/generate-regression-trend reads it (`products.js` `_toTrendFinding`); `temp` = a temporary exception (left out of the baseline "excepted" count). */
+export interface RegressionTrendFinding {
+  title: string;
+  severity: string;
+  exception: { active: boolean; temp?: boolean };
+}
+/** A finding that was excepted in the baseline and is active again (`regression-utils.js` `detectZombies`; the server keeps title <= 200, severity <= 20, prevStatus <= 50). */
+export interface RegressionZombieInput {
+  title: string;
+  severity: string;
+  prevStatus: string;
+}
+/** POST /api/generate-regression-trend (editor). Each list holds at most 500 (400 otherwise); 501 AI off; 502 upstream or all models limited. `model` unknown or empty = the server default. */
+export interface RegressionTrendRequest {
+  prev_snapshot_data: { riskScore: number | null; findings: RegressionTrendFinding[] };
+  curr_findings: RegressionTrendFinding[];
+  zombies: RegressionZombieInput[];
+  model?: string;
+}
+export interface RegressionTrendResponse {
+  trend_text: string;
+  model: string;
+}
+
 /* ------------------------------------------------------------------ AI helpers of the report workspace (ai.py, products.py) */
 /*
  * Common to the four POSTs below (all `editor`): every answer is `{summary | suggestion | topics, model}`; every failure is `{error: "<sentence>"}`
