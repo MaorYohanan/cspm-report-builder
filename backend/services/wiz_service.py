@@ -25,6 +25,10 @@ _UUID_RE = re.compile(
 
 _log = logging.getLogger(__name__)
 
+# Retries of one page when Wiz answers with its generic "internal error" (see fetch_all_findings_paginated).
+_INTERNAL_ERROR_RETRIES = 3
+_MIN_RETRY_PAGE_SIZE = 25
+
 from backend.graphql.queries import (
     CLOUD_ACCOUNTS_QUERY,
     CLOUD_CONFIG_RULES_QUERY,
@@ -301,6 +305,7 @@ class WizService:
         after: Optional[str] = None
 
         _filter_rejected = False
+        _internal_error_retries = 0
         while True:
             variables: Dict[str, Any] = {"first": min(page_size, 500)}
             if after:
@@ -350,6 +355,18 @@ class WizService:
             if "errors" in result:
                 errors = result["errors"] or []
                 error_msg = errors[0].get("message", "GraphQL error") if errors else "GraphQL error"
+                if "internal error" in error_msg.lower() and _internal_error_retries < _INTERNAL_ERROR_RETRIES:
+                    # Wiz's own "oops! an internal error has occurred" (seen on a tenant-wide softwareSupplyChainFindings
+                    # fetch). Often transient or caused by a heavy page: retry the SAME page (same cursor) after a short
+                    # pause with half the page size, instead of failing the whole query type.
+                    _internal_error_retries += 1
+                    page_size = max(_MIN_RETRY_PAGE_SIZE, min(page_size, 500) // 2)
+                    _log.warning(
+                        "Wiz internal error for '%s' (retry %d/%d, page size now %d): %s",
+                        query_type, _internal_error_retries, _INTERNAL_ERROR_RETRIES, page_size, error_msg[:200],
+                    )
+                    time.sleep(1.5 * _internal_error_retries)
+                    continue
                 raise RuntimeError(f"GraphQL error: {error_msg}")
 
             data = result.get("data", {}).get(root_key, {})
