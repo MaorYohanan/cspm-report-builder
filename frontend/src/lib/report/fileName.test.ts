@@ -73,6 +73,10 @@ describe('buildFilename (findings.js:2646-2658)', () => {
     expect(buildFilename({ client: 'Acme', cloud: 'GCP', env: 'prod', reportDate: '01/12/2026' }, 'xlsx')).toBe('cspm_report_Acme_GCP_prod_01-12-2026.xlsx');
   });
 
+  it('line breaks inside a value (a loaded JSON) never reach the name: the legacy text input held none', () => {
+    expect(buildFilename({ client: 'Acme\nCorp\r\nLtd', cloud: 'GCP' }, 'pdf')).toBe('cspm_report_AcmeCorpLtd_GCP.pdf');
+  });
+
   it('keeps Hebrew letters; whitespace runs become one underscore; punctuation is dropped', () => {
     expect(buildFilename({ client: '  חברת   דוגמה, בע"מ ', cloud: 'ענן ציבורי', reportDate: '' }, 'zip')).toBe('cspm_report_חברת_דוגמה_בעמ_ענן_ציבורי.zip');
     expect(buildFilename({ client: 'A/B\\C:D*E?F', cloud: '', reportDate: '' }, 'csv')).toBe('cspm_report_ABCDEF.csv');

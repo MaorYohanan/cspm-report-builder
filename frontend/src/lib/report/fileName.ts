@@ -40,8 +40,8 @@ export interface FileNameMeta {
   reportDate?: string | null | undefined;
 }
 
-/** findings.js:2647: trim, drop everything but word characters, Hebrew letters, whitespace and `-`, then whitespace runs -> `_`. */
-const sanitize = (v: string | null | undefined): string => (v || '').trim().replace(/[^\w֐-׿\s-]/g, '').replace(/\s+/g, '_');
+/** findings.js:2647 (the legacy text inputs never held a line break, so CR/LF go first): trim, drop everything but word characters, Hebrew letters, whitespace and `-`, then whitespace runs -> `_`. */
+const sanitize = (v: string | null | undefined): string => (v || '').replace(/[\r\n]/g, '').trim().replace(/[^\w֐-׿\s-]/g, '').replace(/\s+/g, '_');
 
 /** `buildFilename(meta, 'pdf')`: findings.js:2646-2658. `ext` has no dot. */
 export function buildFilename(meta: FileNameMeta, ext: string): string {

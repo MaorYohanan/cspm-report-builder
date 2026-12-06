@@ -300,7 +300,7 @@ function LibraryTarget() {
   const { t } = useI18n();
   const hrefFor = useHrefFor();
   return (
-    <AppLink to={hrefFor('library')} className="font-medium text-accent hover:underline">
+    <AppLink to={hrefFor('library', { tab: 'states' })} className="font-medium text-accent hover:underline">
       {t(key('hist.save.library'))}
     </AppLink>
   );

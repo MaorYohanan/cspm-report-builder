@@ -1,3 +1,19 @@
+# UI Upgrade: handoff (REFRESHED 2026-12-06: read this block first, the rest below is history from 2026-12-01/02)
+
+## Where we are (2026-12-06)
+Phases 0-6 are done and approved by the user. **Phase 7 (Review and Export live) is built and verified, awaiting the user's review** (tag `ui-p7-done`, baseline `ui-p7-baseline`; plan and decisions D1-D15 in `.plan/ui-upgrade/phase7-plan.md`). Everything is committed LOCALLY on `feature/ui-upgrade`; never pushed, `main` untouched (push only on an explicit "push"). The PDF generator, `static/`, `templates/`, `backend/` (beyond the Phase 0 fixes and BL-63..66), `app.py` (beyond `/app/` serving) are untouched.
+- New in Phase 7: `frontend/src/lib/report/html/` = the legacy report HTML builder ported VERBATIM (byte-identical to the real legacy page on 112 outputs; never edit it, ESLint keeps it pure); export plumbing `data/exports.ts` (`useExporter`), payload whitelists `lib/report/exportPayload.ts`, file names `lib/report/fileName.ts`, CSV import, version PDF `data/versionPdf.ts`, calibrated page estimate `lib/report/pageEstimate.ts`.
+- Verification scripts (need `npm run build` first): `node frontend/scripts/check-phase7-live.mjs` (real Flask + Edge, 332 checks), `python -I frontend/scripts/check-phase7-pdf.py` (22 PDF equivalence cases, ~7 min), oracle regeneration `node frontend/scripts/gen-report-html-golden.mjs --check`.
+- Windows gotchas: uppercase drive letter before vitest; pytest needs `-- --basetemp=<writable dir>` via `scripts/run_tests.py`; never `git stash` around background commands.
+
+## What is left (see the end of the 2026-12-06 status line in `memory/roadmap-status.md`)
+1. The user's review of Phase 7 and the open decisions listed there.
+2. Phase 8 cutover and cleanup (full he/en pass, a11y audit, perf, delete the legacy UI + dead backend routes in their own revertable commit, docs/Docker updates, prefs migration, login redirect to the new UI, tag `ui-upgrade-v1`), then Phase 9 optional (login restyle, interactive HTML export restyle, PDF refresh, each only with explicit approval).
+3. Never exercised by a test: real Gemini, real Wiz, the Docker image build, a visual PDF check, the real 20 MB cap with real images.
+4. Backlog: BL-57 memory source version, BL-58..62 backend wishes, BL-67 wider content area, BL-68 PDF builder quirks, BL-69 recent exports per product, BL-70 backend wishes.
+
+---
+
 # UI Upgrade: handoff for the next session (written 2026-12-01)
 
 Read this first, then `.plan/ui-upgrade.md` (master plan), `memory/roadmap-status.md` (bottom sections), `.plan/ui-upgrade/phase2/REVIEW.md`, `.plan/ui-upgrade/navigation-map.md`, `.plan/ui-upgrade/report-flow.md`.

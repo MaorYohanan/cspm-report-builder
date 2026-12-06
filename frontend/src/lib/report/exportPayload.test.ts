@@ -148,6 +148,16 @@ describe('findings of a customer-facing file', () => {
     expect((out[1] as { exception: Record<string, unknown> }).exception).toEqual({ active: true, reason: 'accepted' });
   });
 
+  it('drops every `_`-prefixed key (the full resource list behind a capped line, unknown bookkeeping) from the customer-facing bodies, but the JSON configuration keeps them', () => {
+    const base = dirtySnapshot();
+    const snap = { ...base, findings: base.findings.map((f) => ({ ...f, _resources: ['res-a', 'res-b'], _customInternal: 'x' })) };
+    for (const out of [exportFindings(snap.findings), buildZipBody('<html></html>', snap).findings, buildInteractiveHtmlBody(snap).findings, buildXlsxBody(snap).findings]) {
+      for (const f of out) expect(Object.keys(f).filter((k) => k.startsWith('_'))).toEqual([]);
+      expect(JSON.stringify(out)).not.toContain('res-a');
+    }
+    expect(JSON.stringify(buildJsonConfig(snap).findings)).toContain('res-a');
+  });
+
   it('never mutates the input', () => {
     const snap = dirtySnapshot();
     const before = JSON.stringify(snap);

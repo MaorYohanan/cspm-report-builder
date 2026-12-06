@@ -9,6 +9,7 @@ import { Button, Field, Input, RadioGroup, Select, Textarea } from '../../../kit
 import { AppLink, Icon } from '../../../kit/layout';
 import { Dialog, toast } from '../../../kit/overlays';
 import { FILTER_RULES, RULE_OPERATORS, RULE_TYPES, type ExceptionKind, type FilterRule, type RuleOperator, type RuleType } from '../../../mocks';
+import { useHrefFor } from '../../../app/hrefFor';
 import { useAiImprove } from './useAiImprove';
 import { KIND_LABEL, type WorkFinding } from './model';
 
@@ -136,6 +137,7 @@ export interface FilterRuleDialogProps {
  */
 export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRuleDialogProps) {
   const { t, n } = useI18n();
+  const hrefFor = useHrefFor();
   const live = useDataMode() === 'live';
   const rules = useFilterRules();
   const [busy, setBusy] = useState(false);
@@ -222,7 +224,7 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
           <Button variant="secondary" onClick={onCancel} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <AppLink to="/mock/governance/filter-rules" className="ms-auto inline-flex items-center gap-1 text-sm font-medium text-accent underline underline-offset-2">
+          <AppLink to={hrefFor('gov-filter-rules')} className="ms-auto inline-flex items-center gap-1 text-sm font-medium text-accent underline underline-offset-2">
             {t('scr.report-findings.rule.manage')}
             <Icon name="external-link" width={14} height={14} />
           </AppLink>

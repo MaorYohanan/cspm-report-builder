@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDataMode } from '../../../../api/dataMode';
 import { useReportDoc, useReportDocStore } from '../../../../data/report';
 import { loadDefaultCover } from '../../../../data/defaultCover';
-import { buildPdfBody, checkPdfCap, payloadBytes, type PdfCapCheck } from '../../../../lib/report/exportPayload';
+import { buildPdfBody, buildZipBody, checkCap, checkPdfCap, payloadBytes, type CapCheck, type PdfCapCheck } from '../../../../lib/report/exportPayload';
 import type { LegacySnapshot } from '../../../../lib/report/legacy';
 import type { SnapshotPurpose } from '../../../../lib/report/snapshot';
 import { useRiskLabel } from '../../../_lib/useRiskAuto';
@@ -29,6 +29,8 @@ export interface ExportMeasure {
   /** `off` (mock mode or nothing to export), `measuring` (the figure of the previous state is stale), `ready`. */
   status: 'off' | 'measuring' | 'ready';
   cap: PdfCapCheck | null;
+  /** The ZIP request (html + findings, the biggest of ZIP / interactive HTML / XLSX): bytes against the 20 MB the server accepts. */
+  zip: CapCheck | null;
 }
 
 export interface ExportReport {
@@ -88,7 +90,7 @@ export function useExportReport(options: ExportReportOptions): ExportReport {
 
   // The exact request size. Keyed by what changes the HTML; the figure is only shown while its key is the current one.
   const measureKey = `${rev}|${options.golden5}|${options.severitySort}|${riskLabel}`;
-  const [measured, setMeasured] = useState<{ key: string; cap: PdfCapCheck } | null>(null);
+  const [measured, setMeasured] = useState<{ key: string; cap: PdfCapCheck; zip: CapCheck } | null>(null);
   const measuring = live && options.enabled;
   useEffect(() => {
     if (!measuring) return;
@@ -97,7 +99,8 @@ export function useExportReport(options: ExportReportOptions): ExportReport {
       void (async () => {
         const built = await getHtml('pdf');
         if (cancelled) return;
-        setMeasured({ key: measureKey, cap: checkPdfCap(built.chars, payloadBytes(buildPdfBody(built.html, snapshot('render')))) });
+        const snap = snapshot('render');
+        setMeasured({ key: measureKey, cap: checkPdfCap(built.chars, payloadBytes(buildPdfBody(built.html, snap))), zip: checkCap(payloadBytes(buildZipBody(built.html, snap))) });
       })().catch(() => {
         /* the measurement is advisory: the click builds (and checks) the real request again */
       });
@@ -109,7 +112,7 @@ export function useExportReport(options: ExportReportOptions): ExportReport {
   }, [measuring, measureKey, getHtml, snapshot]);
 
   const fresh = measuring && measured?.key === measureKey;
-  const measure: ExportMeasure = !measuring ? { status: 'off', cap: null } : fresh && measured ? { status: 'ready', cap: measured.cap } : { status: 'measuring', cap: null };
+  const measure: ExportMeasure = !measuring ? { status: 'off', cap: null, zip: null } : fresh && measured ? { status: 'ready', cap: measured.cap, zip: measured.zip } : { status: 'measuring', cap: null, zip: null };
 
   return { live, loadedDraft, snapshot, getHtml, measure };
 }

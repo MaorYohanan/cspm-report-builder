@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useDataMode } from '../../api/dataMode';
 import type { LibraryFileLive } from '../../api/domain';
 import { messageKeyOf } from '../../api/errorMessages';
@@ -110,7 +110,8 @@ function LibraryScreen() {
   const [bulkRun, setBulkRun] = useState<{ done: number; total: number } | null>(null);
   const [uploadRun, setUploadRun] = useState<{ done: number; total: number } | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const [tab, setTab] = useState<TabId>('outputs');
+  const [search] = useSearchParams();
+  const [tab, setTab] = useState<TabId>(search.get('tab') === 'states' ? 'states' : 'outputs');
   const [views, setViews] = useState<Record<TabId, PaneView>>({ states: EMPTY_VIEW, outputs: EMPTY_VIEW });
 
   const listing = source.data;

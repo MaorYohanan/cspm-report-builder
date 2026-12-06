@@ -70,6 +70,15 @@ describe('Export PDF of a stored version (live)', () => {
     expect(api.unmatched).toEqual([]);
   });
 
+  it('the row itself says the PDF is being prepared (a status line) until the file is saved', async () => {
+    const { user } = setupLive(PATH, routes(render({ delayMs: 700 })));
+    await user.click(await menuOf('1.1'));
+    await user.click(await pdfItem());
+    expect(await screen.findByTestId('version-pdf-busy-1.1')).toHaveTextContent(T('scr.report-live-p7.versionpdf.preparing', { version: '1.1' }));
+    expect(await screen.findByText(T('scr.report-live-p7.versionpdf.done', { version: '1.1' }))).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('version-pdf-busy-1.1')).toBeNull());
+  });
+
   it('a double click on the menu item sends ONE render request', async () => {
     const { api, user } = setupLive(PATH, routes(render({ delayMs: 700 })));
     await user.click(await menuOf('1.1'));

@@ -47,5 +47,7 @@
   "scr.report-live-p7.export.csv.err.read": "The file could not be read.",
   "scr.report-live-p7.export.csv.err.empty": "The file is empty or has no data rows. A CSV needs a header row and at least one row of findings.",
   "scr.report-live-p7.export.csv.err.noTitle": "No title column was found. Add a column named title, name, issue or כותרת.",
-  "scr.report-live-p7.export.csv.err.noRows": "No row has a title, so nothing was imported."
+  "scr.report-live-p7.export.csv.err.noRows": "No row has a title, so nothing was imported.",
+  "scr.report-live-p7.export.size.zipNearBody": "The ZIP, interactive HTML and Excel files would send about {size} to the server, which accepts at most {max}. The evidence images are sent twice (in the report and in the findings file): shrink large images before exporting.",
+  "scr.report-live-p7.export.size.zipOverBody": "The ZIP, interactive HTML and Excel files would send about {size}, above the {max} the server accepts, so they are not sent (the PDF is measured separately). The evidence images are sent twice: remove or shrink large images, then try again."
 }

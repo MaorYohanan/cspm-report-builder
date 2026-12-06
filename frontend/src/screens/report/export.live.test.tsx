@@ -512,6 +512,8 @@ describe('export (live): viewer role', () => {
     expect(tile('scr.report-export.fmt.preview')).toBeEnabled();
     expect(screen.getByRole('button', { name: T('scr.report-export.pdf.preview') })).toBeEnabled();
     expect(screen.getByTestId('fmt-viewer-note')).toBeInTheDocument();
+    // loading a saved configuration is client-side (the replace guard still asks first), so a viewer may do it
+    expect(screen.getByRole('button', { name: T('scr.report-export.fmt.loadJson') })).toBeEnabled();
     await user.click(tile('scr.report-export.fmt.csv'));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
     expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
@@ -533,6 +535,15 @@ describe('export (live): the 20 MB cap, measured on the real request', () => {
     expect((await screen.findByTestId('payload-size')).textContent).toMatch(/limit \u2066?20\.0 MB/);
     await user.click(await readyEditor());
     await waitFor(() => expect(posts('/api/render-pdf')).toHaveLength(1));
+  }, 120_000);
+
+  it('ZIP / interactive HTML / XLSX are measured too: evidence goes out twice there, so a report the PDF accepts can still be near the cap', async () => {
+    seedReport({ findings: huge(8_500_000) });
+    setup([PDF(), { url: '/assets/cover.png', status: 404, body: 'x' }]);
+    const note = await screen.findByTestId('zip-payload-warning');
+    expect(note).toHaveTextContent(/ZIP, interactive HTML and Excel/);
+    expect(note.textContent).toMatch(/20\.0 MB/);
+    expect(screen.queryByTestId('payload-warning')).toBeNull();
   }, 120_000);
 
   it('over the cap: warns, and a click is refused locally with the size in the copy; nothing is sent', async () => {

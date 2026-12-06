@@ -2,11 +2,11 @@ import { useCallback, useReducer } from 'react';
 import type { MessageKey } from '../../../i18n';
 import type { DocFinding } from '../../../lib/report/doc';
 import { selectGolden5 } from '../../../lib/report/html/golden5';
+import { estimateReportPages } from '../../../lib/report/pageEstimate';
 import { PRIORITY_VALUES, priorityRank } from '../../../lib/priority';
 import { AI_RECS_MARK, EXTRA_NOTES, WAS_TEMP_ACTIONED_IDS } from '../../../mocks/ext-report-core';
 import { useReportStore } from '../../_lib/reportStore';
 import {
-  SEVERITIES,
   SEVERITY_RANK,
   riskScore,
   type Category,
@@ -365,8 +365,7 @@ export const KIND_LABEL: Record<ExceptionKind, MessageKey> = {
   temporary: 'scr.report-findings.dismiss.temporary',
 };
 
-/** Estimated page count: cover, summary, risk page, then two findings per page for everything that is not dismissed. */
-export function estimatePages(list: readonly { state: FindingState; severity: Severity }[]): number {
-  const active = list.filter((f) => f.state === 'normal' || f.state === 'temporary');
-  return 3 + SEVERITIES.reduce((sum, s) => sum + Math.ceil(active.filter((f) => f.severity === s).length / 2), 0);
+/** Estimated page count of the PDF (the calibrated formula shared with the Export page; acknowledged findings are not printed). */
+export function estimatePages(list: readonly { state: FindingState; severity: Severity }[], golden5 = true): number {
+  return estimateReportPages(list.filter((f) => f.state !== 'acknowledged').length, golden5);
 }

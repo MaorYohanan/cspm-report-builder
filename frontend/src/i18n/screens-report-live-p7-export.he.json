@@ -47,5 +47,7 @@
   "scr.report-live-p7.export.csv.err.read": "לא ניתן היה לקרוא את הקובץ.",
   "scr.report-live-p7.export.csv.err.empty": "הקובץ ריק או שאין בו שורות נתונים. קובץ CSV צריך שורת כותרות ולפחות שורה אחת של ממצא.",
   "scr.report-live-p7.export.csv.err.noTitle": "לא נמצאה עמודת כותרת. הוסיפו עמודה בשם title, name, issue או כותרת.",
-  "scr.report-live-p7.export.csv.err.noRows": "באף שורה אין כותרת, ולכן לא יובא דבר."
+  "scr.report-live-p7.export.csv.err.noRows": "באף שורה אין כותרת, ולכן לא יובא דבר.",
+  "scr.report-live-p7.export.size.zipNearBody": "קובצי ה-ZIP, ה-HTML האינטראקטיבי וה-Excel ישלחו לשרת כ-{size}, והשרת מקבל לכל היותר {max}. תמונות הראיות נשלחות פעמיים (בדוח ובקובץ הממצאים): כדאי לכווץ תמונות גדולות לפני הייצוא.",
+  "scr.report-live-p7.export.size.zipOverBody": "קובצי ה-ZIP, ה-HTML האינטראקטיבי וה-Excel ישלחו כ-{size}, מעל {max} שהשרת מקבל, ולכן לא יישלחו (ה-PDF נמדד בנפרד). תמונות הראיות נשלחות פעמיים: הסירו או כווצו תמונות גדולות ונסו שוב."
 }

@@ -1,6 +1,7 @@
 import type { ExportOutcome } from '../../../../data/exports';
 import type { MessageKey, Params } from '../../../../i18n';
 import { golden5Cards, type Golden5Card } from '../../../../lib/report/html';
+import { estimateReportPages } from '../../../../lib/report/pageEstimate';
 import { LIBRARY_FILES, countByState, type Finding, type LibraryKind } from '../../../../mocks';
 import type { ReportFacts } from '../../../_lib/useReportFacts';
 
@@ -29,7 +30,7 @@ export function estimatePdf(opts: PdfOptions, report: readonly Finding[]): { pag
   const states = countByState(report);
   const findings = report.length - states.acknowledged;
   if (findings === 0) return { pages: 0, sizeBytes: 0, findings: 0 };
-  const pages = 4 + Math.ceil(findings * 0.3) + (opts.golden5 ? 1 : 0);
+  const pages = estimateReportPages(findings, opts.golden5);
   return { pages, sizeBytes: pages * 168_000, findings };
 }
 

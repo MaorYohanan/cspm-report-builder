@@ -162,7 +162,7 @@ export function FormatsCard({ disabled, empty = disabled, canWrite, exporter, re
                 </Button>
                 {f.id === 'json' && (
                   <>
-                    <Button size="sm" variant="ghost" disabled={!canWrite} onClick={() => (report.live ? importer.open() : fileRef.current?.click())}>
+                    <Button size="sm" variant="ghost" onClick={() => (report.live ? importer.open() : fileRef.current?.click())}>
                       {t('scr.report-export.fmt.loadJson')}
                     </Button>
                     {report.live ? (

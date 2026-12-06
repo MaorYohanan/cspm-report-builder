@@ -17,6 +17,8 @@ export interface VersionActions {
   onCompare: (v: VersionItem) => void;
   onJson: (v: VersionItem) => void;
   onPdf: (v: VersionItem) => void;
+  /** LIVE: the PDF of this version is being made (the menu item is off and the row says so). */
+  pdfBusy?: (version: string) => boolean;
   onPublish: (v: VersionItem) => void;
   onDelete: (v: VersionItem) => void;
 }
@@ -27,6 +29,7 @@ const DOT: Record<number, string> = { 1: 'bg-tier-1', 2: 'bg-tier-2', 3: 'bg-tie
 export function VersionRow({ version: v, current, highlight, actions }: { version: VersionItem; current: boolean; highlight?: boolean; actions: VersionActions }) {
   const { t, n } = useI18n();
   const stamp = useVersionStamp();
+  const pdfBusy = actions.pdfBusy?.(v.version) === true;
   const items: MenuEntry[] = [
     { id: 'json', label: t('scr.product-versions.row.json'), icon: <Icon name="download" width={16} height={16} />, onSelect: () => actions.onJson(v) },
     {
@@ -34,7 +37,7 @@ export function VersionRow({ version: v, current, highlight, actions }: { versio
       label: t('scr.product-versions.row.pdf'),
       icon: <Icon name="file" width={16} height={16} />,
       // The PDF is rendered by the editor-only /api/render-pdf; a draft carries the draft watermark (legacy `isDraft`).
-      disabled: !actions.canWrite,
+      disabled: !actions.canWrite || pdfBusy,
       ...(!actions.canWrite ? { description: t('scr.product-versions.row.pdfViewer') } : v.status === 'draft' ? { description: t('scr.product-versions.row.pdfDraft') } : {}),
       onSelect: () => actions.onPdf(v),
     },
@@ -60,6 +63,11 @@ export function VersionRow({ version: v, current, highlight, actions }: { versio
             {current && <Badge tone="accent">{t('scr.product-versions.row.current')}</Badge>}
           </div>
           <p className="text-sm text-muted">{[stamp(v.savedAt), v.author].filter(Boolean).join(' · ')}</p>
+          {pdfBusy && (
+            <p role="status" data-testid={`version-pdf-busy-${v.version}`} className="text-sm font-medium text-accent">
+              {t('scr.report-live-p7.versionpdf.preparing', { version: v.version })}
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-3">
           <RiskTierBadge tier={v.tier} score={v.risk} />

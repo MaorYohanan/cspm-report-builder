@@ -183,6 +183,7 @@ export function ProductVersions() {
     },
     // Legacy client path (the client builds the HTML, /api/render-pdf renders it; the PDF generator is untouched). Live: the stored version is rendered as it is
     // (D4), the working report is never replaced. The mock keeps the demo confirm.
+    pdfBusy: (version) => live && versionPdf.isBusy(version),
     onPdf: async (v) => {
       if (live) {
         await runVersionPdf(v);

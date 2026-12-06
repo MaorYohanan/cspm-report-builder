@@ -277,6 +277,16 @@ export function Export() {
             )}
           </section>
 
+          {live && !noFindings && canWrite && report.measure.zip && report.measure.zip.level !== 'ok' && report.measure.zip.level !== level && (
+            <Banner tone={report.measure.zip.level === 'over' ? 'danger' : 'warning'} title={report.measure.zip.level === 'over' ? t('scr.report-export.size.overTitle') : t('scr.report-export.size.nearTitle')}>
+              <span data-testid="zip-payload-warning">
+                {t(report.measure.zip.level === 'over' ? 'scr.report-live-p7.export.size.zipOverBody' : 'scr.report-live-p7.export.size.zipNearBody', {
+                  size: sizeText(report.measure.zip.bytes),
+                  max: sizeText(report.measure.zip.max),
+                })}
+              </span>
+            </Banner>
+          )}
           <FormatsCard disabled={noFindings} empty={reportFindings.length === 0} canWrite={canWrite} exporter={exporter} report={report} onOpenPreview={() => openPreview('preview')} />
           <div id={SAVE_VERSION_ID} tabIndex={-1} className="scroll-mt-4 rounded-xl">
             <VersionCard canWrite={canWrite} findings={est.findings} />

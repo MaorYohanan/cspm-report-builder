@@ -1,5 +1,6 @@
 import { useI18n } from '../../../i18n';
 import { SEV_BAR } from '../../../kit/data';
+import { useHrefFor } from '../../../app/hrefFor';
 import { AppLink, Icon } from '../../../kit/layout';
 import { Tooltip } from '../../../kit/overlays';
 import { cx } from '../../../kit/shared/cx';
@@ -78,6 +79,7 @@ export interface MemoryNoticeProps {
 /** Slim, dismissible, single-line notice pinned under the list: loose matches wait for a decision in Product Memory. */
 export function MemoryNotice({ count, loose, onToggleLoose, onDismiss }: MemoryNoticeProps) {
   const { t, tp } = useI18n();
+  const hrefFor = useHrefFor();
   const title = tp('scr.report-findings.memory.title', count);
   return (
     <div role="status" data-testid="memory-notice" className="flex h-9 shrink-0 items-center gap-3 border-t border-warning-border bg-warning-tint px-4 text-sm text-ink">
@@ -88,7 +90,7 @@ export function MemoryNotice({ count, loose, onToggleLoose, onDismiss }: MemoryN
       <button type="button" aria-pressed={loose} onClick={onToggleLoose} className="kit-focus shrink-0 rounded-sm font-medium whitespace-nowrap text-accent underline underline-offset-2">
         {loose ? t('scr.report-findings.memory.showAll') : t('scr.report-findings.memory.show')}
       </button>
-      <AppLink to="/mock/governance/memory" className="inline-flex shrink-0 items-center gap-1 font-medium whitespace-nowrap text-accent underline underline-offset-2">
+      <AppLink to={hrefFor('gov-memory')} className="inline-flex shrink-0 items-center gap-1 font-medium whitespace-nowrap text-accent underline underline-offset-2">
         {t('scr.report-findings.memory.linkShort')}
         <Icon name="external-link" width={13} height={13} />
       </AppLink>

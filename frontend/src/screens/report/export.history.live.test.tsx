@@ -156,7 +156,7 @@ describe('server save (live)', () => {
     const line = await screen.findByTestId('srv-saved');
     expect(line).toHaveTextContent(`state_${STATE_ID}.json`);
     expect(await screen.findAllByText(T('scr.report-export.srv.saved', { name: `state_${STATE_ID}.json` }))).not.toHaveLength(0);
-    expect(within(line).getByRole('link', { name: K('hist.save.library') })).toHaveAttribute('href', hrefFor('live', 'library'));
+    expect(within(line).getByRole('link', { name: K('hist.save.library') })).toHaveAttribute('href', hrefFor('live', 'library', { tab: 'states' }));
     // nothing is downloaded: it is a save on the server
     expect(saved).not.toHaveBeenCalled();
     expect(localStorage.getItem('cspm_has_exported')).toBeNull();

@@ -485,7 +485,6 @@
   "scr.product-pages.live.notFound.title": "Product not found",
   "scr.product-pages.live.notFound.hint": "It may have been deleted, or the address is wrong.",
   "scr.product-pages.live.notFound.back": "Back to the product registry",
-  "scr.product-pages.live.pending.pdf": "A stored version's PDF is built by the report workspace, which is not connected to the server yet. Nothing was changed.",
   "scr.product-pages.live.publish.already": "Version {version} is already published.",
   "scr.product-pages.live.save.noReport": "There is no working report to save yet: saving a version becomes possible when the report workspace is connected to the server. Nothing was saved.",
   "scr.product-pages.live.save.conflict": "Someone else saved a version at the same moment. The list was refreshed: try again.",

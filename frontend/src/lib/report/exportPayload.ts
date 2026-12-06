@@ -80,6 +80,10 @@ export function exportFindings(findings: ReadonlyArray<LegacyFinding | ExportFin
   return stripInternalExportFields(omitAcknowledgedFindings(findings ?? [])).map((f) => {
     const copy: ExportFinding = { ...(f as ExportFinding) };
     for (const key of LOCAL_ONLY_FINDING_KEYS) delete copy[key];
+    // Every `_`-prefixed key is browser bookkeeping (the full resource list behind a capped "and N more" line, the Wiz import key, ...): the server and the
+    // customer-facing files never read them (checked in backend/ and templates/), and `_resources` would hand over the complete resource list. The JSON
+    // configuration is built elsewhere and keeps them for the round trip.
+    for (const key of Object.keys(copy)) if (key.startsWith('_')) delete copy[key];
     return copy;
   });
 }

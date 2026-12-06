@@ -53,6 +53,12 @@ describe('library: only what the list endpoints return', () => {
     }
   });
 
+  it('?tab=states opens the Saved states tab (the link after a server save)', async () => {
+    const { T } = mountScreen(`${PATH}?tab=states`, 'en');
+    const tab = await screen.findByRole('tab', { name: new RegExp(T('scr.library.tab.states')) });
+    expect(tab).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('Load stays enabled for viewers (loading is client-side) while delete is disabled', async () => {
     const { user, T } = mountScreen(`${PATH}?role=viewer`, 'en');
     await user.click(await screen.findByRole('tab', { name: new RegExp(T('scr.library.tab.states')) }));
