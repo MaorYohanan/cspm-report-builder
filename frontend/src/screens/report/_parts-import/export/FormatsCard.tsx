@@ -9,6 +9,7 @@ import type { LibraryKind } from '../../../../mocks';
 import { useImportReportFile } from '../../../_lib/reportLoad';
 import { useReportFacts } from '../../../_lib/useReportFacts';
 import { KindIcon } from '../shared/KindIcon';
+import { buildFilename } from '../../../../lib/report/fileName';
 import { failureText, reportStem } from './model';
 import { yieldToPaint } from './reportBuild';
 import type { ExportReport } from './useExportReport';
@@ -25,20 +26,24 @@ interface Format {
   server: boolean;
   /** Stays available with no findings (the JSON configuration can be downloaded empty). */
   allowEmpty?: boolean;
+  /** Stays available while only acknowledged findings remain (the CSV keeps them, as the legacy page did). */
+  allowAcknowledgedOnly?: boolean;
 }
 
-const formatsFor = (stem: string): readonly Format[] => [
-  { id: 'zip', exportKind: 'zip', kind: 'zip', file: `${stem}-bundle.zip`, title: 'scr.report-export.fmt.zip', hint: 'scr.report-export.fmt.zipHint', server: true },
-  { id: 'html', exportKind: 'interactiveHtml', kind: 'html', file: `${stem}-interactive.html`, title: 'scr.report-export.fmt.html', hint: 'scr.report-export.fmt.htmlHint', server: true },
-  { id: 'xlsx', exportKind: 'xlsx', kind: 'xlsx', file: `${stem}-findings.xlsx`, title: 'scr.report-export.fmt.xlsx', hint: 'scr.report-export.fmt.xlsxHint', server: true },
-  { id: 'csv', exportKind: 'csv', kind: 'csv', file: `${stem}-findings.csv`, title: 'scr.report-export.fmt.csv', hint: 'scr.report-export.fmt.csvHint', server: false },
-  { id: 'json', exportKind: 'json', kind: 'json', file: `${stem}-config.json`, title: 'scr.report-export.fmt.json', hint: 'scr.report-export.fmt.jsonHint', server: false, allowEmpty: true },
-  { id: 'preview', exportKind: 'reportHtml', kind: 'html', file: `${stem}-preview.html`, title: 'scr.report-export.fmt.preview', hint: 'scr.report-export.fmt.previewHint', server: false },
+const formatsFor = (name: (suffix: string, ext: string) => string): readonly Format[] => [
+  { id: 'zip', exportKind: 'zip', kind: 'zip', file: name('bundle', 'zip'), title: 'scr.report-export.fmt.zip', hint: 'scr.report-export.fmt.zipHint', server: true },
+  { id: 'html', exportKind: 'interactiveHtml', kind: 'html', file: name('interactive', 'html'), title: 'scr.report-export.fmt.html', hint: 'scr.report-export.fmt.htmlHint', server: true },
+  { id: 'xlsx', exportKind: 'xlsx', kind: 'xlsx', file: name('findings', 'xlsx'), title: 'scr.report-export.fmt.xlsx', hint: 'scr.report-export.fmt.xlsxHint', server: true },
+  { id: 'csv', exportKind: 'csv', kind: 'csv', file: name('findings', 'csv'), title: 'scr.report-export.fmt.csv', hint: 'scr.report-export.fmt.csvHint', server: false, allowAcknowledgedOnly: true },
+  { id: 'json', exportKind: 'json', kind: 'json', file: name('config', 'json'), title: 'scr.report-export.fmt.json', hint: 'scr.report-export.fmt.jsonHint', server: false, allowEmpty: true },
+  { id: 'preview', exportKind: 'reportHtml', kind: 'html', file: name('preview', 'html'), title: 'scr.report-export.fmt.preview', hint: 'scr.report-export.fmt.previewHint', server: false },
 ];
 
 interface FormatsCardProps {
   /** No findings: every format except the JSON configuration is disabled. */
   disabled: boolean;
+  /** The report holds no finding at all (acknowledged ones count): only then the CSV is off too. */
+  empty?: boolean;
   canWrite: boolean;
   /** The page's exporter (one instance: the PDF card shares it) and the working-report source (snapshot, HTML). */
   exporter: Exporter;
@@ -53,11 +58,20 @@ interface FormatsCardProps {
  * is stored on the server, so nothing here adds to the outputs history. JSON can be loaded back (after the replace guard).
  * Every download is one `useExporter` call: the data layer builds the body, checks the 20 MB cap, saves the file under the legacy name.
  */
-export function FormatsCard({ disabled, canWrite, exporter, report, onOpenPreview }: FormatsCardProps) {
+export function FormatsCard({ disabled, empty = disabled, canWrite, exporter, report, onOpenPreview }: FormatsCardProps) {
   const { t } = useI18n();
   const facts = useReportFacts();
   const importer = useImportReportFile();
-  const FORMATS = useMemo(() => formatsFor(reportStem(facts)), [facts]);
+  const FORMATS = useMemo(
+    () =>
+      formatsFor(
+        report.live
+          ? // LIVE: the name the download will really get (the legacy `cspm_report_<client>_<cloud>_<env>_<date>.<ext>`).
+            (_suffix, ext) => buildFilename({ client: facts.client, cloud: facts.cloud, env: facts.envStages.map((e) => e.env).join(','), reportDate: facts.reportDate.split('-').reverse().join('/') }, ext)
+          : (suffix, ext) => `${reportStem(facts)}-${suffix}.${ext}`,
+      ),
+    [facts, report.live],
+  );
   const [preparing, setPreparing] = useState<string | null>(null);
   const running = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -129,7 +143,7 @@ export function FormatsCard({ disabled, canWrite, exporter, report, onOpenPrevie
     <Card title={t('scr.report-export.fmt.title')} subtitle={t('scr.report-export.fmt.subtitle')}>
       <ul className="grid grid-cols-3 gap-3">
         {FORMATS.map((f) => {
-          const off = (disabled && f.allowEmpty !== true) || (f.server && !canWrite);
+          const off = (f.allowEmpty === true ? false : f.allowAcknowledgedOnly === true ? empty : disabled) || (f.server && !canWrite);
           return (
             <li key={f.id} data-format={f.id} className="flex flex-col gap-3 rounded-lg border border-hairline bg-surface p-3.5">
               <div className="flex items-start gap-3">

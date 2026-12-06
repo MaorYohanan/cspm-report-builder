@@ -216,7 +216,7 @@ export function Export() {
             )}
 
             <div className="mt-4 flex items-start justify-between gap-6 rounded-md border border-hairline px-4 py-3" data-testid="regression-option">
-              <Switch checked={options.regressionChapter} onCheckedChange={(regressionChapter) => setOptions({ regressionChapter })} label={t('scr.report-export.pdf.regression')} description={t('scr.report-export.pdf.regressionHint')} />
+              <Switch checked={live ? false : options.regressionChapter} disabled={live} onCheckedChange={(regressionChapter) => setOptions({ regressionChapter })} label={t('scr.report-export.pdf.regression')} description={t('scr.report-export.pdf.regressionHint')} />
               <p className="max-w-xs text-xs text-muted">{t('scr.report-export.pdf.regressionNotHere')}</p>
             </div>
 
@@ -277,7 +277,7 @@ export function Export() {
             )}
           </section>
 
-          <FormatsCard disabled={noFindings} canWrite={canWrite} exporter={exporter} report={report} onOpenPreview={() => openPreview('preview')} />
+          <FormatsCard disabled={noFindings} empty={reportFindings.length === 0} canWrite={canWrite} exporter={exporter} report={report} onOpenPreview={() => openPreview('preview')} />
           <div id={SAVE_VERSION_ID} tabIndex={-1} className="scroll-mt-4 rounded-xl">
             <VersionCard canWrite={canWrite} findings={est.findings} />
           </div>

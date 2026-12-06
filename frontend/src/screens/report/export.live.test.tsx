@@ -357,6 +357,26 @@ describe('export (live): other formats', () => {
     expect(posts('/api/export/xlsx')).toHaveLength(0);
   });
 
+  it('with only acknowledged findings the CSV stays available (the legacy page only checked that the list was not empty) and keeps them', async () => {
+    seedReport({ findings: [FINDINGS[2]] });
+    const { user } = setup();
+    await screen.findByText(T('scr.report-export.pdf.guardTitle'));
+    expect(tile('scr.report-export.fmt.zip')).toBeDisabled();
+    expect(tile('scr.report-export.fmt.csv')).toBeEnabled();
+    await user.click(tile('scr.report-export.fmt.csv'));
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+    expect(await readBlob((saved.mock.calls[0] as [Blob, string])[0])).toContain('Acknowledged finding');
+  });
+
+  it('the tiles name the file the download really gets (legacy name from client / cloud / env / date), and the regression switch is not a live control here', async () => {
+    seedReport();
+    setup();
+    await screen.findByRole('heading', { name: T('scr.report-export.pdf.title') });
+    await waitFor(() => expect(document.querySelector('[data-format="zip"] p.font-mono')?.textContent).toBe('cspm_report_Client_A_GCP_dev-prod_03-12-2026.zip'));
+    expect(screen.getByText('cspm_report_Client_A_GCP_dev-prod_03-12-2026.xlsx')).toBeInTheDocument();
+    expect(within(screen.getByTestId('regression-option')).getByRole('switch')).toBeDisabled();
+  });
+
   it('CSV and the JSON configuration are built in the browser: no request at all; CSV keeps acknowledged findings, the JSON has no form draft or notes', async () => {
     seedReport();
     const { user } = setup();
