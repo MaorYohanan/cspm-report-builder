@@ -31,7 +31,15 @@ tests/
 
 ## Running Tests
 
-The suite is ~830 tests / ~195s in full. Most of that is 31 real-browser tests (~90s) and ~360 tests that shell out to `node` (~1-2s each on Windows). Tests are auto-tagged in `tests/conftest.py`: `browser` (uses Playwright) and `node` (spawns node).
+The Python suite is ~1,050 tests (~4 min in full). Most of the time goes to the tests that shell out to `node` (the pure `static/js/src` modules are exercised through Node) and a handful of real-browser tests (`test_bl43_html_export_filter_sort.py`, the interactive HTML export). Tests are auto-tagged in `tests/conftest.py`: `browser` (uses Playwright) and `node` (spawns node).
+
+**The UI has its own suites (since the Phase 8 cutover the old page and its browser tests are gone):**
+
+| What | Command (from `frontend/`, UPPERCASE drive letter on Windows) |
+|------|---------|
+| Types, lint, unit + component tests (~4,300 tests, ~5 min) | `npm run typecheck && npm run lint && npm test` |
+| Real browser against the real Flask app on a temp DB copy (needs `npm run build` first) | `node scripts/check-phase8-cutover.mjs` (entry points, legacy prefs, 126-screen he/en/theme sweep with axe, entry budget), `check-phase4-live.mjs` .. `check-phase7-live.mjs` (feature flows, 332 checks for Review/Export) |
+| PDF equivalence (real Playwright PDFs, ~7 min) | `python -I scripts/check-phase7-pdf.py` |
 
 | When | Command | ~Time |
 |------|---------|-------|
@@ -39,8 +47,8 @@ The suite is ~830 tests / ~195s in full. Most of that is 31 real-browser tests (
 | One feature | `python -m pytest tests/test_products.py -q` | seconds |
 | Fast tier, no browser | `python -m pytest` (browser tests are deselected by default) | ~95s |
 | Skip node tests too | `python -m pytest -m "not node"` | ~25s |
-| UI / JS / template change | `python scripts/run_tests.py` (auto-adds browser tests) or `python -m pytest -m browser` | ~90s |
-| Before merge to main | `python scripts/run_tests.py --all` | ~195s |
+| Template / pure-module change | `python scripts/run_tests.py` (auto-adds browser tests) or `python -m pytest -m browser` | ~30s |
+| Before merge to main | `python scripts/run_tests.py --all` (+ the `frontend/` suites above) | ~4 min |
 
 `run_tests.py` links a changed file to tests that mention its path or module name; changes to models, database, conftest or pytest.ini run the whole non-browser suite; docs-only changes run nothing. Use `--base main` to diff a branch against main, `--list` to preview the selection.
 

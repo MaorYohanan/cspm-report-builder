@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import legacyFindingsRaw from '@legacy/findings.js?raw';
+import legacyFindingsRaw from '../../test/legacy-oracle/findings.legacy.js.txt?raw';
 import { buildFilename, normalizeEnvStages, normalizeReportDate } from './fileName';
 
 /** The checkout may have CRLF line endings (git autocrlf); the cut markers use LF. */

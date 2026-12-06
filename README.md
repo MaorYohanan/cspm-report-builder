@@ -66,14 +66,13 @@ Manual    ──┘    (edit, sort,        (cover, TOC, severity chart,
 
 ## Architecture
 
-Layered Flask app with a vanilla ES6 frontend using native browser modules — no bundler, no framework. JS requires no build step; CSS uses `python3 build_css.py`.
+Layered Flask app with a React 19 + TypeScript single-page UI (`frontend/`, built with Vite, served by Flask at `/app/`; `/` redirects there). The old vanilla-JS UI was removed in the Phase 8 cutover (git tag `ui-p8-pre-delete` still has it).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │  BROWSER (Client)                                                       │
-│  index.html + static/js/builder.js (concatenated IIFE)                  │
-│  Source modules in static/js/src/: core, ui, findings, export,          │
-│                                     wizi, products, init                │
+│  React SPA (frontend/ -> frontend/dist, served at /app/)                │
+│  Pure shared modules in static/js/src/ (imported via the @legacy alias) │
 │         │                                                                │
 │         │  fetch() / XHR                                                 │
 │         ▼                                                                │
@@ -103,10 +102,10 @@ Layered Flask app with a vanilla ES6 frontend using native browser modules — n
 
 | Path | Purpose |
 |------|---------|
-| `app.py` | Flask entry point, blueprint registration, auth/rate-limit middleware, `/`, `/assets/<file>`, `/api/health` |
-| `backend/routes/wiz.py` | Wiz API proxy (`wiz_bp`, prefix `/api/wizi`) — status, projects, subscriptions, issues, bulk-fetch, find-by-id, GraphQL passthrough, introspection |
+| `app.py` | Flask entry point, blueprint registration, auth/rate-limit middleware, `/` (redirect to `/app/`), `/app/*` (the built UI), `/assets/<file>`, `/api/health` |
+| `backend/routes/wiz.py` | Wiz API proxy (`wiz_bp`, prefix `/api/wizi`) — status, subscriptions, issues, bulk-fetch-single, find-by-id, GraphQL passthrough, introspection |
 | `backend/routes/ai.py` | Gemini proxy (`ai_bp`) — `/api/suggest`, `/api/summarize-remediation` |
-| `backend/routes/reports.py` | PDF rendering (`reports_bp`) — `/api/render-pdf`, `/api/upload-html` |
+| `backend/routes/reports.py` | PDF rendering (`reports_bp`) — `/api/render-pdf`, exports (ZIP, interactive HTML, XLSX) |
 | `backend/routes/files.py` | State + output file CRUD (`files_bp`) |
 | `backend/routes/products.py` | Product registry CRUD + versioning (`products_bp`) |
 | `backend/routes/auth.py` | Google OAuth + user management (`auth_bp`, prefix `/auth`, `/api`) |
@@ -121,20 +120,15 @@ Layered Flask app with a vanilla ES6 frontend using native browser modules — n
 ### Frontend layout
 
 ```
-static/js/
-└── src/                 # native ES6 modules — no build step
-    ├── state.js         # shared mutable state object
-    ├── core.js          # security utilities, toast, confirm dialog
-    ├── ui.js            # theme, sidebar, mesh background, stepper, dashboard
-    ├── findings.js      # findings table, detail pane, form, batch ops, drag-drop
-    ├── export.js        # report HTML builder, PDF/CSV/JSON export, autosave, AI suggest
-    ├── wizi.js          # Wiz GraphQL API integration, import logic, bulk import
-    ├── products.js      # product registry: grid, timeline, form, diff, version management
-    ├── pipeline.js      # pipeline dashboard: KPI cards, filter bar, scan-due table
-    └── main.js          # entry point — imports all modules, wires /api/me auth check
+frontend/                # the UI: React 19 + TypeScript (strict) + Vite + Tailwind v4 + Radix; see docs/architecture.md
+├── src/                 # screens, kit (components), data (API hooks), lib (pure logic), i18n (he/en)
+└── dist/                # build output (git-ignored), served by Flask at /app/
+static/js/src/           # PURE logic modules only (template fills, linkify, wiz-reference, ...), imported by frontend/
+                         # through the @legacy alias and run in Node by the Python parity tests
+static/css/auth.css      # the only hand-written stylesheet (login / access-denied pages)
 ```
 
-Each file is a proper ES6 module (`import`/`export`). The browser loads `main.js` as `<script type="module">` — no concatenation, no IIFE. After editing any source file, hard-refresh the browser (`Ctrl+Shift+R`). To force a cache bust, bump the `?v=N` query param on the `<script>` tag in `index.html`. Frontend files are volume-mounted in Docker, so no container rebuild is needed for JS changes.
+Run it with `cd frontend && npm run dev:live` (dev server on a temp copy of the database) or build it with `npm run build`. In Docker the image builds the UI in its own Node stage; rebuild the image (`docker compose up --build`) to get a UI change into the container.
 
 ### Storage layout
 
@@ -164,7 +158,7 @@ WIZI_AUTH_URL=https://auth.app.wiz.io/oauth/token
 
 ### Supported Query Types
 
-The `/api/wizi/bulk-fetch` endpoint iterates all 10 query types defined in `QUERY_TYPE_MAP`:
+The bulk import calls `/api/wizi/bulk-fetch-single` once per query type defined in `QUERY_TYPE_MAP`:
 
 | Query Type | Category | What it fetches |
 |---|---|---|
@@ -335,19 +329,13 @@ else echo "stale - delete app.pid"; fi
 
 Prefer running in the foreground (`python app.py`) or Docker (`docker compose up -d` / `docker compose down`, logs via `docker compose logs`).
 
-Frontend files (`index.html`, `static/`) are volume-mounted in Docker — edit and refresh. For backend changes (anything in `app.py` or `backend/`), rebuild:
+The UI (`frontend/`) lives only in the image (built in the Node stage, not bind-mounted); backend files (`app.py`, `backend/`, `templates/`, `static/`) are volume-mounted, so a backend edit needs only a restart. After pulling a UI change run:
 
 ```bash
 docker compose up --build -d
 ```
 
-After editing any `static/js/src/*.js` file — no build step needed. Hard-refresh the browser (`Ctrl+Shift+R`). To force a cache bust, bump `?v=N` on the `<script type="module">` tag in `index.html`.
-
-After editing any `static/css/src/*.css` file:
-
-```bash
-python3 build_css.py
-```
+For UI work use the Vite dev server instead of the container: `cd frontend && npm run dev:live`.
 
 ### Running tests
 
@@ -371,8 +359,7 @@ Run after any major change to `backend/routes/products.py` or `backend/routes/wi
 ```
 cspm-report-builder/
 ├── app.py                          # Flask entry, /, /api/health, middleware, blueprint registration
-├── build_css.py                    # Concatenates static/css/src/*.css → static/css/builder.css
-├── index.html                      # Builder UI (single-page)
+├── frontend/                       # the React UI (Vite); build output frontend/dist served at /app/
 ├── requirements.txt
 ├── docker-compose.yml
 ├── Dockerfile
@@ -381,7 +368,7 @@ cspm-report-builder/
 │   ├── routes/                     # Flask blueprints (7 registered in app.py)
 │   │   ├── wiz.py                  # /api/wizi/*
 │   │   ├── ai.py                   # /api/suggest, /api/summarize-remediation, /api/executive-summary
-│   │   ├── reports.py              # /api/render-pdf, /api/upload-html
+│   │   ├── reports.py              # /api/render-pdf, /api/export/*, /api/export-zip
 │   │   ├── files.py                # /api/upload-state, /api/list-states, etc.
 │   │   ├── products.py             # /api/products[/<id>[/versions[/<ver>[/publish]]]]
 │   │   ├── auth.py                 # /auth/login, /auth/callback, /api/me, /api/users
@@ -398,14 +385,8 @@ cspm-report-builder/
 │   └── logging_config.py           # Structured JSON logging setup
 │
 ├── static/
-│   ├── js/
-│   │   └── src/                    # native ES6 modules — no build step
-│   │       ├── state.js  core.js  ui.js  findings.js
-│   │       ├── export.js  wizi.js  products.js  pipeline.js
-│   │       └── main.js             # entry point (<script type="module">)
-│   └── css/
-│       ├── builder.css             # built artifact (run build_css.py after editing src/)
-│       └── src/                    # CSS source files
+│   ├── js/src/                     # pure logic modules only (used by frontend/ via @legacy)
+│   └── css/auth.css                # login / access-denied pages
 │
 ├── templates/
 │   └── report_template.html        # Jinja2 PDF template
@@ -439,20 +420,17 @@ All endpoints return JSON unless noted. When `APP_TOKEN` is set, all routes exce
 | `GET` | `/assets/<filename>` | Static report assets (CSS used by exported reports) |
 | `GET` | `/api/health` | Health check + feature-flag report (always open) |
 | `GET` | `/api/wizi/status` | Wiz connection status |
-| `GET` | `/api/wizi/projects` | List Wiz projects |
 | `GET` | `/api/wizi/subscriptions` | List Wiz cloud accounts |
 | `POST` | `/api/wizi/graphql` | Read-only GraphQL passthrough (mutations blocked) |
 | `GET` | `/api/wizi/discover` | Introspect Wiz schema (root fields) |
 | `GET` | `/api/wizi/introspect-type` | Introspect a specific GraphQL type |
 | `POST` | `/api/wizi/issues` | Single-query-type fetch with pagination + filters |
-| `POST` | `/api/wizi/bulk-fetch` | Fetch all 10 query types for one subscription |
 | `POST` | `/api/wizi/bulk-fetch-single` | Fetch one query type with paginated results |
 | `POST` | `/api/wizi/find-by-id` | Multi-strategy search (UUID, shortId, free-text) |
 | `POST` | `/api/wizi/ignore-issue` | Ignore/suppress a finding in Wiz by ID for a given query type |
 | `POST` | `/api/suggest` | Gemini-based phrasing improvement |
 | `POST` | `/api/summarize-remediation` | Gemini-based remediation summarization |
 | `POST` | `/api/render-pdf` | Render HTML → PDF, return binary |
-| `POST` | `/api/upload-html` | Save HTML report file |
 | `POST` | `/api/upload-state` | Save JSON state file |
 | `GET` | `/api/list-states` | List saved state files |
 | `GET` | `/api/download-state/<id>` | Download state file |
@@ -485,17 +463,6 @@ All endpoints return JSON unless noted. When `APP_TOKEN` is set, all routes exce
 | 500 | Internal Server Error | PDF rendering failed, storage unavailable |
 | 501 | Not Implemented | Wiz or Gemini credentials not configured |
 | 502 | Bad Gateway | External API error (Wiz GraphQL, Gemini) |
-
-### Detail: `POST /api/wizi/bulk-fetch`
-
-Request:
-```json
-{ "subscription": "aws-production" }
-```
-
-Response (200): `{"results": {...}, "resolvedSubscription": {...}, "errors": {...}}`
-
-The `results` object has one key per query type with `{"nodes": [...], "totalCount": N}`. Per-query failures land in `errors[queryType]` as a string; one type failing doesn't abort the others.
 
 ### Detail: `POST /api/wizi/find-by-id`
 

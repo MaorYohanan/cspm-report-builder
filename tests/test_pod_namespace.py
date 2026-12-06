@@ -321,49 +321,6 @@ def _pure_exclude_rules(body: str) -> Path:
     return mod
 
 
-@needs_node
-def test_js_matcher_agrees_with_python_on_every_vector():
-    src = (SRC / "exclude_rules.js").read_text(encoding="utf-8")
-    body = "\n".join(l for l in src.splitlines() if not l.startswith("import "))
-    mod = _pure_exclude_rules(body)
-    payload = [{"rule": r, "title": t, "ns": n} for r, t, n, _ in MATCH_VECTORS]
-    script = (
-        f"import * as m from {json.dumps(mod.as_uri())};"
-        f"const d = {json.dumps(payload)};"
-        "console.log(JSON.stringify(d.map(v => { m.__setRules([v.rule]);"
-        " return [m.isExcludedByRules(v.title, 'CSPM', [], 'some-resource', v.ns), m.parseRulePair(v.rule)]; })));"
-    )
-    out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True, timeout=30)
-    js = json.loads(out.stdout)
-    assert [r[0] for r in js] == [e for *_, e in MATCH_VECTORS]
-    assert all(r[1] is not None and r[1]["second"] for r in js)         # parseRulePair understands the new field
-    assert [r[0] for r in js] == [ExcludeMatcher([r]).matches_values(t, "CSPM", [], "some-resource", n)
-                                  for r, t, n, _ in MATCH_VECTORS]
-
-
-@needs_node
-def test_js_title_resource_and_title_path_behave_exactly_as_before():
-    src = (SRC / "exclude_rules.js").read_text(encoding="utf-8")
-    body = "\n".join(l for l in src.splitlines() if not l.startswith("import "))
-    mod = _pure_exclude_rules(body)
-    pr = lambda f, k, a, b: {"field": f, "operator": "contains", "active": True, "pattern": json.dumps({"title": a, k: b})}  # noqa: E731
-    cases = [
-        (pr("title_resource", "resource", "pod", "web"), ["Pod x", "C", [], "web-1", "ns"], True),
-        (pr("title_resource", "resource", "pod", "web"), ["Pod x", "C", [], None, "web"], False),
-        (pr("title_resource", "resource", "pod", "web"), ["Pod x", "C", ["web"], "db", None], False),
-        (pr("title_path", "path", "secret", ".pem"), ["Secret", "C", ["/a", "/b.PEM"], "x.pem", "x.pem"], True),
-        (pr("title_path", "path", "secret", ".pem"), ["Secret", "C", [], "x.pem", "x.pem"], False),
-        (pr("title_path", "path", "secret", ".pem"), ["Other", "C", ["/b.pem"], None, None], False),
-    ]
-    script = (
-        f"import * as m from {json.dumps(mod.as_uri())};"
-        f"const d = {json.dumps([[r, a] for r, a, _ in cases])};"
-        "console.log(JSON.stringify(d.map(([r, a]) => { m.__setRules([r]); return m.isExcludedByRules(...a); })));"
-    )
-    out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True, timeout=30)
-    assert json.loads(out.stdout) == [e for *_, e in cases]
-
-
 # ── routes: validation, duplicates, edit, audit ────────────────────────────────
 
 def _pair(title="Pod should not", namespace="kube-system"):

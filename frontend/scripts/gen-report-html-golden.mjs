@@ -39,6 +39,13 @@ const ONLY = opt('--only') ? new RegExp(opt('--only')) : null;
 const CHECK = flag('--check');
 const PROBE = flag('--probe-pdf');
 
+// Phase 8 cutover: this generator drives the OLD page, which was deleted from the tree (the stored goldens are now frozen fixtures).
+// To regenerate or re-check them, check out the old UI first:  git worktree add <new empty dir> ui-p8-pre-delete  (and run this script there).
+if (!fs.existsSync(path.join(ROOT, 'static/js/src/findings.js'))) {
+  console.error('The old UI is not in this tree (removed in Phase 8). Use a worktree of the tag `ui-p8-pre-delete` to run this script; the stored goldens stay valid.');
+  process.exit(2);
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha256 = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
 

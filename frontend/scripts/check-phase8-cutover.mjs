@@ -85,6 +85,15 @@ try {
   }
   if (!ready) throw new Error(`the server did not start within 45 s\n${fs.readFileSync(path.join(tmp, 'server.log'), 'utf8').slice(-1500)}`);
   note('server up');
+  // The pages of a product need one. A database copy without products (a fresh checkout) gets one synthetic product.
+  const existing = await fetch(`${BASE}/api/products`).then((r) => r.json()).catch(() => []);
+  if (!(Array.isArray(existing) ? existing : (existing.products ?? [])).length) {
+    const made = await fetch(`${BASE}/api/products`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Synthetic Product', owner: 'Example Owner', ownerEmail: 'owner@example.test', env: 'prod', subscriptionIds: ['sub-001'] }),
+    });
+    note(`no product in the database copy: seeded one synthetic product (${made.status})`);
+  }
 
   browser = await chromium.launch({ channel: 'msedge' });
   const only = (process.env.P8_ONLY ?? '').split(',').filter(Boolean);

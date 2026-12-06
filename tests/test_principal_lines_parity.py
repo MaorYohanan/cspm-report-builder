@@ -60,22 +60,6 @@ def _node(script: str):
     return json.loads(r.stdout)
 
 
-@needs_node
-def test_js_and_python_agree_on_every_vector():
-    wizi = (SRC / "wizi.js").read_text(encoding="utf-8")
-    m = re.search(r"^ *function principalTechLines\(name\) \{.*?^ {6}\}\n", wizi, re.S | re.M)
-    assert m, "principalTechLines not found in wizi.js"
-    script = (
-        f"import {{ splitServiceAccountName }} from {json.dumps((SRC / 'template-fill.js').as_uri())};\n"
-        f"{m.group(0)}\n"
-        f"const names = {json.dumps([n for n, _ in VECTORS])};\n"
-        "console.log(JSON.stringify(names.map(n => principalTechLines(n))));\n"
-    )
-    js = _node(script)
-    assert js == [expected for _, expected in VECTORS]
-    assert js == [principal_tech_lines(n) for n, _ in VECTORS]
-
-
 def _eapm(i, name):
     return {"id": f"eapm-{i}", "queryType": "excessiveAccessFindings", "name": f"GCP excessive access {i}", "severity": "HIGH",
             "cloudPlatform": "GCP", "remediationType": "DELETE_PRINCIPAL", "_sourceSubscription": SUB,

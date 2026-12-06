@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import legacyExportRaw from '@legacy/export.js?raw';
+import legacyExportRaw from '../../test/legacy-oracle/export.legacy.js.txt?raw';
 import { CSV_BOM, CSV_HEADERS, buildCsv, csvEscape, csvRow, type CsvFinding } from './csv';
 
 /** The checkout may have CRLF line endings (git autocrlf); the cut markers use LF. */

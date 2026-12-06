@@ -32,3 +32,26 @@ User instruction 2026-12-06: "move forward to Phase 8; if you get stuck, think a
 
 ## Not verifiable here (will be stated in the final report)
 Docker image build (daemon not running), real Wiz and Gemini, real 20 MB cap, a visual PDF look.
+
+---
+
+## Coverage map of what the deletion removed (P8-3, filled in 2026-12-06)
+
+Deleted outright (they drove the old page or its CSS / i18n catalogue):
+
+| Deleted test | What it protected | Counterpart that stays |
+|---|---|---|
+| `test_bl24_browser` | exception carry-forward through BOTH Wiz import paths | `frontend/src/lib/wiz/pipeline.both-paths.test.ts`, `screens/report/wizImport.live.test.tsx`, `check-phase6-live.mjs` S7 (memory carry-forward + consumed DELETE); backend `test_bl24_carry_forward.py` stays |
+| `test_bulk_stale_pick_browser`, `test_single_stale_pick_browser` | a stale autocomplete pick never attaches to a differently named subscription | subscription resolution in `lib/wiz/*` tests and `wizImport.live.test.tsx` (weaker: no test is named "stale pick"; see residual risk 1) |
+| `test_smart_templates_v4_browser`, `_account_ids_`, `_secr_ref_`, `_vuln_ref_browser`, `test_title_namespace_browser` | Reference lines, account ids, SECR/VULN/EOL aggregation, pod namespace in the real page | `lib/wiz/merge.test.ts`, `legacy.wiz.test.ts`, `lib/report/templates/*` fixtures generated from the pure modules, `check-phase6-live.mjs` S5; Python `test_smart_templates_v4.py` (data-level tests), `test_pod_namespace.py`, `test_secr_reference.py`, `test_wiz_reference_parity.py` stay |
+| `test_linkify_browser` | links in findings detail, HTML report, template dropdown | `lib/report/html/` golden (byte-identical to the old page on 112 outputs), `screens/report/_parts/linkText.ts` tests; `test_linkify.py` (pure module) stays |
+| `test_bl41_42_navigation` | pipeline product name -> timeline; finding edit save/cancel -> list | `screens/navigation.test.tsx`, `router.live.test.tsx`, `check-phase4/5-live.mjs` |
+| `test_i18n_browser`, `test_i18n_ui`, `test_i18n_sweep_part2` | old `i18n.js` key parity, raw-Hebrew guard, language toggle re-render | `frontend/src/i18n/catalogues.test.ts`, `i18n.test.ts`, `wizCatalogues.test.ts`; the sweep in `check-phase8-cutover.mjs` runs he and en |
+| `test_bl35_chip_contrast` | severity chip contrast in `builder.css` | `frontend/src/styles/tokens.contrast.test.ts` (all themes) + axe in the sweep |
+
+Test FUNCTIONS removed from files that stay (they tested the old JS implementation; the Python side of each file is unchanged): `test_exclude_rules.py` (8, the JS matcher), `test_pod_namespace.py` (2), `test_bl37_pipeline_exclude_rules.py` (1), `test_bl39_priority_defaults.py` (3, wiring in `wizi.js`/`findings.js`), `test_builtin_exclude.py` (1), `test_linkify.py` (1), `test_principal_lines_parity.py` (1), `test_smart_templates_v4.py` (9). Counterpart for the matcher rules: `frontend/src/lib/wiz/excludeRules.test.ts` (22 cases incl. title_resource / title_path / title_namespace) and `filters.test.ts`.
+
+## Residual risks the user should know about
+1. The "stale autocomplete pick" and "Reference line account id" behaviours had dedicated real-browser tests in the old UI; in the new UI they are covered by the shared `lib/wiz` unit tests and the live scripts, not by tests with those names. Phase 6 was approved with that coverage; a dedicated check can be added later.
+2. `gen-report-html-golden.mjs` (the oracle generator) needs the old page: it now exits with instructions to use a worktree of tag `ui-p8-pre-delete`. The stored goldens stay valid and are still asserted by vitest.
+3. The Docker image build was NOT run (daemon not running here); the Dockerfile still copies `static/js/src/` into the Node stage, which still exists.

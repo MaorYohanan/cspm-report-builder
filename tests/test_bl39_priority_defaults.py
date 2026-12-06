@@ -65,13 +65,6 @@ def test_js_and_python_maps_are_identical():
     assert _node("m.SEVERITY_PRIORITY_MAP") == SEVERITY_PRIORITY_MAP
 
 
-@needs_node
-def test_priority_values_match_form_options():
-    html = (ROOT / "index.html").read_text(encoding="utf-8")
-    for value in SEVERITY_PRIORITY_MAP.values():
-        assert f'value="{value}"' in html
-
-
 # ── shared JS module ─────────────────────────────────────────────────────────
 
 @needs_node
@@ -131,22 +124,6 @@ def test_batch_severity_follow_rules(old, new, start, changed, end):
 
 # ── wiring (source-level guards: the DOM-bound modules cannot be imported under node) ─────
 
-def test_single_source_of_truth_wiring():
-    findings = (JS / "findings.js").read_text(encoding="utf-8")
-    assert "from './priority-defaults.js'" in findings
-    assert "critical: 'מיידי" not in findings  # BL-21's local map was extracted, not duplicated
-    for name in ("wizi.js", "export.js"):
-        src = (JS / name).read_text(encoding="utf-8")
-        assert "from './priority-defaults.js'" in src
-        assert "critical: 'מיידי" not in src
-    wizi = (JS / "wizi.js").read_text(encoding="utf-8")
-    # 4 import flows (2 single-query aggregate returns, single main flow, bulk) + 2 find-by-id paths
-    assert wizi.count("fillPriorityDefaults(") >= 6
-    findings_src = findings
-    assert findings_src.count("applyPriorityDefaultFromSeverity()") >= 2  # both template branches
-    assert "followSeverityChange(f, oldSev)" in findings_src
-
-
 @needs_node
 def test_new_findings_tracking_survives_splice_shrinking_the_array():
     """SECR merge splices the list mid-import; slice(beforeCount) would skip new findings."""
@@ -174,13 +151,3 @@ def test_new_findings_tracking_survives_splice_shrinking_the_array():
     assert res["pri"] == ["למעקב", HIGH, HIGH, HIGH]    # existing keeps its priority, all new are filled
     assert res["start"] == 4                            # start-fresh: empty snapshot -> everything is new
 
-
-def test_wizi_import_paths_track_objects_not_positions():
-    wizi = (JS / "wizi.js").read_text(encoding="utf-8")
-    assert "from './new-findings.js'" in wizi
-    assert "beforeCount" not in wizi and "priBefore " not in wizi
-    assert "slice(beforeSet" not in wizi and ".slice(priBefore" not in wizi
-    # single query (1 snapshot, 3 flows) + bulk (2 branches) + 2 find-by-id
-    assert wizi.count("snapshotFindings(") >= 5
-    assert wizi.count("capResourceLines(newFindingsSince(") == 4
-    assert wizi.count("fillPriorityDefaults(newFindingsSince(") == 6

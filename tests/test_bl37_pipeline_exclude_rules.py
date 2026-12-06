@@ -72,29 +72,6 @@ def test_matcher_vectors(rule, title, cat, paths, resource, expected):
     assert ExcludeMatcher([rule]).matches_values(title, cat, paths, resource) is expected
 
 
-@needs_node
-def test_parity_with_browser_is_excluded_by_rules(tmp_path):
-    """The JS isExcludedByRules and the Python matcher agree on every vector."""
-    src = (JS / "exclude_rules.js").read_text(encoding="utf-8")
-    body = "\n".join(l for l in src.splitlines() if not l.startswith("import "))
-    mod = tmp_path / "exclude_rules_pure.mjs"
-    mod.write_text(body + "\nexport function __setRules(r) { _rules = r; }\n", encoding="utf-8")
-    payload = [
-        {"rule": r, "title": t, "cat": c, "paths": p, "res": res} for r, t, c, p, res, _ in VECTORS
-    ]
-    script = (
-        f"import * as m from {json.dumps(mod.as_uri())};"
-        f"const d = {json.dumps(payload)};"
-        "console.log(JSON.stringify(d.map(v => { m.__setRules([v.rule]);"
-        " return m.isExcludedByRules(v.title, v.cat, v.paths, v.res); })));"
-    )
-    out = subprocess.run(["node", "--input-type=module", "-e", script],
-                         capture_output=True, text=True, check=True, timeout=30)
-    js_results = json.loads(out.stdout)
-    py_results = [ExcludeMatcher([r]).matches_values(t, c, p, res) for r, t, c, p, res, _ in VECTORS]
-    assert js_results == py_results == [v[-1] for v in VECTORS]
-
-
 def test_no_rules_excludes_nothing():
     m = ExcludeMatcher([])
     assert len(m) == 0 and m.is_excluded(_cfg("anything")) is False

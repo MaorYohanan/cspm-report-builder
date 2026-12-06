@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import legacyExportRaw from '@legacy/export.js?raw';
-import legacyFindingsRaw from '@legacy/findings.js?raw';
+import legacyExportRaw from '../../test/legacy-oracle/export.legacy.js.txt?raw';
+import legacyFindingsRaw from '../../test/legacy-oracle/findings.legacy.js.txt?raw';
 import { applyPriorityDefault, hasPriority } from '@legacy/priority-defaults.js';
 import { assignCsvIds, mapCsvSeverity, parseCsvImport, parseCsvRows, type CsvImportedFinding } from './csvImport';
 

@@ -134,16 +134,6 @@ def test_js_and_python_agree_on_every_vector():
     assert js_alts == py_alts
 
 
-def test_wizi_applies_the_filter_in_both_import_paths_and_counts_it():
-    wizi = (SRC / "wizi.js").read_text(encoding="utf-8")
-    assert "from './builtin-exclude.js'" in wizi
-    assert wizi.count("isBuiltInExcluded(item, wiziQueryType)") == 1      # single query
-    assert wizi.count("isBuiltInExcluded(item, qt)") == 1                  # bulk import
-    # both feed the existing "סוננו {n} ממצאים" toast
-    assert wizi.count("tFormat('סוננו {n} ממצאים לפי כללי סינון'") == 2
-    assert "if (_singleActiveRules.length) {\n          var _beforeExclude" not in wizi   # not gated on user rules any more
-
-
 # ── server side ───────────────────────────────────────────────────────────────
 
 def test_matcher_applies_the_built_in_filter_without_any_rule():

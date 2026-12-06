@@ -419,16 +419,12 @@ def handle_unhandled_exception(exc):
 
 @app.route("/")
 def index():
-    """Entry point. Cutover (UI upgrade phase 8): the React UI at /app/ is THE UI, so / redirects there.
+    """Entry point: the React UI at /app/ is THE UI (UI upgrade phase 8), so / redirects there.
 
-    Guarded so a tree without a frontend build never loses its entry page: no build -> the legacy page while it still exists,
-    else a clear JSON error (never an empty 200).
+    A tree without a frontend build answers with a clear JSON error instead of redirecting into a 404.
     """
     if (FRONTEND_DIST / "index.html").is_file():
         return redirect("/app/")
-    legacy_page = BASE_DIR / "index.html"
-    if legacy_page.is_file():
-        return send_file(legacy_page)
     return jsonify({"error": "The UI is not built (run `npm ci && npm run build` in frontend/)"}), 503
 
 
@@ -439,7 +435,7 @@ def serve_assets(filename: str):
 
 
 # ---------------------------------------------------------------------------
-# New UI (React, built from frontend/) served beside the legacy UI at /app/
+# The UI (React, built from frontend/), served at /app/
 # ---------------------------------------------------------------------------
 
 FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
@@ -449,7 +445,7 @@ FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
 @app.route("/app/", defaults={"path": ""})
 @app.route("/app/<path:path>")
 def serve_spa(path: str):
-    """Serve the built React app (strangler migration: the legacy UI at / keeps working).
+    """Serve the built React app.
 
     A real file of the build is served as is (send_from_directory refuses path traversal); an unknown address WITHOUT a file
     extension is a client-side route and gets index.html; an unknown file (a stale hashed asset) is a plain 404, never HTML.

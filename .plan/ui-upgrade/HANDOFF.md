@@ -1,16 +1,18 @@
-# UI Upgrade: handoff (REFRESHED 2026-12-06: read this block first, the rest below is history from 2026-12-01/02)
+# UI Upgrade: handoff (REFRESHED 2026-12-06 after Phase 8: read this block first, the rest below is history from 2026-12-01/02)
 
-## Where we are (2026-12-06)
-Phases 0-6 are done and approved by the user. **Phase 7 (Review and Export live) is built and verified, awaiting the user's review** (tag `ui-p7-done`, baseline `ui-p7-baseline`; plan and decisions D1-D15 in `.plan/ui-upgrade/phase7-plan.md`). Everything is committed LOCALLY on `feature/ui-upgrade`; never pushed, `main` untouched (push only on an explicit "push"). The PDF generator, `static/`, `templates/`, `backend/` (beyond the Phase 0 fixes and BL-63..66), `app.py` (beyond `/app/` serving) are untouched.
-- New in Phase 7: `frontend/src/lib/report/html/` = the legacy report HTML builder ported VERBATIM (byte-identical to the real legacy page on 112 outputs; never edit it, ESLint keeps it pure); export plumbing `data/exports.ts` (`useExporter`), payload whitelists `lib/report/exportPayload.ts`, file names `lib/report/fileName.ts`, CSV import, version PDF `data/versionPdf.ts`, calibrated page estimate `lib/report/pageEstimate.ts`.
-- Verification scripts (need `npm run build` first): `node frontend/scripts/check-phase7-live.mjs` (real Flask + Edge, 332 checks), `python -I frontend/scripts/check-phase7-pdf.py` (22 PDF equivalence cases, ~7 min), oracle regeneration `node frontend/scripts/gen-report-html-golden.mjs --check`.
-- Windows gotchas: uppercase drive letter before vitest; pytest needs `-- --basetemp=<writable dir>` via `scripts/run_tests.py`; never `git stash` around background commands.
+## Where we are (2026-12-06, end of Phase 8)
+Phases 0-7 are done and approved by the user. **Phase 8 (cutover and cleanup) is built and verified, awaiting the user's sign-off** (plan and decisions E1-E7: `.plan/ui-upgrade/phase8-plan.md`; baseline tag `ui-p8-baseline`, last tree with the old UI = tag `ui-p8-pre-delete`, done tag `ui-p8-done`). Everything is committed LOCALLY on `feature/ui-upgrade`; never pushed, `main` untouched (push only on an explicit "push"). The tag `ui-upgrade-v1` is set only after the user signs off.
+- The React UI is now THE UI: `/` redirects to `/app/`, `/admin` to `/app/admin/users`. The old vanilla UI (`index.html`, `static/css/src`, `builder.css`, `build_css.py`, `templates/admin.html`, the UI modules of `static/js/src`) is deleted in ONE revertable commit; `static/js/src/` keeps only the pure modules (+ `state.js`/`memory-match.js` for Python tests). `docker-compose.yml` no longer mounts `./index.html`.
+- Dead backend routes removed in their own commit (`/api/upload-html`, `/api/wizi/projects`, `/api/wizi/bulk-fetch`, `END_OF_LIFE_QUERY`).
+- Verification: `node frontend/scripts/check-phase8-cutover.mjs` (entry points, legacy-prefs migration, 126-combination screen sweep, entry budget 500 KB gzip, no legacy file loaded); `check-phase7-live.mjs` re-run on the post-deletion tree; vitest, typecheck, lint, build; full Python suite.
+- The user must run `docker compose up --build` once (the UI exists only in the image).
 
-## What is left (see the end of the 2026-12-06 status line in `memory/roadmap-status.md`)
-1. The user's review of Phase 7 and the open decisions listed there.
-2. Phase 8 cutover and cleanup (full he/en pass, a11y audit, perf, delete the legacy UI + dead backend routes in their own revertable commit, docs/Docker updates, prefs migration, login redirect to the new UI, tag `ui-upgrade-v1`), then Phase 9 optional (login restyle, interactive HTML export restyle, PDF refresh, each only with explicit approval).
+## What is left
+1. The user's sign-off on Phase 8, then tag `ui-upgrade-v1`.
+2. Phase 9 optional (login restyle, interactive HTML export restyle, PDF refresh), each only with explicit approval.
 3. Never exercised by a test: real Gemini, real Wiz, the Docker image build, a visual PDF check, the real 20 MB cap with real images.
-4. Backlog: BL-57 memory source version, BL-58..62 backend wishes, BL-67 wider content area, BL-68 PDF builder quirks, BL-69 recent exports per product, BL-70 backend wishes.
+4. Backlog: BL-57 memory source version, BL-58..62 backend wishes, BL-67 wider content area, BL-68 PDF builder quirks, BL-69 recent exports per product, BL-70 backend wishes. Residual risks of the deletion: see the end of `phase8-plan.md`.
+5. Windows gotchas: uppercase drive letter before vitest; pytest needs `-- --basetemp=<writable dir>` via `scripts/run_tests.py`; never `git stash` around background commands.
 
 ---
 

@@ -548,25 +548,6 @@ def test_replay_govextra_draft_is_fully_covered(snapshots, plans, capsys):
     assert covered == {f["id"] for f in fs}, [f["id"] for f in fs if f["id"] not in covered]
 
 
-def test_replay_other_products_v4_findings_and_no_invented_data(snapshots, plans, pool, capsys):
-    total = planned = 0
-    unplanned = []
-    for key, fs in snapshots.items():
-        for f in (f for f in fs if _is_v4(f)):
-            total += 1
-            if f["id"] in plans[key]:
-                planned += 1
-                assert_no_invented_data(f, plans[key][f["id"]], pool)     # numbers / names / links all come from the finding
-            else:
-                unplanned.append((key, f["id"], f["title"][:60]))
-    with capsys.disabled():
-        print(f"\n[replay] v4-relevant findings across all products: planned {planned}/{total}; left alone: {unplanned}")
-    assert total >= 8
-    # the only findings a v4 template may leave alone are hand-written VULN-001 summaries (no standard technical lines)
-    for key, fid, title in unplanned:
-        assert title.startswith("Multiple vulnerabilities"), (key, fid, title)
-
-
 # ── change B: Principal / Project technical lines ─────────────────────────────
 
 def _slice_function(src: str, name: str) -> str:
@@ -617,73 +598,6 @@ def _item(name, type_="SERVICE_ACCOUNT", remediation="DELETE_PRINCIPAL"):
             "principal": {"graphEntity": {"name": name, "type": type_}, "cloudAccount": {"name": "acct"}}}
 
 
-def test_import_writes_email_plus_project_for_service_accounts():
-    r = _wizi_helpers(f"""
-const out = [];
-for (const [n, t] of [['projects/dgt-p/serviceAccounts/{SA_C}', 'SERVICE_ACCOUNT'], ['{SA_C}', 'SERVICE_ACCOUNT'],
-                      ['projects/-/serviceAccounts/{SA_C}', 'SERVICE_ACCOUNT'], ['example-group@example.com', 'GROUP'],
-                      ['user3', 'USER_ACCOUNT'], ['Dynatrace_monitoring_role', 'SERVICE_ACCOUNT'], ['', 'SERVICE_ACCOUNT']]) {{
-  state.findings.length = 0;
-  importExcessiveAccessFinding({{name: 'x', id: 'i', severity: 'HIGH', cloudPlatform: 'GCP', remediationType: 'DELETE_PRINCIPAL',
-    principal: {{graphEntity: {{name: n, type: t}}, cloudAccount: {{name: 'acct'}}}}}});
-  out.push(state.findings[0].technical);
-}}
-console.log(JSON.stringify(out));
-""")
-    assert r[0] == ["Cloud: GCP", "Account: acct", f"Principal: {SA_C}", "Project: dgt-p", "Principal Type: SERVICE_ACCOUNT", "Remediation Type: DELETE_PRINCIPAL"]
-    assert r[1] == ["Cloud: GCP", "Account: acct", f"Principal: {SA_C}", "Principal Type: SERVICE_ACCOUNT", "Remediation Type: DELETE_PRINCIPAL"]   # bare email: no Project (never guess)
-    assert r[2] == r[1]                                                                                                                       # "-" is a wildcard, not a project
-    # groups, users and AWS roles are not changed
-    assert "Principal: example-group@example.com" in r[3] and not any(l.startswith("Project:") for l in r[3])
-    assert "Principal: user3" in r[4] and "Principal: Dynatrace_monitoring_role" in r[5] and not any(l.startswith("Project:") for l in r[5])
-    assert not any(l.startswith("Principal:") for l in r[6])
-
-
-def test_same_account_in_old_and_new_form_merges_as_one_principal():
-    r = _wizi_helpers(f"""
-const old = {{technical: ['Cloud: GCP', 'Principal: projects/p/serviceAccounts/{SA_C}', 'Principal Type: SERVICE_ACCOUNT']}};
-const item = {json.dumps(_item(SA_C))};
-const itemPath = {json.dumps(_item('projects/p/serviceAccounts/' + SA_C))};
-console.log(JSON.stringify({{
-  existing: existingListedResources(old, 'excessiveAccessFindings'),
-  fromItem: extractListedResourceName(item, 'excessiveAccessFindings'),
-  fromPath: extractListedResourceName(itemPath, 'excessiveAccessFindings'),
-  raw: extractResourceName(itemPath, 'excessiveAccessFindings'),                 // exclude rules still match on the raw name
-  other: extractListedResourceName({{resource: {{name: 'projects/p/serviceAccounts/x@y'}}}}, 'configurationFindings')
-}}));
-""")
-    assert r["existing"] == [SA_C] and r["fromItem"] == SA_C and r["fromPath"] == SA_C
-    assert r["raw"] == "projects/p/serviceAccounts/" + SA_C
-    assert r["other"] == "projects/p/serviceAccounts/x@y"                       # only EAPM principals are normalised
-
-
-def test_project_line_is_dropped_when_a_finding_lists_several_principals():
-    r = _wizi_helpers("""
-const mk = (line) => ({technical: ['Cloud: GCP', line, 'Project: p1', 'Principal Type: SERVICE_ACCOUNT', 'Reference: https://x']});
-const out = {};
-for (const [k, line] of [['one', 'Principal: a@p1.iam.gserviceaccount.com'], ['two', 'Principal: a@p1.iam.gserviceaccount.com, b@p1.iam.gserviceaccount.com'],
-                         ['capped', 'Principal: a@x, b@x, c@x, d@x, e@x ועוד 2...']]) {
-  const f = mk(line); reconcileProjectLine(f); out[k] = f.technical;
-}
-const g = {technical: ['Cloud: AWS', 'Principal: r1, r2']}; reconcileProjectLine(g); out.aws = g.technical;
-const h = {technical: ['Cloud: GCP']}; reconcileProjectLine(h); out.none = h.technical;
-console.log(JSON.stringify(out));
-""")
-    assert "Project: p1" in r["one"]
-    assert not any(l.startswith("Project:") for l in r["two"] + r["capped"])
-    assert r["two"][-1] == "Reference: https://x" and r["aws"] == ["Cloud: AWS", "Principal: r1, r2"] and r["none"] == ["Cloud: GCP"]
-
-
-def test_wizi_uses_the_new_helpers_in_both_merge_paths():
-    wizi = (SRC / "wizi.js").read_text(encoding="utf-8")
-    assert wizi.count("extractListedResourceName(item, wiziQueryType)") == 2     # single query: new items + existing finding
-    assert wizi.count("extractListedResourceName(item, queryType)") == 2         # bulk import
-    assert wizi.count("existingListedResources(existingFinding,") == 2
-    assert wizi.count("reconcileProjectLine(") == 4 + 1                          # 4 call sites + the definition
-    assert wizi.count("principalTechLines(") == 2 + 1                            # importExcessiveAccessFinding, extractResourceInfo + definition
-    assert "if (ge.name) technical.push('Principal: '" not in wizi
-
-
 def _wiz_ref_helpers(body: str, subscriptions=None, picked=None, picked_name=None):
     """The REAL attachWizRef / resolveAccountIds / externalIdsByName / eolReferenceLine of wizi.js with the module state stubbed."""
     wizi = (SRC / "wizi.js").read_text(encoding="utf-8")
@@ -701,68 +615,6 @@ SUBS = [{"label": "prod-a", "externalId": "111"}, {"label": "prod-b", "externalI
 
 def _cloud_accounts(url):
     return json.loads(urllib.parse.unquote(url.split("filters=")[1].split("&")[0]))["cloudAccount"]["equals"]
-
-
-def test_vuln_reference_ids_come_from_the_items_then_the_subscription_names_then_a_matching_pick():
-    r = _wiz_ref_helpers("""
-const run = (names) => { const f = {title: 'T'}; attachWizRef(f, 'vulnerabilityFindings', [], {always: true, subscriptionNames: names}); return f; };
-console.log(JSON.stringify({
-  typed_one: run(['prod-a']), typed_two: run(['prod-a', 'prod-b', 'prod-a']), unknown: run(['nope']), no_ext: run(['no-ext']),
-  empty: run([]), dup: run(['dup']), mixed: run(['nope', 'prod-b'])
-}));""", SUBS)
-    assert _cloud_accounts(r["typed_one"]["_wizRef"]) == ["111"] and r["typed_one"]["_wizRefAlways"] is True
-    assert _cloud_accounts(r["typed_two"]["_wizRef"]) == ["111", "222"]                 # several names -> several ids, no repeats
-    assert _cloud_accounts(r["mixed"]["_wizRef"]) == ["222"]                            # an unknown name is skipped, the known one is used
-    assert _cloud_accounts(r["dup"]["_wizRef"]) == ["333"]                              # same rule as the EOL line: first match per name
-    for k in ("unknown", "no_ext", "empty"):                                            # no id found -> no link, nothing invented
-        assert "_wizRef" not in r[k] and "_wizRefAlways" not in r[k], k
-    # the list resolves a name before the pick does; a stale pick (another name) adds nothing
-    p = _wiz_ref_helpers("""
-const f = {title: 'T'}; attachWizRef(f, 'vulnerabilityFindings', [], {always: true, subscriptionNames: ['prod-a', 'prod-b']});
-console.log(JSON.stringify(f));""", SUBS, picked="999", picked_name="prod-a")
-    assert _cloud_accounts(p["_wizRef"]) == ["111", "222"]
-    # the pick is used only for the very name it belongs to (a name the list does not know), never for another one
-    q = _wiz_ref_helpers("""
-const run = (names) => { const f = {title: 'T'}; attachWizRef(f, 'vulnerabilityFindings', [], {always: true, subscriptionNames: names}); return f; };
-console.log(JSON.stringify({own: run(['ghost']), other: run(['nope']), mixed: run(['ghost', 'prod-b'])}));""", SUBS, picked="999", picked_name="ghost")
-    assert _cloud_accounts(q["own"]["_wizRef"]) == ["999"] and _cloud_accounts(q["mixed"]["_wizRef"]) == ["999", "222"]
-    assert "_wizRef" not in q["other"]
-    # ids carried by the items come first and cover their own subscription name
-    i = _wiz_ref_helpers("""
-const items = [{vulnerableAsset: {name: 'x', subscriptionName: 'prod-a', subscriptionExternalId: 'item-1'}}];
-const f = {title: 'T'}; attachWizRef(f, 'vulnerabilityFindings', items, {always: true, subscriptionNames: ['prod-a', 'prod-b']});
-console.log(JSON.stringify(f));""", SUBS, picked="999", picked_name="prod-b")
-    assert _cloud_accounts(i["_wizRef"]) == ["item-1", "222"]                           # prod-a: the item's id (not the list's 111); prod-b: the list
-
-
-def test_attach_wiz_ref_for_other_query_types_is_unchanged():
-    r = _wiz_ref_helpers("""
-const cfg = {title: 'T'}; attachWizRef(cfg, 'configurationFindings', [{rule: {id: 'r1'}, resource: {subscription: {id: 'acc1'}}}]);
-const vulnPlain = {title: 'T'}; attachWizRef(vulnPlain, 'vulnerabilityFindings', []);            // no opts: picked id only, as before
-const issues = {title: 'An issue'}; attachWizRef(issues, 'issues', []);
-console.log(JSON.stringify({cfg, vulnPlain, issues}));""", SUBS)
-    assert r["cfg"]["_wizRef"].startswith("https://app.wiz.io/findings/configuration-findings/cloud#") and "_wizRefAlways" not in r["cfg"]
-    assert "_wizRef" not in r["vulnPlain"]                                              # no picked id and no names given: still no link
-    assert r["issues"]["_wizRef"].startswith("https://app.wiz.io/issues?filters=") and "_wizRefAlways" not in r["issues"]
-
-
-def test_eol_reference_line_resolves_items_then_names_then_a_matching_pick():
-    r = _wiz_ref_helpers("console.log(JSON.stringify({one: eolReferenceLine(['prod-a']), two: eolReferenceLine(['prod-a', 'prod-b']), none: eolReferenceLine(['nope'])}));", SUBS)
-    assert _cloud_accounts(r["one"].split("Reference: ")[1]) == ["111"] and _cloud_accounts(r["two"].split("Reference: ")[1]) == ["111", "222"]
-    assert r["none"] is None
-    p = _wiz_ref_helpers("console.log(JSON.stringify(eolReferenceLine(['prod-a', 'prod-b'])));", SUBS, picked="999", picked_name="prod-a")
-    assert _cloud_accounts(p.split("Reference: ")[1]) == ["111", "222"]                 # a stale pick adds nothing
-    g = _wiz_ref_helpers("console.log(JSON.stringify(eolReferenceLine(['ghost'])));", SUBS, picked="999", picked_name="ghost")
-    assert _cloud_accounts(g.split("Reference: ")[1]) == ["999"]                        # the pick of that very name
-    it = _wiz_ref_helpers("console.log(JSON.stringify(eolReferenceLine(['ghost'], [{vulnerableAsset: {subscriptionName: 'ghost', subscriptionExternalId: 'item-1'}}])));", SUBS)
-    assert _cloud_accounts(it.split("Reference: ")[1]) == ["item-1"]
-
-
-def test_aggregated_vuln_imports_mark_the_reference_and_the_early_return_branches_offer_templates():
-    wizi = (SRC / "wizi.js").read_text(encoding="utf-8")
-    assert wizi.count("{ always: true, subscriptionNames: subscriptionNames }") == 2             # single-query + bulk aggregated VULN only
-    assert wizi.count("offerSmartTemplates(") == 4 + 1                                           # main path, VULN + EOL early returns, bulk + definition
-    assert wizi.count("offerSmartTemplates(stampAndApplyMemory(beforeSet, subscription))") == 2
 
 
 def test_template_extraction_works_for_old_and_new_principal_lines():

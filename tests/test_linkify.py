@@ -752,7 +752,3 @@ def test_technical_list_in_english_uses_english_names_and_notes():
     h_he = tech_html([f"Item {i}" for i in range(14)] + ["Reference: " + PORTAL])
     assert OPEN_HE in h_he and POINTER in h_he and "white-space:nowrap" in POINTER and 'class="long-ref"' not in h_he
 
-
-def test_long_reference_line_has_no_long_ref_class_any_more():
-    assert "long-ref" not in tech_html(["Reference: " + secr40_url()])
-    assert "long-ref" not in (SRC / "findings.js").read_text(encoding="utf-8")

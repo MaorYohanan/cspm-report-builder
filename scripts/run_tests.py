@@ -24,7 +24,7 @@ TESTS = ROOT / "tests"
 # Changing these can affect any test -> run the whole non-browser suite.
 SHARED = ("backend/models", "backend/database", "tests/conftest.py", "pytest.ini", "requirements.txt")
 # Changing these can affect the rendered page -> include browser tests.
-UI_PREFIXES = ("static/js/", "static/css/", "index.html", "templates/", "app.py")
+UI_PREFIXES = ("static/js/", "static/css/", "frontend/src/", "templates/", "app.py")
 
 
 def _git(*args: str) -> list[str]:

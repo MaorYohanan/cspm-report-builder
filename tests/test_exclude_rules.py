@@ -376,27 +376,6 @@ def _node_rules(expr: str, rules: list):
     return json.loads(out.stdout)
 
 
-def test_path_rule_matches_any_item_path_case_insensitive():
-    rules = [{"field": "path", "operator": "startsWith", "pattern": "/opt/app/test", "active": True}]
-    assert _node_rules("isExcludedByRules('t','SECR',['/OPT/app/test/key.pem'])", rules) is True
-    assert _node_rules("isExcludedByRules('t','SECR',['/etc/passwd','/opt/app/test/x'])", rules) is True
-    assert _node_rules("isExcludedByRules('t','SECR',['/etc/passwd'])", rules) is False
-    assert _node_rules("isExcludedByRules('t','SECR')", rules) is False  # no paths -> never matches
-
-
-def test_path_rule_does_not_touch_title_or_category_rules():
-    rules = [{"field": "path", "operator": "contains", "pattern": "title", "active": True}]
-    assert _node_rules("isExcludedByRules('my title','SECR',[])", rules) is False
-    rules = [{"field": "title", "operator": "contains", "pattern": "x", "active": True}]
-    assert _node_rules("isExcludedByRules('xyz','SECR',['/p'])", rules) is True
-
-
-def test_get_wiz_item_paths():
-    assert _node_rules("getWiziItemPaths({path:'/a', filePath:'/b', fileDetails:{path:'/c'}})", []) == ["/a", "/b", "/c"]
-    assert _node_rules("getWiziItemPaths({})", []) == []
-    assert _node_rules("getWiziItemPaths(null)", []) == []
-
-
 # ── title + resource rules ───────────────────────────────────────────────────
 def test_pattern_error_title_resource_validation():
     import json as _json
@@ -419,28 +398,6 @@ def _tr(operator="contains", title="excessive access", resource="dynatrace"):
              "pattern": _json.dumps({"title": title, "resource": resource})}]
 
 
-def test_title_resource_needs_both_to_match():
-    r = _tr()
-    assert _node_rules("isExcludedByRules('AWS excessive access for role X','CSPM',[],'DynatraceRole-1')", r) is True
-    assert _node_rules("isExcludedByRules('AWS excessive access for role X','CSPM',[],'other-role')", r) is False
-    assert _node_rules("isExcludedByRules('Something else','CSPM',[],'DynatraceRole-1')", r) is False
-    assert _node_rules("isExcludedByRules('AWS excessive access','CSPM',[])", r) is False  # no resource known
-
-
-def test_title_resource_operators_apply_to_both_parts():
-    r = _tr(operator="startsWith", title="aws excessive", resource="dyna")
-    assert _node_rules("isExcludedByRules('AWS excessive access','C',[],'DynatraceRole')", r) is True
-    assert _node_rules("isExcludedByRules('AWS excessive access','C',[],'my-Dynatrace')", r) is False
-    r = _tr(operator="regex", title="^aws .* access$", resource=r"role-\d+$")
-    assert _node_rules("isExcludedByRules('AWS excessive access','C',[],'role-42')", r) is True
-    assert _node_rules("isExcludedByRules('AWS excessive access','C',[],'role-x')", r) is False
-
-
-def test_title_resource_malformed_rule_never_matches():
-    bad = [{"field": "title_resource", "operator": "contains", "active": True, "pattern": "not json"}]
-    assert _node_rules("isExcludedByRules('anything','C',[],'anything')", bad) is False
-
-
 # ── title + path rules ───────────────────────────────────────────────────────
 def _tp(operator="contains", title="secret found", path="/opt/app/test"):
     import json as _json
@@ -457,22 +414,6 @@ def test_pattern_error_title_path_validation():
     assert _pattern_error("title_path", _json.dumps({"title": "a"})) is not None
     assert _pattern_error("title_path", "plain") is not None
     assert _pattern_error("title_resource", _json.dumps({"title": "a", "path": "/p"})) is not None
-
-
-def test_title_path_needs_title_and_any_path():
-    r = _tp()
-    assert _node_rules("isExcludedByRules('Secret found in X','SECR',['/etc/a','/opt/app/test/k'])", r) is True
-    assert _node_rules("isExcludedByRules('Secret found in X','SECR',['/etc/a'])", r) is False       # path misses
-    assert _node_rules("isExcludedByRules('Other title','SECR',['/opt/app/test/k'])", r) is False    # title misses
-    assert _node_rules("isExcludedByRules('Secret found in X','SECR',[])", r) is False               # no paths
-
-
-def test_title_path_operator_applies_to_both_and_legacy_path_rule_still_works():
-    r = _tp(operator="startsWith", title="secret", path="/opt")
-    assert _node_rules("isExcludedByRules('Secret found','C',['/opt/x'])", r) is True
-    assert _node_rules("isExcludedByRules('Secret found','C',['/var/opt/x'])", r) is False
-    legacy = [{"field": "path", "operator": "startsWith", "pattern": "/opt", "active": True}]
-    assert _node_rules("isExcludedByRules('anything','C',['/opt/x'])", legacy) is True
 
 
 # ── duplicate rules (real route) ─────────────────────────────────────────────
