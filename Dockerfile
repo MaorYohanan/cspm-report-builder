@@ -4,6 +4,10 @@ FROM node:22-slim AS frontend-builder
 WORKDIR /frontend
 
 # Corporate TLS-inspection CA (e.g. Netskope): same ./certs handling as the Python stages (no .crt = no-op).
+# node:22-slim ships without the ca-certificates package (so no update-ca-certificates); install it first.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
 COPY certs/ /usr/local/share/ca-certificates/corp/
 RUN update-ca-certificates
 ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
