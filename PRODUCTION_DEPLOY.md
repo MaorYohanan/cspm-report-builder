@@ -244,8 +244,12 @@ Note: the log is append-only at the ORM level only (SQLAlchemy mapper listeners 
 
 ---
 
-## New UI (React, `frontend/`) in the image
-The image builds the new UI in its own Node stage (`frontend-builder`: `npm ci` + `npm run build`, Node 22) and serves it at `/app/` next to the legacy UI at `/` (Flask route `serve_spa` in `app.py`). No new env var, no new GCP service, no schema change. The Node stage uses the same `./certs` handling as the Python stages (npm registry behind a TLS-inspecting proxy). Roll back by deploying the previous image tag (below) or, locally, `git revert` of the commit that added the stage; the legacy UI is untouched either way.
+## The UI (React, `frontend/`) in the image
+The image builds the UI in its own Node stage (`frontend-builder`: `npm ci` + `npm run build`, Node 22) and serves it at `/app/` (Flask route `serve_spa` in `app.py`); since the Phase 8 cutover (2026-12-06) `/` redirects to `/app/` and the old vanilla UI no longer exists in the tree. No new env var, no new GCP service, no schema change. The Node stage uses the same `./certs` handling as the Python stages (npm registry behind a TLS-inspecting proxy).
+
+**Local Docker (`docker-compose.yml`): rebuild once.** The UI lives only in the image (`frontend/dist` is built in the Node stage and is not bind-mounted), and the compose file no longer mounts `./index.html`. After pulling the cutover run `docker compose up --build`; an old image has no `/app/` build and `/` would answer 503. Never leave a stale `./index.html:/app/index.html` mount in a private compose override: with the file gone Docker would create a directory of that name in the working tree.
+
+Roll back by deploying the previous image tag (below) or, locally, by reverting the cutover commit (tag `ui-p8-pre-delete` is the last tree that still has the old UI).
 
 ## Rollback
 
