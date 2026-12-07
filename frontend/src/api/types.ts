@@ -50,6 +50,10 @@ export interface ProductListItemRaw {
   latestRiskScore: number;
   /** `saved_at` of the latest snapshot (UTC, `YYYY-MM-DDTHH:MM:SSZ`). */
   lastChecked: string | null;
+  /** The named environments the product has versions in (sorted). Absent in answers recorded before the column. */
+  environments?: string[];
+  /** The environments that hold an OPEN draft ('' = the no-environment line). Absent in answers recorded before the column. */
+  draftEnvironments?: string[];
 }
 
 /** GET /api/products/<id> and the body of POST (201) / PUT (200) (products.py `_product_to_dict`:362). */
@@ -98,6 +102,8 @@ export type ApiVersionType = 'major' | 'minor' | 'draft';
  */
 export interface VersionSummaryRaw {
   version: string;
+  /** 'prod' | 'preprod' | 'dev' | 'test', or '' (none). Versions are numbered per (product, environment). Absent in answers recorded before the column. */
+  environment?: string;
   reportVersion: string;
   versionNotes: string | null;
   versionType: ApiVersionType;
@@ -176,6 +182,8 @@ export interface SaveVersionRequest {
   type: ApiVersionType;
   notes: string;
   snapshot: Record<string, unknown>;
+  /** Which environment's numbering the version joins ('' / omitted = none). A draft update must name the draft's own environment. */
+  environment?: string;
 }
 
 /**
@@ -246,12 +254,15 @@ export interface PipelineRowRaw {
 /** POST /api/pipeline/<id>/start-scan (editor) body: a non-empty subset of the product's own subscriptions (<= 200 chars each). */
 export interface StartScanRequest {
   subscription_ids: string[];
+  /** The environment this scan covers ('' / omitted = none); the draft is numbered inside (product, environment). */
+  environment?: string;
 }
 
 /** 202 body. Errors: 501 Wiz not configured, 404, 400 (subscriptions), 409 `{error:"draft_exists", message}`. */
 export interface StartScanResponse {
   snapshot_id: number;
   version: string;
+  environment?: string;
   status: 'fetching';
 }
 

@@ -1,18 +1,27 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
 import { Banner, Card, RiskTierBadge, type Tier } from '../../../kit/data';
-import { Button, Field, SegmentedControl, Textarea } from '../../../kit/forms';
-import { VERSION_NOTES_MAX, draftExists, planNextVersion, type VersionLike, type VersionSaveKind } from '../../../lib/versioning';
+import { Button, Field, SegmentedControl, Select, Textarea } from '../../../kit/forms';
+import { ENVIRONMENTS, VERSION_NOTES_MAX, draftExists, planNextVersion, type VersionLike, type VersionSaveKind } from '../../../lib/versioning';
 
 export const NOTE_MAX = VERSION_NOTES_MAX;
+
+/** Select values cannot be ''. */
+const NO_ENV = '__none__';
 
 interface Props {
   /** The product's latest version (draft or published) or undefined when it has none: every preview is counted from it. */
   latest: (VersionLike & { note: string }) | undefined;
   /** What the report to be saved holds. Absent (live, no working report): the "Current report" line is not shown. */
   summary?: { findings: number; risk: number; tier: Tier };
-  /** Resolve `false` when the save failed: the typed notes are kept. */
-  onSave: (kind: VersionSaveKind, note: string) => void | boolean | Promise<void | boolean>;
+  /** Resolve `false` when the save failed: the typed notes are kept. `environment` is passed only when the card shows the environment picker. */
+  onSave: (kind: VersionSaveKind, note: string, environment?: string) => void | boolean | Promise<void | boolean>;
+  /**
+   * Live: the environment line the version joins (versions are numbered per (product, environment); '' = none). Given together with
+   * `onEnvironmentChange`, the card shows the picker and `latest` must already be the newest version OF THAT environment.
+   */
+  environment?: string;
+  onEnvironmentChange?: (environment: string) => void;
   /** Why saving is impossible right now (live: no working report): shown as a banner, the button is disabled. */
   blockedReason?: ReactNode;
 }
@@ -27,7 +36,7 @@ const labelOf = (latest: Props['latest'], kind: VersionSaveKind): string => {
  * With a draft open the server refuses a new Major/Minor (409), so the only legal save is "update the draft": Major / Minor
  * are hidden and the reason is stated. Otherwise the next number is previewed from the latest version with the x.9 -> (x+1).0 rollover.
  */
-export function SaveVersionCard({ latest, summary, onSave, blockedReason }: Props) {
+export function SaveVersionCard({ latest, summary, onSave, blockedReason, environment, onEnvironmentChange }: Props) {
   const { t, n } = useI18n();
   const [busy, setBusy] = useState(false);
   // A second submit before React re-renders the disabled button must not send a second save.
@@ -51,7 +60,7 @@ export function SaveVersionCard({ latest, summary, onSave, blockedReason }: Prop
           setBusy(true);
           void (async () => {
             try {
-              const ok = await onSave(saveKind, note.trim());
+              const ok = environment !== undefined ? await onSave(saveKind, note.trim(), environment) : await onSave(saveKind, note.trim());
               if (ok !== false && !hasDraft) setNote('');
             } finally {
               inFlight.current = false;
@@ -60,6 +69,15 @@ export function SaveVersionCard({ latest, summary, onSave, blockedReason }: Prop
           })();
         }}
       >
+        {environment !== undefined && onEnvironmentChange && (
+          <Field label={t('scr.product-versions.env.label')} hint={t('scr.product-versions.env.hint')}>
+            <Select
+              value={environment === '' ? NO_ENV : environment}
+              onValueChange={(v) => onEnvironmentChange(v === NO_ENV ? '' : v)}
+              options={[{ value: NO_ENV, label: t('scr.product-versions.env.none') }, ...ENVIRONMENTS.map((e) => ({ value: e, label: e }))]}
+            />
+          </Field>
+        )}
         {hasDraft ? (
           <Banner tone="info" title={t('scr.product-versions.save.draftOpenTitle', { version: latest?.version ?? '' })}>
             {t('scr.product-versions.save.draftOpenBody')}

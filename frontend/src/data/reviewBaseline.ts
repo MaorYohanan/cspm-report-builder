@@ -8,6 +8,7 @@ import { aiIssue, type AiIssue } from '../api/serverErrors';
 import type { RegressionTrendRequest } from '../api/types';
 import type { MessageKey } from '../i18n';
 import { useAiSettings } from '../lib/aiSettings';
+import { parseVersionKey, versionKey } from '../lib/versioning';
 import { buildRegressionTrendBody, pickPriorVersion, versionZombies, type ZombieRow } from '../lib/report/html/regression';
 import type { DocFinding } from '../lib/report/doc';
 import { diffFindings, displaySeverity, type VersionDiffCore } from '../lib/versionDiff';
@@ -24,6 +25,8 @@ import { REGRESSION_TREND_MAX_ITEMS, useReportPorts } from './report/ports';
  * writes anywhere. See `.plan/ui-upgrade/phase7-plan.md` (A.14, D "Baseline / regression", decision D6).
  *
  *  - The product's PUBLISHED versions are listed (`GET /api/products/<id>/versions`, shared cache with `useVersions`).
+ *  - Versions are numbered per (product, environment) (item h): every version here is a version KEY (`lib/versioning.ts`: `1.0`, or `prod@1.0`), and the
+ *    default baseline is searched ONLY in the environment of the loaded version (a report is never compared with another environment's line).
  *  - The default baseline is the legacy rule (`pickPriorVersion`): the highest published version strictly below the version the working report was
  *    loaded from (`ctx.loaded.version`, the SYSTEM version; `meta.reportVersion` is the typed form value and says nothing about it). When that rule
  *    finds nothing (a report not loaded from a version, or loaded from the oldest) the default is the product's LAST published version, unless it is the
@@ -146,13 +149,19 @@ export function useBaselineCompare(productId: string | null | undefined, baselin
   const published = useMemo<PublishedVersion[]>(() => (list.data && product ? adaptVersions(product, list.data).filter((v) => v.status === 'published').map((v) => ({ version: v.version, risk: v.risk })) : []), [list.data, product]);
 
   const defaultBaseline = useMemo(() => {
-    const rows = published.map((p) => ({ version: p.version, status: 'published' }));
-    // The legacy rule first (the highest published version below the loaded one); otherwise (a report that was not loaded from a version, or one
-    // loaded from the oldest) the product's LAST published version, unless that is the very version being edited (user decision 2026-12-07).
-    const prior = currentVersion ? pickPriorVersion(rows, currentVersion) : null;
-    if (prior) return prior;
+    // A report that was not loaded from a version: the last published version saved (any environment).
+    if (!currentVersion) return published.at(-1)?.version ?? null;
+    const cur = parseVersionKey(currentVersion);
+    const rows = published.flatMap((p) => {
+      const k = parseVersionKey(p.version);
+      return k.environment === cur.environment ? [{ version: k.version, status: 'published' }] : [];
+    });
+    // The legacy rule first (the highest published version of the SAME environment below the loaded one); otherwise (a report loaded from the oldest)
+    // that environment's LAST published version, unless it is the very version being edited (user decision 2026-12-07).
+    const prior = pickPriorVersion(rows, cur.version);
+    if (prior) return versionKey(cur.environment, prior);
     const last = pickPriorVersion(rows, '9999.9999');
-    return last && last !== currentVersion ? last : null;
+    return last && last !== cur.version ? versionKey(cur.environment, last) : null;
   }, [published, currentVersion]);
   const isPublished = (v: string | null | undefined): v is string => !!v && published.some((p) => p.version === v);
   const explicitNone = baselineVersion === NO_BASELINE;
@@ -195,7 +204,7 @@ export function useBaselineCompare(productId: string | null | undefined, baselin
   else status = 'ready';
 
   // ---- the trend, on demand
-  const applies = !!baseline && !!currentVersion && trendApplies(baseline, currentVersion, true);
+  const applies = !!baseline && !!currentVersion && trendApplies(parseVersionKey(baseline).version, parseVersionKey(currentVersion).version, true);
   const tooMany = findings.length > REGRESSION_TREND_MAX_ITEMS || (rawBaseline?.findings.length ?? 0) > REGRESSION_TREND_MAX_ITEMS || zombieRows.length > REGRESSION_TREND_MAX_ITEMS;
   const aiOff = !caps.aiEnabled || caps.status === 'off';
   let block: TrendBlock | null = null;

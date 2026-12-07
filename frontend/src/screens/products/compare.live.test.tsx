@@ -155,3 +155,21 @@ describe('the AI narrative (POST /api/generate-diff-summary)', () => {
   });
 
 });
+
+describe('compare with versions per environment (item h)', () => {
+  const row = (version: string, environment: string, savedAt: string) => ({ version, environment, reportVersion: '1.0', versionNotes: '', versionType: 'minor', status: 'published', savedAt, publishedAt: savedAt, riskScore: 5 });
+  // newest saved first, as the list answers: dev 1.1, dev 1.0, prod 1.0
+  const list = [row('1.1', 'dev', '2026-07-22T08:30:00Z'), row('1.0', 'dev', '2026-07-21T08:30:00Z'), row('1.0', 'prod', '2026-07-20T08:30:00Z')];
+
+  it('the default pair is the last two versions of ONE environment, and each is read with its own ?env=', async () => {
+    const { api } = setupLive(PATH, [
+      { url: '/api/products/product-b/versions', body: list },
+      { url: '/api/products/product-b/versions/1.1', body: { ...v11(), environment: 'dev' } },
+      { url: '/api/products/product-b/versions/1.0', body: { ...v10(), environment: 'dev' } },
+    ]);
+    await ready();
+    const gets = (v: string) => api.callsTo('GET', `/api/products/product-b/versions/${v}`).map((c) => c.query.get('env'));
+    expect(gets('1.1')).toEqual(['dev']);
+    expect(gets('1.0')).toEqual(['dev']); // dev's 1.0, never prod's
+  });
+});

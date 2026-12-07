@@ -6,7 +6,7 @@ import { liveReportDoc, markReportSaved, syncLoadedStatus } from '../../../../da
 import { readBaseline } from '../../../../lib/report/replaceGuard';
 import { browserStorage } from '../../../../data/report/instances';
 import type { MessageKey } from '../../../../i18n';
-import type { VersionLike, VersionSaveKind } from '../../../../lib/versioning';
+import { defaultSaveEnvironment, inEnvironment, versionText, type VersionLike, type VersionSaveKind } from '../../../../lib/versioning';
 import { PRODUCTS, PRODUCT_BY_ID, REPORT, versionsOf } from '../../../../mocks';
 
 /**
@@ -18,7 +18,8 @@ import { PRODUCTS, PRODUCT_BY_ID, REPORT, versionsOf } from '../../../../mocks';
  */
 
 export type SaveIssue = 'draftExists' | 'noDraft' | 'conflict' | 'noReport' | 'other';
-export type SaveOutcome = { ok: true; version: string } | { ok: false; issue: SaveIssue; errorKey?: MessageKey };
+/** `version` is the text to show (`1.0`, or `1.0 (prod)`); `key` is the version KEY the publish call needs (live; absent = `version`). */
+export type SaveOutcome = { ok: true; version: string; key?: string } | { ok: false; issue: SaveIssue; errorKey?: MessageKey };
 export type PublishOutcome = { ok: true } | { ok: false; issue: 'already' | 'other'; errorKey?: MessageKey };
 
 export interface PickerOption {
@@ -37,8 +38,11 @@ export interface CardSource {
   /** Live only: no product chosen yet / the chosen one no longer exists. */
   hasProduct: boolean;
   productMissing: boolean;
-  /** The product's newest version (the last of the list), null = none. */
+  /** The newest version (the last of the list) OF THE CHOSEN ENVIRONMENT (live; versions are numbered per environment), null = none. `version` is the plain number. */
   latest: VersionLike | null;
+  /** Live only: the environment line the version joins ('' = none) and how to change it. Absent in mock mode (no picker). */
+  environment?: string;
+  setEnvironment?: (environment: string) => void;
   versions: 'ready' | 'loading' | 'error';
   retryVersions: () => void;
   findings: number;
@@ -111,8 +115,14 @@ export function useLiveCardSource(): CardSource {
   const vs = useVersions(productId || null);
   const summary = useMemo(() => products.data?.find((p) => p.id === productId), [products.data, productId]);
   const rows = vs.data;
-  const last = rows && rows.length > 0 ? rows[rows.length - 1] : undefined;
-  const latest = useMemo<VersionLike | null>(() => (last ? { version: last.version, status: last.status } : null), [last]);
+  // The environment this save joins: the one of the version the report came from, else the one stage ticked in its details, else the newest version's.
+  const loadedKey = useStore(liveReportDoc, (s) => s.ctx.loaded?.version ?? null);
+  const reportEnv = useStore(liveReportDoc, (s) => s.meta.env);
+  const [pickedEnv, setPickedEnv] = useState<{ productId: string; environment: string } | null>(null);
+  const environment = pickedEnv && pickedEnv.productId === productId ? pickedEnv.environment : defaultSaveEnvironment(loadedKey, reportEnv, rows && rows.length > 0 ? (rows[rows.length - 1]?.environment ?? '') : '');
+  const setEnvironment = useCallback((e: string) => setPickedEnv({ productId, environment: e }), [productId]);
+  const last = rows ? inEnvironment(rows, environment).at(-1) : undefined;
+  const latest = useMemo<VersionLike | null>(() => (last ? { version: last.number, status: last.status } : null), [last]);
   const { actions } = vs;
 
   const options = useMemo<PickerOption[]>(
@@ -127,9 +137,9 @@ export function useLiveCardSource(): CardSource {
   const save = useCallback(
     async (kind: VersionSaveKind, notes: string): Promise<SaveOutcome> => {
       try {
-        const { version } = await actions.save(kind, notes);
+        const { version } = await actions.save(kind, notes, environment);
         markReportSaved({ productId, version, status: 'draft' });
-        return { ok: true, version };
+        return { ok: true, version: versionText(version), key: version };
       } catch (e) {
         if (isNoWorkingReport(e)) return { ok: false, issue: 'noReport' };
         const why = classifyVersionError('save', e);
@@ -137,7 +147,7 @@ export function useLiveCardSource(): CardSource {
         return { ok: false, issue: 'other', errorKey: messageKeyOf(e) };
       }
     },
-    [actions, productId],
+    [actions, productId, environment],
   );
 
   const publish = useCallback(
@@ -169,6 +179,8 @@ export function useLiveCardSource(): CardSource {
     hasProduct: productId !== '',
     productMissing: productId !== '' && products.status === 'ready' && !summary,
     latest,
+    environment,
+    setEnvironment,
     versions: !productId ? 'ready' : vs.status,
     retryVersions: vs.refetch,
     findings,

@@ -2,10 +2,10 @@ import { useRef, useState } from 'react';
 import { useDataMode } from '../../../../api/dataMode';
 import { useI18n } from '../../../../i18n';
 import { Badge, Banner, Card, EnvChip } from '../../../../kit/data';
-import { Button, Field, RadioGroup, Textarea } from '../../../../kit/forms';
+import { Button, Field, RadioGroup, Select, Textarea } from '../../../../kit/forms';
 import { Icon } from '../../../../kit/layout';
 import { Dialog, confirm, toast } from '../../../../kit/overlays';
-import { VERSION_NOTES_MAX, draftExists, nextVersionAfter, planNextVersion, type VersionSaveKind } from '../../../../lib/versioning';
+import { ENVIRONMENTS, VERSION_NOTES_MAX, draftExists, nextVersionAfter, planNextVersion, type VersionSaveKind } from '../../../../lib/versioning';
 import { useReportReadiness } from '../../../_lib';
 import { Glyph } from '../shared/icons';
 import { useLiveCardSource, useMockCardSource, type CardSource } from './versionCardSource';
@@ -15,9 +15,14 @@ interface VersionCardProps {
   findings: number;
 }
 
+/** Select values cannot be an empty string. */
+const NO_ENV = '__none__';
+
 interface SavedVersion {
   product: string;
   version: string;
+  /** The version KEY the publish call needs (live); absent = `version`. */
+  key?: string;
   kind: VersionSaveKind;
   status: 'draft' | 'published';
 }
@@ -100,7 +105,7 @@ function VersionCardBody({ canWrite, source }: { canWrite: boolean; source: Card
       if (res.ok) {
         setNotice(null);
         setPublishFailed(false);
-        setSaved({ product: productName, version: res.version, kind, status: 'draft' });
+        setSaved({ product: productName, version: res.version, ...(res.key ? { key: res.key } : {}), kind, status: 'draft' });
         toast.success(kind === 'draft' ? t('scr.report-export.ver.toastUpdated', { version: res.version }) : t('scr.report-export.ver.toastDraft', { version: res.version }));
         return;
       }
@@ -120,7 +125,7 @@ function VersionCardBody({ canWrite, source }: { canWrite: boolean; source: Card
     });
     if (!ok) return;
     await run(async () => {
-      const res = await source.publish(saved.version);
+      const res = await source.publish(saved.key ?? saved.version);
       if (res.ok) {
         setPublishFailed(false);
         setSaved({ ...saved, status: 'published' });
@@ -227,6 +232,17 @@ function VersionCardBody({ canWrite, source }: { canWrite: boolean; source: Card
                 {noProduct ? t('scr.report-export.ver.live.pick') : t('scr.report-export.ver.change')}
               </Button>
             </div>
+
+            {!noProduct && source.environment !== undefined && source.setEnvironment && (
+              <Field label={t('scr.product-versions.env.label')} hint={t('scr.product-versions.env.hint')}>
+                <Select
+                  disabled={!canWrite}
+                  value={source.environment === '' ? NO_ENV : source.environment}
+                  onValueChange={(v) => source.setEnvironment?.(v === NO_ENV ? '' : v)}
+                  options={[{ value: NO_ENV, label: t('scr.product-versions.env.none') }, ...ENVIRONMENTS.map((e) => ({ value: e, label: e }))]}
+                />
+              </Field>
+            )}
 
             {noProduct ? (
               <p className="rounded-md bg-sunken px-3 py-2 text-sm text-muted">{source.options.length === 0 && !source.productMissing ? t('scr.report-export.ver.live.noProducts') : t('scr.report-export.ver.live.noProductBody')}</p>

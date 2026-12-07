@@ -4,6 +4,7 @@ import { useDataMode } from '../../api/dataMode';
 import { messageKeyOf } from '../../api/errorMessages';
 import { useHrefFor } from '../../app/hrefFor';
 import { classifyVersionError, isNoWorkingReport, markReportSaved, syncLoadedStatus, useVersions, useWorkingReportAvailable, type VersionRow as VersionItem } from '../../data';
+import { useReportDoc } from '../../data/report/hooks';
 import { useVersionPdf } from '../../data/versionPdf';
 import { useI18n } from '../../i18n';
 import { Banner, Card, DeltaText, EmptyState, Skeleton, TIER_BAR, TIER_KEY, type Tier } from '../../kit/data';
@@ -11,6 +12,7 @@ import { Button, ChipGroup } from '../../kit/forms';
 import { Icon } from '../../kit/layout';
 import { alert, confirm, toast } from '../../kit/overlays';
 import { cx } from '../../kit/shared/cx';
+import { ENVIRONMENTS, defaultSaveEnvironment, inEnvironment, versionText } from '../../lib/versioning';
 import { ProductLayout } from '../_layouts';
 import { StateGate, useProductParam, useReportReadiness, useScreenState } from '../_lib';
 import { useReportLoader } from '../_lib/reportLoad';
@@ -22,9 +24,15 @@ import { TierTrendChart } from './_parts/TierTrendChart';
 import { VersionRow, type VersionActions } from './_parts/VersionRow';
 
 const TREND_MAX = 6;
+/** ChipGroup values cannot be an empty string. */
+const NO_ENV = '__none__';
 
 /** Legacy `_isMinorVersion`: x.y with y > 0 (an x.0 version is a Major one). */
 const isMinorVersion = (version: string): boolean => Number.parseInt(version.split('.')[1] ?? '0', 10) > 0;
+
+/** What a message / file name says for a version: `1.0`, or `1.0 (prod)` when it belongs to an environment (versions are numbered per environment). */
+const vtxt = (v: Pick<VersionItem, 'number' | 'environment'>): string => (v.environment ? `${v.number} (${v.environment})` : v.number);
+const vname = (v: Pick<VersionItem, 'number' | 'environment'>): string => (v.environment ? `${v.environment}-v${v.number}` : `v${v.number}`);
 
 function VersionsSkeleton() {
   const { t } = useI18n();
@@ -54,7 +62,7 @@ function TrendCard({ published }: { published: VersionItem[] }) {
       ) : (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <DeltaText delta={{ value: last.risk - prev.risk, polarity: 'lower-is-better', label: t('scr.product-versions.trend.since', { version: prev.version }) }} />
+            <DeltaText delta={{ value: last.risk - prev.risk, polarity: 'lower-is-better', label: t('scr.product-versions.trend.since', { version: prev.number }) }} />
             <ul className="flex flex-wrap items-center gap-3 text-xs text-muted" aria-label={t('scr.product-versions.trend.legend')}>
               {([1, 2, 3, 4] as Tier[]).map((tier) => (
                 <li key={tier} className="flex items-center gap-1.5">
@@ -64,7 +72,7 @@ function TrendCard({ published }: { published: VersionItem[] }) {
               ))}
             </ul>
           </div>
-          <TierTrendChart label={t('scr.product-versions.trend.chart')} points={recent.map((v) => ({ label: `v${v.version}`, value: v.risk, tier: v.tier }))} />
+          <TierTrendChart label={t('scr.product-versions.trend.chart')} points={recent.map((v) => ({ label: `v${v.number}`, value: v.risk, tier: v.tier }))} />
           <p className="flex items-center gap-1.5 text-xs text-muted">
             <Icon name="clock" width={13} height={13} />
             {t('scr.product-versions.trend.direction')}
@@ -89,14 +97,27 @@ export function ProductVersions() {
   // working report of the report workspace, which is not wired to the API yet: live mode skips it instead of judging demo data.
   const readiness = useReportReadiness('export');
   const [filter, setFilter] = useState<string[]>([]);
+  const [envFilter, setEnvFilter] = useState<string[]>([]);
   const focus = useSearchParams()[0].get('focus');
 
   const versions = useMemo(() => vs.data ?? [], [vs.data]);
-  const published = versions.filter((v) => v.status === 'published');
+  // Versions are numbered per (product, environment) (item h): the "line" a save / the trend / "current" talk about is ONE environment.
+  // Default: the environment of the version the working report came from, else the one stage ticked in its details, else the newest version's.
+  const loadedKey = useReportDoc((s) => (s.ctx.productId === productId ? (s.ctx.loaded?.version ?? null) : null));
+  const reportEnv = useReportDoc((s) => s.meta.env);
+  const [pickedEnv, setPickedEnv] = useState<string | null>(null);
+  const saveEnv = pickedEnv ?? (live ? defaultSaveEnvironment(loadedKey, reportEnv, versions[versions.length - 1]?.environment ?? '') : '');
+  const line = useMemo(() => inEnvironment(versions, saveEnv), [versions, saveEnv]);
+  const lines = useMemo(() => ENVIRONMENTS.filter((e) => versions.some((v) => v.environment === e)), [versions]);
+  const hasUnnamedLine = versions.some((v) => v.environment === '');
+  const published = line.filter((v) => v.status === 'published');
   const drafts = versions.filter((v) => v.status === 'draft');
   const newestFirst = [...versions].reverse();
-  const shown = filter.length === 0 ? newestFirst : newestFirst.filter((v) => v.status === filter[0]);
-  const latest = versions[versions.length - 1];
+  const byStatus = filter.length === 0 ? newestFirst : newestFirst.filter((v) => v.status === filter[0]);
+  const shown = envFilter.length === 0 ? byStatus : byStatus.filter((v) => v.environment === (envFilter[0] === NO_ENV ? '' : envFilter[0]));
+  const latest = line[line.length - 1];
+  /** The newest version of each environment line: what "current" marks. */
+  const latestKeys = useMemo(() => new Set([...new Set(versions.map((v) => v.environment))].map((e) => inEnvironment(versions, e).at(-1)?.version)), [versions]);
   // Mock only: the live API does not expose a running scan, the server answers 409 to a delete instead.
   const scanRunning = useProductsStore((s) => !live && !!productId && isScanRunning(s.scans, productId));
   const pid = productId ?? '';
@@ -110,16 +131,16 @@ export function ProductVersions() {
   const runVersionPdf = async (v: VersionItem): Promise<void> => {
     const id = `version-pdf-${v.version}`;
     const running = versionPdf.exportVersionPdf(v.version);
-    toast.info(t('scr.report-live-p7.versionpdf.preparing', { version: v.version }), { id });
+    toast.info(t('scr.report-live-p7.versionpdf.preparing', { version: vtxt(v) }), { id });
     const out = await running;
     if (out.ok) {
-      toast.success(t(out.isDraft ? 'scr.report-live-p7.versionpdf.doneDraft' : 'scr.report-live-p7.versionpdf.done', { version: v.version }), {
+      toast.success(t(out.isDraft ? 'scr.report-live-p7.versionpdf.doneDraft' : 'scr.report-live-p7.versionpdf.done', { version: vtxt(v) }), {
         id,
         ...(out.notes.length > 0 ? { description: out.notes.map((note) => t(`scr.report-live-p7.versionpdf.note.${note}` as const)).join(' ') } : {}),
       });
     } else if (out.reason === 'aborted') toast.dismiss(id);
     else if (out.reason !== 'busy') {
-      toast.error(t('scr.report-live-p7.versionpdf.failed', { version: v.version }), {
+      toast.error(t('scr.report-live-p7.versionpdf.failed', { version: vtxt(v) }), {
         id,
         ...(out.errorKey ? { description: t(out.errorKey, out.errorParams) } : {}),
         ...(out.retryable ? { action: { label: t('scr.report-live-p7.versionpdf.retry'), onClick: () => void runVersionPdf(v) } } : {}),
@@ -129,7 +150,7 @@ export function ProductVersions() {
 
   const showBlocked = (v: VersionItem, why: 'published' | 'scanRunning') =>
     alert({
-      title: t('scr.product-versions.delete.blockedTitle', { version: v.version }),
+      title: t('scr.product-versions.delete.blockedTitle', { version: vtxt(v) }),
       message: why === 'published' ? [t('scr.product-versions.delete.blocked409'), t('scr.product-versions.delete.blockedHint')] : [t('scr.product-versions.delete.scanRunning409'), t('scr.product-versions.delete.scanRunningHint')],
       tone: 'error',
       okLabel: t('scr.product-versions.delete.ok'),
@@ -144,8 +165,8 @@ export function ProductVersions() {
         // app asked only on unsaved changes; the old always-on confirm of the demo is not needed). The version becomes the report.
         const outcome = await loadReport({
           origin: 'version',
-          name: `v${v.version}`,
-          version: v.version,
+          name: vname(v),
+          version: vtxt(v),
           fetchRaw: () => vs.actions.loadRaw(v.version),
           ctx: { productId: pid, loaded: { version: v.version, status: v.status } },
         });
@@ -153,30 +174,31 @@ export function ProductVersions() {
         return;
       }
       const ok = await confirm({
-        title: t('scr.product-versions.load.title', { version: v.version }),
+        title: t('scr.product-versions.load.title', { version: vtxt(v) }),
         message: [t('scr.product-versions.load.body'), t('scr.product-versions.load.body2')],
         danger: true,
         confirmLabel: t('scr.product-versions.load.confirm'),
         cancelLabel: t('common.cancel'),
       });
       if (!ok) return;
-      toast.success(t('scr.product-versions.toast.loaded', { version: v.version }));
+      toast.success(t('scr.product-versions.toast.loaded', { version: vtxt(v) }));
       void navigate(hrefFor('report-findings', { productId: pid }));
     },
     onCompare: (v) => {
-      const idx = versions.findIndex((x) => x.version === v.version);
-      const base = idx > 0 ? versions[idx - 1] : versions[idx + 1];
+      const own = inEnvironment(versions, v.environment); // a comparison never crosses environments
+      const idx = own.findIndex((x) => x.version === v.version);
+      const base = idx > 0 ? own[idx - 1] : own[idx + 1];
       const [from, to] = idx > 0 ? [base?.version, v.version] : [v.version, base?.version];
       void navigate(hrefFor('product-compare', { productId: pid, from: from ?? v.version, to: to ?? v.version }));
     },
     onJson: async (v) => {
       if (!live) {
-        toast.info(t('scr.product-versions.toast.json', { name: `v${v.version}.json` }));
+        toast.info(t('scr.product-versions.toast.json', { name: `${vname(v)}.json` }));
         return;
       }
       try {
-        downloadJson(`v${v.version}.json`, await vs.actions.loadRaw(v.version));
-        toast.success(t('scr.product-versions.toast.json', { name: `v${v.version}.json` }));
+        downloadJson(`${vname(v)}.json`, await vs.actions.loadRaw(v.version));
+        toast.success(t('scr.product-versions.toast.json', { name: `${vname(v)}.json` }));
       } catch (e) {
         fail(e);
       }
@@ -190,14 +212,14 @@ export function ProductVersions() {
         return;
       }
       const ok = await confirm({
-        title: t('scr.product-versions.pdf.title', { version: v.version }),
-        message: [t('scr.product-versions.pdf.body'), ...(v.status === 'draft' ? [t('scr.product-versions.pdf.draft')] : []), ...(isMinorVersion(v.version) ? [t('scr.product-versions.pdf.minor')] : [])],
+        title: t('scr.product-versions.pdf.title', { version: vtxt(v) }),
+        message: [t('scr.product-versions.pdf.body'), ...(v.status === 'draft' ? [t('scr.product-versions.pdf.draft')] : []), ...(isMinorVersion(v.number) ? [t('scr.product-versions.pdf.minor')] : [])],
         danger: true,
         confirmLabel: t('scr.product-versions.pdf.confirm'),
         cancelLabel: t('common.cancel'),
       });
       if (!ok) return;
-      toast.info(v.status === 'draft' ? t('scr.product-versions.toast.pdfDraft', { version: v.version }) : t('scr.product-versions.toast.pdf', { version: v.version }));
+      toast.info(v.status === 'draft' ? t('scr.product-versions.toast.pdfDraft', { version: vtxt(v) }) : t('scr.product-versions.toast.pdf', { version: vtxt(v) }));
     },
     onPublish: async (v) => {
       // Legacy pre-check (products.js ~:702): warn first when the report details are incomplete, then ask to publish.
@@ -211,7 +233,7 @@ export function ProductVersions() {
         if (!proceed) return;
       }
       const ok = await confirm({
-        title: t('scr.product-versions.publish.title', { version: v.version }),
+        title: t('scr.product-versions.publish.title', { version: vtxt(v) }),
         message: [t('scr.product-versions.publish.body'), { list: [t('scr.product-versions.publish.l1'), t('scr.product-versions.publish.l2'), t('scr.product-versions.publish.l3')] }],
         confirmLabel: t('scr.product-versions.publish.confirm'),
         cancelLabel: t('common.cancel'),
@@ -220,9 +242,9 @@ export function ProductVersions() {
       try {
         await vs.actions.publish(v.version);
         if (live) syncLoadedStatus(pid, v.version, 'published');
-        toast.success(t('scr.product-versions.toast.published', { version: v.version }));
+        toast.success(t('scr.product-versions.toast.published', { version: vtxt(v) }));
       } catch (e) {
-        if (classifyVersionError('publish', e) === 'alreadyPublished') toast.error(t('scr.product-pages.live.publish.already', { version: v.version }));
+        if (classifyVersionError('publish', e) === 'alreadyPublished') toast.error(t('scr.product-pages.live.publish.already', { version: vtxt(v) }));
         else fail(e);
       }
     },
@@ -233,7 +255,7 @@ export function ProductVersions() {
         return;
       }
       const ok = await confirm({
-        title: t('scr.product-versions.delete.title', { version: v.version }),
+        title: t('scr.product-versions.delete.title', { version: vtxt(v) }),
         message: t('scr.product-versions.delete.body'),
         danger: true,
         confirmLabel: t('scr.product-versions.delete.confirm'),
@@ -242,7 +264,7 @@ export function ProductVersions() {
       if (!ok) return;
       try {
         await vs.actions.remove(v.version);
-        toast.success(t('scr.product-versions.toast.deleted', { version: v.version }));
+        toast.success(t('scr.product-versions.toast.deleted', { version: vtxt(v) }));
       } catch (e) {
         const why = classifyVersionError('delete', e);
         // 409: published in the meantime, or a scan of this product is still running (it holds the write lock).
@@ -253,12 +275,13 @@ export function ProductVersions() {
   };
 
   /** Resolves `false` when the save failed (the card keeps the typed notes). */
-  const save = async (kind: 'major' | 'minor' | 'draft', note: string): Promise<boolean> => {
+  const save = async (kind: 'major' | 'minor' | 'draft', note: string, environment = ''): Promise<boolean> => {
     try {
-      const { version } = await vs.actions.save(kind, note);
+      const { version } = await vs.actions.save(kind, note, environment);
       // The report now IS this version: `ctx.loaded`, the saved baseline and an immediate autosave (live only: the mock saves from its own store).
       if (live) markReportSaved({ productId: pid, version, status: 'draft' });
-      toast.success(kind === 'draft' ? t('scr.product-versions.toast.draftUpdated', { version }) : t('scr.product-versions.toast.saved', { version }));
+      const shownVersion = versionText(version);
+      toast.success(kind === 'draft' ? t('scr.product-versions.toast.draftUpdated', { version: shownVersion }) : t('scr.product-versions.toast.saved', { version: shownVersion }));
       return true;
     } catch (e) {
       // A 409 / 400 can only happen when the list changed under the form (the card hides the illegal choices): the list has been re-read.
@@ -309,8 +332,9 @@ export function ProductVersions() {
           <div className={cx('grid gap-4', canWrite ? 'grid-cols-[minmax(0,5fr)_minmax(0,6fr)]' : 'grid-cols-1')}>
             {canWrite && (
               <SaveVersionCard
-                key={`${latest?.version ?? 'none'}-${latest?.status ?? ''}`}
-                latest={latest}
+                key={`${saveEnv}-${latest?.version ?? 'none'}-${latest?.status ?? ''}`}
+                latest={latest ? { ...latest, version: latest.number } : undefined}
+                {...(live ? { environment: saveEnv, onEnvironmentChange: setPickedEnv } : {})}
                 {...(summary && summary.openFindings !== undefined ? { summary: { findings: summary.openFindings, risk: summary.risk, tier: summary.tier } } : {})}
                 {...(live && !hasReport ? { blockedReason: t('scr.product-pages.live.save.noReport') } : {})}
                 onSave={save}
@@ -324,6 +348,18 @@ export function ProductVersions() {
               <h2 id="timeline-title" className="text-xl font-semibold text-heading">
                 {t('scr.product-versions.timeline.title')}
               </h2>
+              {lines.length + (hasUnnamedLine ? 1 : 0) > 1 && (
+                <ChipGroup
+                  aria-label={t('scr.product-versions.env.filter')}
+                  selection="single"
+                  value={envFilter}
+                  onValueChange={setEnvFilter}
+                  options={[
+                    ...lines.map((e) => ({ value: e, label: e, count: versions.filter((v) => v.environment === e).length })),
+                    ...(hasUnnamedLine ? [{ value: NO_ENV, label: t('scr.product-versions.env.none'), count: versions.filter((v) => v.environment === '').length }] : []),
+                  ]}
+                />
+              )}
               <ChipGroup
                 aria-label={t('scr.product-versions.filter.label')}
                 selection="single"
@@ -346,7 +382,7 @@ export function ProductVersions() {
             ) : (
               <ol aria-label={t('scr.product-versions.timeline.title')} className="ms-3 flex flex-col gap-3 border-s border-hairline-strong ps-6">
                 {shown.map((v) => (
-                  <VersionRow key={v.version} version={v} current={v.version === latest?.version} highlight={v.version === focus} actions={actions} />
+                  <VersionRow key={v.version} version={v} current={latestKeys.has(v.version)} highlight={v.version === focus} actions={actions} />
                 ))}
               </ol>
             )}

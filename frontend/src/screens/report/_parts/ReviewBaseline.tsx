@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useBaselineCompare, type TrendBlock } from '../../../data/reviewBaseline';
 import { useI18n, type MessageKey } from '../../../i18n';
+import { versionLabel } from '../../../lib/versioning';
 import { Banner, Card, IdPill, SeverityBadge, Skeleton, Table, type TableColumn } from '../../../kit/data';
 import { Button, Select } from '../../../kit/forms';
 import { Icon } from '../../../kit/layout';
@@ -244,7 +245,7 @@ function LiveBaselineCard({ canWrite, baseline, confirmed, onBaselineChange }: {
     case 'error':
       body = (
         <Banner tone="danger" title={t('scr.report-live-p7.baseline.error')} action={retryAction(c.retry)}>
-          {t('scr.report-live-p7.baseline.errorBody', { version: `v${c.baseline ?? ''}` })}
+          {t('scr.report-live-p7.baseline.errorBody', { version: versionLabel(c.baseline ?? '') })}
         </Banner>
       );
       break;
@@ -295,7 +296,7 @@ function LiveBaselineCard({ canWrite, baseline, confirmed, onBaselineChange }: {
                 <p className="text-md text-muted">{t('scr.report-live-p7.baseline.trendEmpty')}</p>
               )
             ) : trend.block === 'notMinor' ? (
-              <Banner tone="info">{t('scr.report-live-p7.baseline.block.notMinor', { current: `v${c.currentVersion ?? ''}` })}</Banner>
+              <Banner tone="info">{t('scr.report-live-p7.baseline.block.notMinor', { current: versionLabel(c.currentVersion ?? '') })}</Banner>
             ) : trend.block && trend.block !== 'notReady' ? (
               <p className="text-md text-muted">{t(BLOCK_KEY[trend.block])}</p>
             ) : (
@@ -326,7 +327,7 @@ function LiveBaselineCard({ canWrite, baseline, confirmed, onBaselineChange }: {
               disabled={!canWrite}
               onValueChange={choose}
               options={[
-                ...c.published.map((v) => ({ value: v.version, label: `v${v.version}`, ...(v.version === c.defaultBaseline ? { description: t('scr.report-live-p7.baseline.pickSuggested') } : {}) })),
+                ...c.published.map((v) => ({ value: v.version, label: versionLabel(v.version), ...(v.version === c.defaultBaseline ? { description: t('scr.report-live-p7.baseline.pickSuggested') } : {}) })),
                 { value: 'none', label: t('scr.report-review.baseline.none') },
               ]}
             />
@@ -339,7 +340,7 @@ function LiveBaselineCard({ canWrite, baseline, confirmed, onBaselineChange }: {
           tone="info"
           action={
             <Button size="sm" variant="secondary" onClick={() => choose(c.baseline as string)}>
-              {t('scr.report-live-p7.baseline.useSuggested', { version: `v${c.baseline}` })}
+              {t('scr.report-live-p7.baseline.useSuggested', { version: versionLabel(c.baseline ?? '') })}
             </Button>
           }
         >

@@ -5,6 +5,7 @@
  */
 import { apiDownload, apiFetch, apiGet, type DownloadedFile } from '../client';
 import { ApiError } from '../errors';
+import { parseVersionKey } from '../../lib/versioning';
 import { classifyRestoreError, classifyRuleError, classifyTemplateError, classifyUserError, refined } from '../serverErrors';
 import type {
   AuditLogQuery,
@@ -92,12 +93,26 @@ export const deleteProduct = (id: string): Promise<DeleteProductResponse> => api
 
 /* ------------------------------------------------------------------ versions */
 export const listVersions = (productId: string, signal?: AbortSignal): Promise<VersionSummaryRaw[]> => apiGet<VersionSummaryRaw[]>(`/api/products/${seg(productId)}/versions`, undefined, signal);
-export const getVersion = (productId: string, version: string, signal?: AbortSignal): Promise<VersionDetailRaw> => apiGet<VersionDetailRaw>(`/api/products/${seg(productId)}/versions/${seg(version)}`, undefined, signal);
+/** `version` is a version KEY (`lib/versioning.ts`): the number, or `<environment>@<number>` which becomes `/versions/<number>?env=<environment>`. */
+const versionAddress = (productId: string, key: string): { path: string; query: { env: string } | undefined } => {
+  const { environment, version } = parseVersionKey(key);
+  return { path: `/api/products/${seg(productId)}/versions/${seg(version)}`, query: environment ? { env: environment } : undefined };
+};
+export const getVersion = (productId: string, version: string, signal?: AbortSignal): Promise<VersionDetailRaw> => {
+  const a = versionAddress(productId, version);
+  return apiGet<VersionDetailRaw>(a.path, a.query, signal);
+};
 /** Always a draft (or an in-place draft update). Follow with `publishVersion` to publish. */
 export const saveVersion = (productId: string, body: SaveVersionRequest): Promise<VersionSummaryRaw> => apiFetch<VersionSummaryRaw>(`/api/products/${seg(productId)}/versions`, { method: 'POST', body });
-export const publishVersion = (productId: string, version: string): Promise<VersionSummaryRaw> => apiFetch<VersionSummaryRaw>(`/api/products/${seg(productId)}/versions/${seg(version)}/publish`, { method: 'POST' });
+export const publishVersion = (productId: string, version: string): Promise<VersionSummaryRaw> => {
+  const a = versionAddress(productId, version);
+  return apiFetch<VersionSummaryRaw>(`${a.path}/publish`, { method: 'POST', ...(a.query ? { query: a.query } : {}) });
+};
 /** Admin; drafts only (409 for a published version, 409 while a scan of the product runs). */
-export const deleteVersion = (productId: string, version: string): Promise<VersionSummaryRaw> => apiFetch<VersionSummaryRaw>(`/api/products/${seg(productId)}/versions/${seg(version)}`, { method: 'DELETE' });
+export const deleteVersion = (productId: string, version: string): Promise<VersionSummaryRaw> => {
+  const a = versionAddress(productId, version);
+  return apiFetch<VersionSummaryRaw>(a.path, { method: 'DELETE', ...(a.query ? { query: a.query } : {}) });
+};
 
 /** AI narrative of a version comparison (viewer; 501 without a Gemini key). `signal` lets a changed pair cancel the request. */
 export const generateDiffSummary = (body: DiffSummaryRequest, signal?: AbortSignal): Promise<DiffSummaryResponse> =>
@@ -148,7 +163,7 @@ const refused = (message: string): ApiError => new ApiError({ status: 400, kind:
  */
 export const renderPdf = (body: RenderPdfRequest, version?: Partial<RenderPdfVersionRef>, signal?: AbortSignal): Promise<DownloadedFile> => {
   const productId = version?.productId ?? '';
-  const ver = version?.ver ?? '';
+  const ver = parseVersionKey(version?.ver ?? '').version; // audit metadata carries the number only (a key may carry an environment)
   if (productId || ver) {
     if (!productId || !ver) return Promise.reject(refused('Both productId and ver are required together'));
     if (productId.length > 200 || ver.length > 20 || !VERSION_PRODUCT_RE.test(productId) || !VERSION_VER_RE.test(ver)) return Promise.reject(refused('invalid productId or ver'));

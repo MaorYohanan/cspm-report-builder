@@ -129,6 +129,27 @@ describe('the default baseline: the legacy rule (highest PUBLISHED version stric
     expect(result.current.published.map((p) => p.version)).toEqual(['1.0']);
   });
 
+  it('versions are numbered per environment: the default baseline is searched in the loaded version\'s own environment only (item h)', async () => {
+    const env = (row: Row, environment: string) => ({ ...listRow(row), environment });
+    const rows = [env({ version: '1.0', status: 'published' }, 'prod'), env({ version: '1.0', status: 'published' }, 'dev'), env({ version: '1.1', status: 'published' }, 'dev'), env({ version: '1.2', status: 'published' }, 'prod'), env({ version: '1.3', status: 'draft' }, 'dev')];
+    api = installFetchMock([{ url: `/api/products/${PID}/versions`, body: [...rows].reverse() }, detailRoute('1.0', []), healthOn(), meEditor()]);
+    // loaded from prod 1.2: the default is prod 1.0 (dev 1.1 is higher than it but another environment)
+    seed([finding('A-1', 'Alpha')], 'prod@1.2');
+    const { result } = mount();
+    await ready(result);
+    expect(result.current).toMatchObject({ currentVersion: 'prod@1.2', defaultBaseline: 'prod@1.0', baseline: 'prod@1.0' });
+    expect(result.current.published.map((p) => p.version)).toEqual(['prod@1.0', 'dev@1.0', 'dev@1.1', 'prod@1.2']);
+  });
+
+  it('versions are numbered per environment: a report loaded from the oldest version of its environment has no default, whatever the others hold', async () => {
+    const env = (row: Row, environment: string) => ({ ...listRow(row), environment });
+    api = installFetchMock([{ url: `/api/products/${PID}/versions`, body: [env({ version: '1.0', status: 'published' }, 'prod'), env({ version: '1.0', status: 'published' }, 'dev'), env({ version: '2.0', status: 'published' }, 'dev')] }, healthOn(), meEditor()]);
+    seed([finding('A-1', 'Alpha')], 'prod@1.0');
+    const { result } = mount();
+    await waitFor(() => expect(result.current.status).toBe('noBaseline'));
+    expect(result.current.defaultBaseline).toBeNull();
+  });
+
   it('a report not loaded from a version defaults to the product\'s LAST published version (user decision 2026-12-07); a report with no product is `noProduct` and sends nothing', async () => {
     api = installFetchMock([listRoute([{ version: '1.0', status: 'published' }, { version: '1.3', status: 'published' }, { version: '1.4', status: 'draft' }]), detailRoute('1.3', []), detailRoute('1.0', []), healthOn(), meEditor()]);
     seed([finding('A-1', 'Alpha')], null);

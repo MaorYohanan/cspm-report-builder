@@ -348,6 +348,14 @@ def _refresh_product_latest(product: Product) -> None:
 @require_role("viewer")
 def list_products():
     products = Product.query.order_by(Product.name).all()
+    # Item h: which environments each product has versions in, and which of them hold an open draft (one query for all products).
+    envs: dict[str, set] = {}
+    draft_envs: dict[str, set] = {}
+    for pid, env, status in db.session.query(ReportSnapshot.product_id, ReportSnapshot.environment, ReportSnapshot.status).distinct().all():
+        if env:
+            envs.setdefault(pid, set()).add(env)
+        if status == "draft":
+            draft_envs.setdefault(pid, set()).add(env or "")
     result = []
     for p in products:
         latest = _latest_snapshot(p.id)
@@ -357,6 +365,9 @@ def list_products():
             "name": p.name,
             "owner": p.owner,
             "env": p.env,
+            # The named environments the product has versions in, and the environments ('' = none) that hold an open draft.
+            "environments": sorted(envs.get(p.id, ())),
+            "draftEnvironments": sorted(draft_envs.get(p.id, ())),
             "latestVersion": p.latest_version,
             "latestRiskScore": p.latest_risk_score if p.latest_version is not None else 0,
             "lastChecked": last_checked,

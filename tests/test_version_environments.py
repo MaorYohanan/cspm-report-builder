@@ -245,3 +245,25 @@ class TestRebuild:
     def test_a_fresh_database_is_left_alone(self, app):
         from backend.database import db
         assert snapshots_need_environment(db.session.connection()) is False
+
+
+class TestProductListEnvironments:
+    def test_list_reports_the_environments_and_where_a_draft_is_open(self, client):
+        pid = _pid(client)
+        _save(client, pid, "prod")
+        client.post(f"/api/products/{pid}/versions/1.0/publish?env=prod")
+        _save(client, pid, "dev")  # dev 1.0 stays a draft
+        row = next(r for r in client.get("/api/products").get_json() if r["id"] == pid)
+        assert row["environments"] == ["dev", "prod"]
+        assert row["draftEnvironments"] == ["dev"]
+
+    def test_a_product_without_environments_or_drafts_has_empty_lists(self, client):
+        pid = _pid(client)
+        row = next(r for r in client.get("/api/products").get_json() if r["id"] == pid)
+        assert row["environments"] == [] and row["draftEnvironments"] == []
+
+    def test_the_no_environment_draft_is_listed_as_the_empty_string(self, client):
+        pid = _pid(client)
+        _save(client, pid)
+        row = next(r for r in client.get("/api/products").get_json() if r["id"] == pid)
+        assert row["draftEnvironments"] == [""]

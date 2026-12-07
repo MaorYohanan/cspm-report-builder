@@ -5,6 +5,7 @@ import type { ScanProgress } from '../api/domain';
 import { startScan } from '../api/endpoints';
 import { invalidate } from '../api/queryKeys';
 import { useApiClient, useApiMutation } from '../api/queryClient';
+import { versionKey } from '../lib/versioning';
 import { readyResult, type DataResult } from './result';
 
 /**
@@ -30,7 +31,7 @@ export interface LiveScanJob {
   productId: string;
   productName: string;
   snapshotId: number;
-  /** The Major draft the scan created (`2.0` ...). */
+  /** The Major draft the scan created, as a version KEY (`lib/versioning.ts`): `2.0`, or `dev@2.0` when the scan covered an environment. Display it with `versionText`. */
   version: string;
   /** Client clock instant of the start. */
   startedAt: string;
@@ -82,7 +83,7 @@ export interface ScansActions {
    * `code: 'draft_exists'` (409), `kind: 'notConfigured'` (501, Wiz not set up), `validation` (400, not the product's
    * subscriptions), `notFound`, `rateLimit`, `network`.
    */
-  start: (target: { id: string; name: string }, subscriptionIds: readonly string[]) => Promise<LiveScanJob>;
+  start: (target: { id: string; name: string }, subscriptionIds: readonly string[], environment?: string) => Promise<LiveScanJob>;
 }
 
 export type ScansData = DataResult<LiveScanJob[]> & { actions: ScansActions };
@@ -95,7 +96,8 @@ export function useScans(productId?: string): ScansData {
   const data = useMemo(() => (productId ? jobs.filter((j) => j.productId === productId) : jobs), [jobs, productId]);
 
   const mutation = useApiMutation({
-    mutationFn: ({ id, subscriptionIds }: { id: string; name: string; subscriptionIds: readonly string[] }) => startScan(id, { subscription_ids: [...subscriptionIds] }),
+    mutationFn: ({ id, subscriptionIds, environment }: { id: string; name: string; subscriptionIds: readonly string[]; environment: string }) =>
+      startScan(id, { subscription_ids: [...subscriptionIds], ...(environment ? { environment } : {}) }),
     // A Major draft exists now: the versions list and the registry (draftExists) are stale. The pipeline status is NOT.
     onSuccess: (_res, { id }) => invalidate.scanChanged(qc, id),
   });
@@ -103,14 +105,14 @@ export function useScans(productId?: string): ScansData {
 
   const actions = useMemo<ScansActions>(
     () => ({
-      start: async (target, subscriptionIds) => {
-        const res = await mutateAsync({ id: target.id, name: target.name, subscriptionIds });
+      start: async (target, subscriptionIds, environment = '') => {
+        const res = await mutateAsync({ id: target.id, name: target.name, subscriptionIds, environment });
         const job: LiveScanJob = {
           key: scanKey(target.id, res.snapshot_id),
           productId: target.id,
           productName: target.name,
           snapshotId: res.snapshot_id,
-          version: res.version,
+          version: versionKey(res.environment ?? environment, res.version),
           startedAt: new Date().toISOString(),
           subscriptionIds: [...subscriptionIds],
           phase: 'running',

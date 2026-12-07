@@ -2,7 +2,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { todayInAppZone } from '../../api/adapters';
 import { useDataMode } from '../../api/dataMode';
-import { useProducts, useProductSummary, useScans } from '../../data';
+import { useProducts, useProductSummary, useScans, useVersions } from '../../data';
+import { versionText } from '../../lib/versioning';
 import { useI18n } from '../../i18n';
 import { Banner, Card, EmptyState, ProgressBar, Skeleton, Table, type TableColumn } from '../../kit/data';
 import { Button } from '../../kit/forms';
@@ -60,7 +61,10 @@ export function ProductScans() {
   const versions = useProductsStore((s) => s.versions);
   const scans = useMemo(() => (forcedEmpty ? [] : allScans.filter((x) => x.productId === product.id).sort((a, b) => b.startedAt.localeCompare(a.startedAt))), [allScans, product.id, forcedEmpty]);
   const latest = versions.filter((v) => v.productId === product.id).at(-1);
-  const openDraftVersion = live ? (summary?.draftExists ? (summary.latestVersion ?? null) : null) : latest?.status === 'draft' ? latest.version : null;
+  // Live: the newest open draft of ANY environment (versions are numbered per environment, so the product summary's latest version cannot name it); a version KEY.
+  const liveVersions = useVersions(live ? fixtureProduct.id : null);
+  const liveDraft = (liveVersions.data ?? []).filter((v) => v.status === 'draft').at(-1);
+  const openDraftVersion = live ? (liveDraft?.version ?? null) : latest?.status === 'draft' ? latest.version : null;
   const [modal, setModal] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -159,8 +163,8 @@ export function ProductScans() {
                 <Fact label={t('scr.product-scans.due.freq')}>{t(`scr.products-registry.freq.${product.scanFrequency}`)}</Fact>
               </dl>
               {openDraftVersion && (
-                <Banner tone="info" action={<AppLink to={timelineHref(product.id, openDraftVersion)} className="kit-focus rounded-sm font-medium text-accent hover:underline">{t('scr.product-scans.modal.openDraft', { version: openDraftVersion })}</AppLink>}>
-                  {t('scr.product-scans.due.draftOpen', { version: openDraftVersion })}
+                <Banner tone="info" action={<AppLink to={timelineHref(product.id, openDraftVersion)} className="kit-focus rounded-sm font-medium text-accent hover:underline">{t('scr.product-scans.modal.openDraft', { version: versionText(openDraftVersion) })}</AppLink>}>
+                  {t('scr.product-scans.due.draftOpen', { version: versionText(openDraftVersion) })}
                 </Banner>
               )}
               {lastScan && <ProgressBar value={Math.min(elapsedDays, periodDays)} max={periodDays} label={t('scr.product-scans.due.progress')} tone={due.status === 'overdue' ? 'danger' : due.status === 'dueThisMonth' ? 'warning' : 'success'} />}

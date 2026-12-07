@@ -328,3 +328,40 @@ describe('hand-offs that need the report workspace', () => {
     expect(router.state.location.search).toBe('?from=1.0&to=1.1');
   });
 });
+
+/* ------------------------------------------------------------------ item h: versions are numbered per (product, environment) */
+describe('versions per environment (prod 1.0 and dev 1.0 coexist)', () => {
+  /** hand-typed: the list answers newest saved first */
+  const row = (version: string, environment: string, over: Partial<VersionSummaryRaw> = {}): VersionSummaryRaw => ({ ...draft12, version, environment, status: 'published', publishedAt: '2026-07-21T08:30:00Z', versionNotes: '', ...over });
+  const lines = () => [row('1.1', 'dev', { savedAt: '2026-07-22T08:30:00Z' }), row('1.0', 'dev', { savedAt: '2026-07-21T08:30:00Z' }), row('1.0', 'prod', { savedAt: '2026-07-20T08:30:00Z' })];
+  const LIST = { url: '/api/products/product-b/versions', body: lines() };
+
+  it('two versions with the same number are two rows, each with its environment', async () => {
+    setupLive(PATH, [LIST]);
+    await ready();
+    const rows = screen.getAllByTestId(/^version-/);
+    expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['version-dev@1.1', 'version-dev@1.0', 'version-prod@1.0']);
+    expect(within(rows[2]!).getByText('prod')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('dev')).toBeInTheDocument();
+  });
+
+  it('the save card joins the environment of the newest version: its next number is that line\'s, and the POST names the environment', async () => {
+    setWorkingReportSource(() => ({ meta: { reportVersion: '1.0' }, findings: [] }));
+    const { api, user } = setupLive(PATH, [meAs('editor'), LIST, { method: 'POST', url: '/api/products/product-b/versions', status: 201, body: row('1.2', 'dev', { status: 'draft', publishedAt: null }) }]);
+    expect(await screen.findByTestId('next-version')).toHaveTextContent('v1.2'); // dev has 1.0 and 1.1; prod's 1.0 is another line
+    await user.click(screen.getByRole('button', { name: T('scr.product-versions.save.submit', { version: '1.2' }) }));
+    await waitFor(() => expect(api.callsTo('POST', '/api/products/product-b/versions')).toHaveLength(1));
+    expect(api.callsTo('POST', '/api/products/product-b/versions')[0]!.body).toMatchObject({ type: 'minor', environment: 'dev' });
+  });
+
+  it('an open draft blocks only its own environment: the report loaded from prod saves a new version there while dev has a draft', async () => {
+    setWorkingReportSource(() => ({ meta: { reportVersion: '1.0' }, findings: [] }));
+    liveReportDoc.getState().hydrate();
+    liveReportDoc.getState().setCtx({ productId: 'product-b', loaded: { version: 'prod@1.0', status: 'published' } });
+    const list = [row('1.2', 'dev', { status: 'draft', publishedAt: null, savedAt: '2026-07-23T08:30:00Z' }), ...lines()];
+    setupLive(PATH, [meAs('editor'), { url: '/api/products/product-b/versions', body: list }]);
+    // prod has no draft: the next number is prod's (1.0 -> 1.1), not dev's
+    expect(await screen.findByTestId('next-version')).toHaveTextContent('v1.1');
+    expect(screen.queryByText(T('scr.product-versions.save.draftOpenTitle', { version: '1.2' }))).toBeNull();
+  });
+});

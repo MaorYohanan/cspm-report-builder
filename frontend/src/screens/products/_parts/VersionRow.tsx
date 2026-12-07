@@ -49,7 +49,7 @@ export function VersionRow({ version: v, current, highlight, actions }: { versio
         ] as MenuEntry[])
       : []),
   ];
-  const name = `v${v.version}`;
+  const name = `v${v.number}`;
   return (
     <li className="relative" data-testid={`version-${v.version}`}>
       <span aria-hidden="true" className={cx('absolute top-7 -start-[31px] size-3 rounded-pill ring-4 ring-base', DOT[v.tier])} />
@@ -60,12 +60,13 @@ export function VersionRow({ version: v, current, highlight, actions }: { versio
               <bdi dir="ltr">{name}</bdi>
             </h3>
             <VersionStatusBadge status={v.status} />
+            {v.environment && <Badge tone="neutral">{v.environment}</Badge>}
             {current && <Badge tone="accent">{t('scr.product-versions.row.current')}</Badge>}
           </div>
           <p className="text-sm text-muted">{[stamp(v.savedAt), v.author].filter(Boolean).join(' · ')}</p>
           {pdfBusy && (
             <p role="status" data-testid={`version-pdf-busy-${v.version}`} className="text-sm font-medium text-accent">
-              {t('scr.report-live-p7.versionpdf.preparing', { version: v.version })}
+              {t('scr.report-live-p7.versionpdf.preparing', { version: v.environment ? `${v.number} (${v.environment})` : v.number })}
             </p>
           )}
         </div>

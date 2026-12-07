@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import { isApiError, type ApiError } from '../../../api/errors';
-import { useProductSummary, useScanJob, useScans, useScanJobsStore } from '../../../data';
+import { useProductSummary, useScanJob, useScans, useScanJobsStore, useVersions } from '../../../data';
 import { useI18n } from '../../../i18n';
 import { Banner, ProgressBar } from '../../../kit/data';
-import { Button, Checkbox } from '../../../kit/forms';
+import { Button, Checkbox, Field, Select } from '../../../kit/forms';
 import { Dialog, toast } from '../../../kit/overlays';
-import { planScanDraft } from '../../../lib/versioning';
+import { ENVIRONMENTS, inEnvironment, isVersionEnvironment, planScanDraft, versionKey, versionText } from '../../../lib/versioning';
 import { isolate } from './helpers';
 import { LiveScanResult } from './LiveScanResult';
 import { scanErrorTexts } from './scanModel';
+
+/** Select values cannot be an empty string. */
+const NO_ENV = '__none__';
 
 export interface LiveScanTarget {
   id: string;
@@ -33,7 +36,17 @@ interface Props {
 export function LiveScanFlow({ product, onClose, onOpenDraft }: Props) {
   const { t, n } = useI18n();
   const summary = useProductSummary(product.id);
+  const vs = useVersions(product.id);
   const { actions } = useScans();
+  // Versions are numbered per (product, environment) (item h): the scan covers ONE environment and its draft / next number are that line's.
+  // Default: the product's own environment when it is one of the four stages, else the environment of its newest version, else none.
+  const rows = vs.data ?? [];
+  const productEnv = (summary?.env ?? '').trim().toLowerCase();
+  const [pickedEnv, setPickedEnv] = useState<string | null>(null);
+  const environment = pickedEnv ?? (isVersionEnvironment(productEnv) ? productEnv : (rows.at(-1)?.environment ?? ''));
+  const line = inEnvironment(rows, environment);
+  const lineDraft = line.find((r) => r.status === 'draft');
+  const lineLatest = line.at(-1);
   const [subs, setSubs] = useState<string[]>([...product.subscriptionIds]);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -48,9 +61,9 @@ export function LiveScanFlow({ product, onClose, onOpenDraft }: Props) {
     return () => unwatch(jobKey);
   }, [jobKey]);
 
-  const draftVersion = summary?.draftExists ? (summary.latestVersion ?? '') : '';
-  const draftBlocks = summary?.draftExists === true || (error !== null && error.code === 'draft_exists');
-  const planned = summary ? planScanDraft(summary.latestVersion && summary.latestStatus ? { version: summary.latestVersion, status: summary.latestStatus } : null) : null;
+  const draftVersion = lineDraft?.version ?? ''; // a version KEY ('' when no open draft in this environment)
+  const draftBlocks = lineDraft !== undefined || (error !== null && error.code === 'draft_exists');
+  const planned = vs.status === 'ready' ? planScanDraft(lineLatest ? { version: lineLatest.number, status: lineLatest.status } : null) : null;
   const shown = error ? scanErrorTexts(error) : draftBlocks ? scanErrorTexts({ code: 'draft_exists' }) : null;
   const phase = job ? (job.phase === 'running' ? 'running' : 'result') : 'configure';
 
@@ -58,7 +71,7 @@ export function LiveScanFlow({ product, onClose, onOpenDraft }: Props) {
     setError(null);
     setStarting(true);
     try {
-      const started = await actions.start({ id: product.id, name: product.name }, subs);
+      const started = await actions.start({ id: product.id, name: product.name }, subs, environment);
       setJobKey(started.key);
     } catch (e) {
       if (isApiError(e)) setError(e);
@@ -85,7 +98,7 @@ export function LiveScanFlow({ product, onClose, onOpenDraft }: Props) {
         </Button>
         {draftBlocks && (
           <Button variant="secondary" onClick={() => onOpenDraft(draftVersion)}>
-            {draftVersion ? t('scr.product-scans.modal.openDraft', { version: draftVersion }) : t('scr.scans.live.openVersions')}
+            {draftVersion ? t('scr.product-scans.modal.openDraft', { version: versionText(draftVersion) }) : t('scr.scans.live.openVersions')}
           </Button>
         )}
         <Button variant="ghost" onClick={onClose}>
@@ -103,7 +116,7 @@ export function LiveScanFlow({ product, onClose, onOpenDraft }: Props) {
       <>
         {openVersion && (
           <Button variant="primary" onClick={() => onOpenDraft(openVersion)}>
-            {t('scr.product-scans.modal.openDraft', { version: openVersion })}
+            {t('scr.product-scans.modal.openDraft', { version: versionText(openVersion) })}
           </Button>
         )}
         <Button variant={openVersion ? 'ghost' : 'primary'} onClick={onClose}>
@@ -122,7 +135,7 @@ export function LiveScanFlow({ product, onClose, onOpenDraft }: Props) {
       }}
       size="lg"
       title={phase === 'result' ? t('scr.product-scans.modal.resultTitle') : t('scr.product-scans.modal.title', { name: isolate(product.name) })}
-      description={phase === 'configure' ? t('scr.product-scans.modal.desc') : phase === 'running' ? t('scr.product-scans.modal.runningDesc', { version: job?.version ?? '' }) : undefined}
+      description={phase === 'configure' ? t('scr.product-scans.modal.desc') : phase === 'running' ? t('scr.product-scans.modal.runningDesc', { version: versionText(job?.version ?? '') }) : undefined}
       footer={footer}
     >
       {phase === 'configure' && (
@@ -132,6 +145,13 @@ export function LiveScanFlow({ product, onClose, onOpenDraft }: Props) {
               {t(shown.body)}
             </Banner>
           )}
+          <Field label={t('scr.product-versions.env.label')} hint={t('scr.product-versions.env.hint')}>
+            <Select
+              value={environment === '' ? NO_ENV : environment}
+              onValueChange={(v) => setPickedEnv(v === NO_ENV ? '' : v)}
+              options={[{ value: NO_ENV, label: t('scr.product-versions.env.none') }, ...ENVIRONMENTS.map((e) => ({ value: e, label: e }))]}
+            />
+          </Field>
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-sm font-semibold text-heading">{t('scr.product-scans.modal.subs')}</legend>
             {product.subscriptionIds.length === 0 ? (
@@ -142,7 +162,7 @@ export function LiveScanFlow({ product, onClose, onOpenDraft }: Props) {
               ))
             )}
           </fieldset>
-          {planned?.ok && <p className="text-sm text-muted">{t('scr.product-scans.modal.willCreate', { version: planned.version })}</p>}
+          {planned?.ok && <p className="text-sm text-muted">{t('scr.product-scans.modal.willCreate', { version: versionText(versionKey(environment, planned.version)) })}</p>}
         </div>
       )}
 

@@ -10,7 +10,7 @@ import { invalidate, qk } from '../api/queryKeys';
 import type { VersionDetailRaw } from '../api/types';
 import { useAiSettings } from '../lib/aiSettings';
 import { riskDelta, diffFindings, type VersionDiffCore } from '../lib/versionDiff';
-import type { VersionSaveKind } from '../lib/versioning';
+import { versionKey, type VersionSaveKind } from '../lib/versioning';
 import { fullDiff, unchangedCount } from '../mocks/ext-products';
 import { useProductsStore, versionsFor } from '../screens/products/_parts/store';
 import { combine, fromQuery, readyResult, type DataResult } from './result';
@@ -76,8 +76,12 @@ const mockError = (status: number, kind: ApiErrorKind, message: string, code?: s
 
 /* ------------------------------------------------------------------ the hook */
 export interface VersionsActions {
-  /** Save = a DRAFT (`draft` updates the open one in place). Resolves with the version string. Rejects `NoWorkingReportError` (live, nothing to save) or an ApiError. */
-  save: (kind: VersionSaveKind, notes: string) => Promise<{ version: string }>;
+  /**
+   * Save = a DRAFT (`draft` updates the open one in place). Resolves with the version KEY (`lib/versioning.ts`: the number, or `<environment>@<number>`).
+   * `environment` ('' / omitted = none) picks the numbering line the version joins; a draft update names the draft's own. Rejects `NoWorkingReportError`
+   * (live, nothing to save) or an ApiError.
+   */
+  save: (kind: VersionSaveKind, notes: string, environment?: string) => Promise<{ version: string }>;
   /** A separate, confirmed call: a published version is immutable. */
   publish: (version: string) => Promise<void>;
   /** ADMIN, drafts only (the server answers 409 for a published version and while a scan of the product runs). */
@@ -100,6 +104,8 @@ function useMockVersions(productId: string | null): VersionsData {
       (productId ? versionsFor(all, productId) : []).map((v) => ({
         productId: v.productId,
         version: v.version,
+        environment: '',
+        number: v.version,
         status: v.status,
         risk: v.risk,
         tier: v.tier,
@@ -153,7 +159,8 @@ function useLiveVersions(productId: string | null, enabled: boolean): VersionsDa
   const settle = () => (productId ? Promise.all([invalidate.versionChanged(qc, productId), qc.invalidateQueries({ queryKey: qk.versions.product(productId) })]) : Promise.resolve());
 
   const saveMutation = useApiMutation({
-    mutationFn: ({ kind, notes, snapshot }: { kind: VersionSaveKind; notes: string; snapshot: Record<string, unknown> }) => saveVersion(productId ?? '', { type: kind, notes, snapshot }),
+    mutationFn: ({ kind, notes, snapshot, environment }: { kind: VersionSaveKind; notes: string; snapshot: Record<string, unknown>; environment: string }) =>
+      saveVersion(productId ?? '', { type: kind, notes, snapshot, ...(environment ? { environment } : {}) }),
     onSuccess: settle,
     // A 409 / 400 means the list changed under the form: re-read it so the card flips to the right mode.
     onError: (e) => (e.kind === 'conflict' || e.kind === 'validation' ? settle() : undefined),
@@ -176,12 +183,13 @@ function useLiveVersions(productId: string | null, enabled: boolean): VersionsDa
   const publishingNow = useRef<Map<string, Promise<void>>>(new Map());
   const actions = useMemo<VersionsActions>(
     () => ({
-      save: (kind, notes) => {
+      save: (kind, notes, environment = '') => {
         if (savingNow.current) return savingNow.current;
         const run = (async () => {
           const snapshot = useWorkingReportStore.getState().source?.() ?? null;
           if (!snapshot) throw new NoWorkingReportError();
-          return { version: (await save({ kind, notes, snapshot })).version };
+          const saved = await save({ kind, notes, snapshot, environment });
+          return { version: versionKey(saved.environment ?? '', saved.version) };
         })().finally(() => {
           savingNow.current = null;
         });

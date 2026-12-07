@@ -59,6 +59,8 @@ afterEach(() => {
 
 const START_202 = { snapshot_id: 31, version: '2.0', status: 'fetching' };
 const startRoute = (over: Partial<MockRoute> = {}): MockRoute => ({ method: 'POST', url: '/api/pipeline/product-a/start-scan', status: 202, body: START_202, ...over });
+/** Product D has only an open DRAFT 1.0 (the recorded summary says so); the versions list names it (the draft is read from the list since versions are numbered per environment). */
+const productDVersions: MockRoute = { url: '/api/products/product-d/versions', body: [{ savedAt: '2026-07-09T05:57:30Z', status: 'draft', version: '1.0', environment: '', versionNotes: '', versionType: 'draft', reportVersion: '1.0', riskScore: 0 }] };
 const statusUrl = /^\/api\/pipeline\/product-a\/scan-status\/31$/;
 const fetching = (times?: number): MockRoute => ({ url: statusUrl, body: fixtureBody('scan-status.job-fetching'), ...(times ? { times } : {}) });
 const done: MockRoute = { url: statusUrl, body: fixtureBody('scan-status.job-done') };
@@ -167,6 +169,25 @@ describe('start -> poll -> result (Overview row button)', () => {
   });
 });
 
+describe('a scan covers one environment (item h)', () => {
+  it('a product that runs in one of the four stages scans it by default: the POST names it and the draft is of that environment', async () => {
+    const { user } = setup([{ method: 'POST', url: '/api/pipeline/product-e/start-scan', status: 202, body: { snapshot_id: 41, version: '1.0', environment: 'dev', status: 'fetching' } }]);
+    const dialog = await openDialog(user, 'Product E');
+    await within(dialog).findByText(T('scr.product-scans.modal.willCreate', { version: '1.0 (dev)' }));
+    await user.click(startBtn(dialog));
+    await within(dialog).findByTestId('scan-running');
+    expect(api.callsTo('POST', '/api/pipeline/product-e/start-scan')[0]!.body).toMatchObject({ environment: 'dev' });
+  });
+
+  it('a product without a stage sends no environment (the old body)', async () => {
+    const { user } = setup([startRoute(), fetching(2), done]);
+    const dialog = await openDialog(user);
+    await user.click(startBtn(dialog));
+    await within(dialog).findByTestId('scan-running');
+    expect(api.callsTo('POST', '/api/pipeline/product-a/start-scan')[0]!.body).not.toHaveProperty('environment');
+  });
+});
+
 describe('the answers of start-scan that are not 202', () => {
   it('409 draft_exists: the "finish or delete the active draft" warning, the button stays off, the draft can be opened', async () => {
     const { user, router } = setup([startRoute({ status: 409, body: { error: 'draft_exists', message: 'טיוטה פעילה קיימת. השלם או מחק אותה לפני פתיחת סריקה חדשה.' } })]);
@@ -180,7 +201,7 @@ describe('the answers of start-scan that are not 202', () => {
   });
 
   it('a product that already has a draft is refused up front (no request) and links the draft', async () => {
-    const { user, router } = setup([startRoute()]);
+    const { user, router } = setup([startRoute(), productDVersions]);
     const dialog = await openDialog(user, 'Product D'); // only a DRAFT 1.0 in the recording
     expect(await within(dialog).findByText(T('scr.product-scans.err.draftExists.body'))).toBeInTheDocument();
     expect(startBtn(dialog)).toBeDisabled();
@@ -284,7 +305,7 @@ describe('product Scans tab in live mode', () => {
   });
 
   it('an open draft is shown with its link (from the registry), and the dialog refuses a new scan', async () => {
-    const { user } = setup([startRoute()], '/products/product-d/scans');
+    const { user } = setup([startRoute(), productDVersions], '/products/product-d/scans');
     expect(await screen.findByText(T('scr.product-scans.due.draftOpen', { version: '1.0' }))).toBeInTheDocument();
     await user.click((await screen.findAllByRole('button', { name: T('scr.product-scans.start') }))[0]!);
     const dialog = await screen.findByRole('dialog');

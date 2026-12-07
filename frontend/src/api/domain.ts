@@ -74,8 +74,11 @@ export interface ProductSummary {
   /** Day (YYYY-MM-DD, app time zone) of the last PUBLISHED version: the only thing the pipeline status derives from. */
   lastPublishedAt: string | null;
   lastPublishedVersion: string | null;
-  /** A draft is open: blocks new Major/Minor versions and scans (`draft_exists`). */
+  /** A draft is open (in ANY environment): blocks new Major/Minor versions and scans of THAT environment (`draft_exists`). */
   draftExists: boolean;
+  /** Live: the named environments the product has versions in, and the environments ('' = none) with an open draft. */
+  environments?: string[];
+  draftEnvironments?: string[];
   scanFrequency: ScanFrequency;
   scanStatus: ScanStatus;
   /** Day (YYYY-MM-DD) the next published version is due; null when none is published. */
@@ -106,7 +109,12 @@ export interface ProductDetail extends ProductInput {
  */
 export interface VersionRecord {
   productId: string;
+  /** The version KEY (`lib/versioning.ts`): the number when `environment` is '', else `<environment>@<number>`. Opaque identity; display `number`. */
   version: string;
+  /** 'prod' | 'preprod' | 'dev' | 'test', or '' (none). Versions are numbered per (product, environment). */
+  environment: string;
+  /** The plain number (`1.0`) to show. */
+  number: string;
   status: VersionStatus;
   risk: number;
   tier: Tier;

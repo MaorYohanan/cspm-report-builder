@@ -4,6 +4,7 @@ import { Button } from '../../../kit/forms';
 import { AppLink } from '../../../kit/layout';
 import { Drawer } from '../../../kit/overlays';
 import type { LiveScanJob } from '../../../data';
+import { versionText } from '../../../lib/versioning';
 import { ScanStatusBadge } from './ScanResultView';
 import { LiveScanResult } from './LiveScanResult';
 import { useTimelineHref } from './helpers';
@@ -59,7 +60,7 @@ export function LiveScanHistory({ jobs, onOpen }: { jobs: readonly LiveScanJob[]
       cell: (j) => (
         <AppLink to={timelineHref(j.productId, j.version)} className="kit-focus inline-flex items-center gap-1 rounded-sm font-medium text-accent hover:text-accent-hover hover:underline">
           <span className="font-mono">
-            <bdi dir="ltr">v{j.version}</bdi>
+            <bdi dir="ltr">v{versionText(j.version)}</bdi>
           </span>
         </AppLink>
       ),
@@ -83,7 +84,7 @@ export function LiveScanDrawer({ job, onClose, onOpenDraft }: { job: LiveScanJob
       description={<IdPill>{`#${job.snapshotId}`}</IdPill>}
       footer={
         <Button variant="primary" onClick={() => onOpenDraft(job.version)}>
-          {t('scr.product-scans.modal.openDraft', { version: job.version })}
+          {t('scr.product-scans.modal.openDraft', { version: versionText(job.version) })}
         </Button>
       }
     >

@@ -6,6 +6,7 @@ import { useApiClient, useApiQuery } from '../api/queryClient';
 import { jobPatchFrom, scanPollDelay, SCAN_POLL, useScanJobsStore, type LiveScanJob } from '../data/scans';
 import { useI18n } from '../i18n';
 import { toast } from '../kit/overlays';
+import { versionText } from '../lib/versioning';
 import { isolate } from '../screens/products/_parts/helpers';
 import { useHrefFor } from './hrefFor';
 
@@ -44,7 +45,7 @@ function JobPoller({ job }: { job: LiveScanJob }) {
       const open = () => void navigate(hrefFor('product-versions', { productId, focus: current.version }));
       if (phase === 'done') {
         const findings = (patch.progress ?? current.progress)?.findingsCount ?? 0;
-        toast.success(tp('scr.scans.live.toast.done', findings, { name, version: current.version }), { action: { label: t('scr.product-scans.modal.openDraft', { version: current.version }), onClick: open } });
+        toast.success(tp('scr.scans.live.toast.done', findings, { name, version: versionText(current.version) }), { action: { label: t('scr.product-scans.modal.openDraft', { version: versionText(current.version) }), onClick: open } });
       } else {
         toast.error(t('scr.scans.live.toast.failed', { name }), { action: { label: t('scr.scans.live.openVersions'), onClick: open } });
       }

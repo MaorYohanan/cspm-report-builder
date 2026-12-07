@@ -7,6 +7,7 @@ import { roleAtLeast, useSession } from '../api/session';
 import type { RegressionTrendRequest, VersionDetailRaw } from '../api/types';
 import type { MessageKey, Params } from '../i18n';
 import { useAiSettings } from '../lib/aiSettings';
+import { parseVersionKey, versionKey } from '../lib/versioning';
 import { buildPdfBody, checkPdfCap, codePointLength, payloadBytes, type CapLevel } from '../lib/report/exportPayload';
 import { buildFilename, type FileNameMeta } from '../lib/report/fileName';
 import { buildRegressionTrendBody, buildVersionPdfHtml, planVersionPdf, versionZombies, type StoredVersionLike, type VersionRow as PlanVersionRow } from '../lib/report/html/regression';
@@ -162,7 +163,9 @@ export function useVersionPdf(productId: string | null, deps: VersionPdfDeps = {
       let versions: PlanVersionRow[] | null = null;
       if (planVersionPdf(stored, ver, null).minor) {
         try {
-          versions = await listVersions(pid, signal);
+          // Versions are numbered per (product, environment): the prior version is looked for in THIS version's environment only.
+          const env = parseVersionKey(ver).environment;
+          versions = (await listVersions(pid, signal)).filter((r) => (r.environment ?? '') === env);
         } catch (e) {
           if (cancelled() || isAbort(e)) throw e;
           notes.push('versionsListFailed');
@@ -176,7 +179,7 @@ export function useVersionPdf(productId: string | null, deps: VersionPdfDeps = {
       let trendAsked = false;
       if (plan.priorVersion) {
         try {
-          prior = toStored(await getVersion(pid, plan.priorVersion, signal));
+          prior = toStored(await getVersion(pid, versionKey(parseVersionKey(ver).environment, plan.priorVersion), signal));
         } catch (e) {
           if (cancelled() || isAbort(e)) throw e;
           notes.push('priorFetchFailed');

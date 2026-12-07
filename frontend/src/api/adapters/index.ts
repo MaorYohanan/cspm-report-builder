@@ -3,6 +3,7 @@
  * `today` is passed in (so every adapter is unit-testable against the recorded real responses in ../__fixtures__).
  */
 import { APP_TIME_ZONE } from '../../lib/tz';
+import { versionKey } from '../../lib/versioning';
 import { riskTier, scanDue } from '../../mocks/selectors';
 import { SCAN_FREQUENCIES, type ScanFrequency } from '../../lib/productRules';
 import { MEMORY_SOURCES, type MemorySource } from '../../lib/memoryKinds';
@@ -152,7 +153,8 @@ export function adaptProductSummaries(list: readonly ProductListItemRaw[], pipel
   const build = (id: string, p: ProductListItemRaw | undefined, row: PipelineRowRaw | undefined): ProductSummary => {
     const latestVersion = p?.latestVersion ?? null;
     const lastPublishedVersion = row?.lastPublishedVersion ?? null;
-    const draftExists = latestVersion !== null && latestVersion !== lastPublishedVersion;
+    // Versions are numbered per environment, so "latest != last published" cannot tell any more: the server names the environments with an open draft.
+    const draftExists = p?.draftEnvironments !== undefined ? p.draftEnvironments.length > 0 : latestVersion !== null && latestVersion !== lastPublishedVersion;
     const risk = latestVersion === null ? 0 : (p?.latestRiskScore ?? 0);
     const lastPublishedAt = appDay(row?.lastPublishedAt);
     const frequency = asFrequency(row?.scanFrequency ?? 'quarterly');
@@ -171,6 +173,8 @@ export function adaptProductSummaries(list: readonly ProductListItemRaw[], pipel
       lastPublishedAt,
       lastPublishedVersion,
       draftExists,
+      ...(p?.environments !== undefined ? { environments: [...p.environments] } : {}),
+      ...(p?.draftEnvironments !== undefined ? { draftEnvironments: [...p.draftEnvironments] } : {}),
       scanFrequency: frequency,
       scanStatus: row ? adaptPipelineStatus(row.status) : scanDue(lastPublishedAt, frequency, today).status,
       nextDue,
@@ -227,9 +231,13 @@ export function adaptPipelineRows(rows: readonly PipelineRowRaw[], today: string
 
 /* ------------------------------------------------------------------ versions */
 export function adaptVersion(productId: string, v: VersionSummaryRaw): VersionRecord {
+  const environment = v.environment ?? '';
   return {
     productId,
-    version: v.version,
+    // The KEY (the number alone when there is no environment): see lib/versioning.ts. `number` is what a screen displays.
+    version: versionKey(environment, v.version),
+    environment,
+    number: v.version,
     status: v.status,
     risk: v.riskScore,
     tier: riskTier(v.riskScore),
@@ -252,7 +260,7 @@ export function adaptVersionDetail(productId: string, d: VersionDetailRaw): Vers
   const text = (v: unknown): string => (typeof v === 'string' ? v : '');
   return {
     productId,
-    version: d.version,
+    version: versionKey(d.environment ?? '', d.version),
     status: d.status,
     risk: d.riskScore,
     findings: (Array.isArray(d.findings) ? d.findings : []).map((f) => ({ id: text(f?.id), title: text(f?.title), severity: text(f?.severity).toLowerCase() })),

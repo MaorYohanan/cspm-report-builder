@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n';
 import { Badge, Card, EmptyState, Skeleton, SkeletonText, StatCard, Tabs } from '../../kit/data';
 import { Button, ChipGroup, Field, IconButton, SearchField, Select } from '../../kit/forms';
 import { Icon } from '../../kit/layout';
+import { inEnvironment, versionLabel, versionText } from '../../lib/versioning';
 import { SEVERITIES, riskTier, type DiffFinding, type Severity } from '../../mocks';
 import { ProductLayout } from '../_layouts';
 import { StateGate, useProductParam } from '../_lib';
@@ -44,8 +45,12 @@ export function ProductCompare() {
   const versions = useMemo(() => vs.data ?? [], [vs.data]);
   const labels = versions.map((v) => v.version);
 
-  const defFrom = versions[versions.length - 2]?.version ?? '';
-  const defTo = versions[versions.length - 1]?.version ?? '';
+  // The default pair stays inside ONE environment (versions are numbered per environment): the line of the newest version, when it has two.
+  // Comparing across environments is still possible by picking the two versions by hand.
+  const newestLine = inEnvironment(versions, versions.at(-1)?.environment ?? '');
+  const pairFrom = newestLine.length >= 2 ? newestLine : versions;
+  const defFrom = pairFrom[pairFrom.length - 2]?.version ?? '';
+  const defTo = pairFrom[pairFrom.length - 1]?.version ?? '';
   const qFrom = search.get('from');
   const qTo = search.get('to');
   const from = qFrom && labels.includes(qFrom) ? qFrom : defFrom;
@@ -86,7 +91,7 @@ export function ProductCompare() {
   const noDifferences = everyFinding.length === 0;
   const sevCount = (s: Severity) => everyFinding.filter((f) => f.severity === s).length;
 
-  const versionOptions = versions.map((v) => ({ value: v.version, label: `v${v.version} · ${t(`scr.product-versions.status.${v.status}`)} · ${stamp(v.savedAt)}` }));
+  const versionOptions = versions.map((v) => ({ value: v.version, label: `${versionLabel(v.version)} · ${t(`scr.product-versions.status.${v.status}`)} · ${stamp(v.savedAt)}` }));
 
   return (
     <ProductLayout width="wide">
@@ -111,7 +116,7 @@ export function ProductCompare() {
               <EmptyState
                 icon="check-circle"
                 title={t('scr.product-compare.none.title')}
-                hint={from === to ? t('scr.product-compare.none.same') : t('scr.product-compare.none.hint', { from, to })}
+                hint={from === to ? t('scr.product-compare.none.same') : t('scr.product-compare.none.hint', { from: versionText(from), to: versionText(to) })}
                 actions={
                   from === to ? (
                     <Button variant="secondary" onClick={() => setPair(defFrom, defTo)}>
@@ -138,7 +143,7 @@ export function ProductCompare() {
                       <span>{n(diff.riskAfter)}</span>
                     </span>
                   }
-                  hint={<bdi dir="ltr" className="font-mono">v{from} → v{to}</bdi>}
+                  hint={<bdi dir="ltr" className="font-mono">v{versionText(from)} → v{versionText(to)}</bdi>}
                   delta={{ value: delta, polarity: 'lower-is-better', label: t('scr.product-compare.stat.riskDelta') }}
                 />
               </section>
@@ -206,7 +211,7 @@ export function ProductCompare() {
             </>
           )}
           <p className="sr-only" aria-live="polite">
-            {t('scr.product-compare.live', { from, to, risk: n(delta) })}
+            {t('scr.product-compare.live', { from: versionText(from), to: versionText(to), risk: n(delta) })}
           </p>
         </div>
       </StateGate>

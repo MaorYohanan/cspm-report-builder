@@ -1,6 +1,9 @@
 import { useMemo } from 'react';
+import { useStore } from 'zustand';
 import { useDataMode } from '../../api/dataMode';
+import { liveReportDoc } from '../../data/report/instances';
 import { useVersions } from '../../data/versions';
+import { parseVersionKey, versionText } from '../../lib/versioning';
 import { REPORT, countBySeverity, riskScore, riskTier, type Severity, type Tier } from '../../mocks';
 import { PREVIOUS_PUBLISHED } from '../../mocks/ext-report-flow';
 import { useReportFindings, useReportStore } from './reportStore';
@@ -38,11 +41,14 @@ export function useReportSummary(): ReportSummary {
   const mockClient = useReportStore((st) => st.client);
   const mockVersion = useReportStore((st) => st.version);
   const versions = useVersions(mode === 'live' && facts.productId ? facts.productId : null);
+  // The delta compares with the newest published version of the environment the report was loaded from (versions are numbered per environment); a
+  // report that was not loaded from a version compares with the newest published one of any environment.
+  const loadedEnv = useStore(liveReportDoc, (s) => (s.ctx.loaded ? parseVersionKey(s.ctx.loaded.version).environment : null));
   const published = useMemo(() => {
     const rows = versions.data ?? [];
-    for (let i = rows.length - 1; i >= 0; i -= 1) if (rows[i]?.status === 'published') return rows[i];
+    for (let i = rows.length - 1; i >= 0; i -= 1) if (rows[i]?.status === 'published' && (loadedEnv === null || rows[i]?.environment === loadedEnv)) return rows[i];
     return undefined;
-  }, [versions.data]);
+  }, [versions.data, loadedEnv]);
   return useMemo(() => {
     const score = riskScore(findings);
     const scoring = findings.filter((f) => f.state === 'normal').length;
@@ -56,7 +62,7 @@ export function useReportSummary(): ReportSummary {
       tier: riskTier(score),
       severity: countBySeverity(findings, 'scoring'),
       delta: previous && findings.length > 0 ? score - previous.risk : null,
-      previousVersion: previous?.version ?? null,
+      previousVersion: previous ? versionText(previous.version) : null,
       productId: facts.productId,
       client: live ? facts.client : mockClient.trim() ? mockClient : REPORT.client,
       version: live ? facts.version : mockVersion.trim() ? mockVersion : REPORT.version,

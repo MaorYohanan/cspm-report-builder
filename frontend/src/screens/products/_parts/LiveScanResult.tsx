@@ -4,6 +4,7 @@ import type { LiveScanJob } from '../../../data/scans';
 import { useI18n } from '../../../i18n';
 import { Banner, StatCard } from '../../../kit/data';
 import { AppLink } from '../../../kit/layout';
+import { versionText } from '../../../lib/versioning';
 import { SOURCE_KEY } from './helpers';
 
 /**
@@ -62,7 +63,7 @@ export function LiveScanResult({ job }: { job: LiveScanJob }) {
   const p = job.progress;
   const headline =
     job.phase === 'done'
-      ? { tone: 'success' as const, title: t('scr.product-scans.result.doneTitle'), body: t('scr.scans.live.doneBody', { version: job.version }) }
+      ? { tone: 'success' as const, title: t('scr.product-scans.result.doneTitle'), body: t('scr.scans.live.doneBody', { version: versionText(job.version) }) }
       : job.phase === 'timeout'
         ? { tone: 'warning' as const, title: t('scr.scans.live.timeoutTitle'), body: t('scr.scans.live.timeoutBody') }
         : job.phase === 'failed'

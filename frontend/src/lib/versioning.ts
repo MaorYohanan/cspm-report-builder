@@ -60,3 +60,47 @@ export function lastPublished<T extends VersionLike>(versions: readonly T[]): T 
 }
 
 export const VERSION_NOTES_MAX = PRODUCT_LIMITS.versionNotesMax;
+
+/* ------------------------------------------------------------------ environments (user round 2026-12-07, item h; plan .plan/ui-upgrade/version-environments.md) */
+/**
+ * Versions are numbered per (product, ENVIRONMENT): prod 1.0 and dev 1.0 coexist ('' = no environment, every version from before). The frontend
+ * identifies one version with an opaque KEY: the plain number when the environment is '' (so every old address, test and stored value is unchanged)
+ * and `<environment>@<number>` otherwise. Only the API layer (`api/endpoints`) splits a key back into `/versions/<number>?env=<environment>`; screens
+ * that DISPLAY a version use `versionLabel` / `parseVersionKey`, never the raw key.
+ */
+export const ENVIRONMENTS = ['prod', 'preprod', 'dev', 'test'] as const;
+export type VersionEnvironment = (typeof ENVIRONMENTS)[number];
+export const isVersionEnvironment = (v: string): v is VersionEnvironment => (ENVIRONMENTS as readonly string[]).includes(v);
+
+export const versionKey = (environment: string, version: string): string => (environment ? `${environment}@${version}` : version);
+
+export function parseVersionKey(key: string): { environment: string; version: string } {
+  const at = key.indexOf('@');
+  return at < 0 ? { environment: '', version: key } : { environment: key.slice(0, at), version: key.slice(at + 1) };
+}
+
+/** `v1.0` for no environment, `prod · v1.0` otherwise (the label of a version in a list, a toast, a title). */
+export function versionLabel(key: string): string {
+  const { environment, version } = parseVersionKey(key);
+  return environment ? `${environment} · v${version}` : `v${version}`;
+}
+
+/** `1.0` for no environment, `1.0 (prod)` otherwise: the version in a sentence ("Draft {version} is open"). */
+export function versionText(key: string): string {
+  const { environment, version } = parseVersionKey(key);
+  return environment ? `${version} (${environment})` : version;
+}
+
+/** The rows of ONE environment line, in the order given (versions of a product are numbered inside their own line). */
+export const inEnvironment = <T extends { environment: string }>(rows: readonly T[], environment: string): T[] => rows.filter((r) => r.environment === environment);
+
+/**
+ * The environment a report starts saving into: the environment of the version the report was loaded from / last saved as (`ctx.loaded.version` key),
+ * else the ONE stage ticked in the report details (`meta.env`, comma-joined), else the environment of the product's newest version, else '' (none).
+ */
+export function defaultSaveEnvironment(loadedKey: string | null, metaEnv: string, newestEnvironment: string): string {
+  if (loadedKey) return parseVersionKey(loadedKey).environment;
+  const stages = metaEnv.split(',').map((e) => e.trim().toLowerCase()).filter(isVersionEnvironment);
+  if (stages.length === 1 && stages[0]) return stages[0];
+  return newestEnvironment;
+}
