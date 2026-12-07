@@ -122,7 +122,10 @@ def test_single_head_is_audit_revision():
 
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["e17b2d5f9a63"]
+    # f18c3e6a0b74 (report_snapshots.environment, 2026-12-07) sits on top of the audit revision: the chain stays linear.
+    script = ScriptDirectory.from_config(cfg)
+    assert script.get_heads() == ["f18c3e6a0b74"]
+    assert script.get_revision("f18c3e6a0b74").down_revision == "e17b2d5f9a63"
 
 
 # ---------------------------------------------------------------------------

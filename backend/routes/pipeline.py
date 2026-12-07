@@ -76,13 +76,12 @@ def _add_months(dt: datetime, months: int) -> datetime:
     return dt.replace(year=year, month=month, day=day)
 
 
-def _last_published(product_id: str) -> ReportSnapshot | None:
-    return (
-        ReportSnapshot.query
-        .filter_by(product_id=product_id, status="published")
-        .order_by(ReportSnapshot.published_at.desc())
-        .first()
-    )
+def _last_published(product_id: str, environment: str | None = None) -> ReportSnapshot | None:
+    """The product's last published snapshot; ``environment`` (item h) limits it to that environment ('' = none), None = any."""
+    q = ReportSnapshot.query.filter_by(product_id=product_id, status="published")
+    if environment is not None:
+        q = q.filter_by(environment=environment)
+    return q.order_by(ReportSnapshot.published_at.desc()).first()
 
 
 def _pipeline_status(published_at: datetime | None, frequency: str) -> tuple[str, str | None]:
@@ -105,15 +104,15 @@ def _pipeline_status(published_at: datetime | None, frequency: str) -> tuple[str
     return status, next_due.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _next_major_version(product_id: str) -> tuple[str, str]:
-    """Return (version_str, "major") for a new scan.
+def _next_major_version(product_id: str, environment: str = "") -> tuple[str, str]:
+    """Return (version_str, "major") for a new scan of one environment (versions are numbered per (product, environment)).
 
     Uses id DESC so that a published snapshot always beats an old abandoned draft.
-    Raises ValueError("draft_exists") if the most recent snapshot is a draft.
+    Raises ValueError("draft_exists") if the most recent snapshot OF THAT ENVIRONMENT is a draft.
     """
     last = (
         ReportSnapshot.query
-        .filter_by(product_id=product_id)
+        .filter_by(product_id=product_id, environment=environment)
         .order_by(ReportSnapshot.id.desc())
         .first()
     )
@@ -1438,8 +1437,14 @@ def start_scan(product_id):
     if not allowed or not all(s in allowed for s in selected_subs):
         return jsonify({"error": "subscription_ids must be a subset of the product's configured subscriptions"}), 400
 
+    # Item h: the environment this scan covers ('' = none, the behaviour from before); versions are numbered within (product, environment).
+    from backend.routes.products import ENVIRONMENTS, _norm_env
+    environment = _norm_env(data.get("environment"))
+    if environment is None:
+        return jsonify({"error": "environment: must be one of " + ", ".join(ENVIRONMENTS) + " or empty"}), 400
+
     try:
-        version, ver_type = _next_major_version(safe_id)
+        version, ver_type = _next_major_version(safe_id, environment)
     except ValueError as exc:
         if str(exc) == "draft_exists":
             return jsonify({
@@ -1448,7 +1453,8 @@ def start_scan(product_id):
             }), 409
         raise
 
-    last = _last_published(safe_id)
+    # The report meta carries over from the last published version of the SAME environment, else of any environment.
+    last = _last_published(safe_id, environment) or _last_published(safe_id)
     snap_data = dict(last.snapshot_data or {}) if last else {}
 
     # Ensure a minimal meta block exists so the report editor can open this
@@ -1460,6 +1466,11 @@ def start_scan(product_id):
             "reportVersion": "1.0",
         }
 
+    if environment:
+        meta = dict(snap_data.get("meta") or {})
+        meta["env"] = environment  # the stage chip of Details shows the environment this version scans
+        snap_data["meta"] = meta
+
     scan_total = len(selected_subs) * len(QUERY_TYPE_MAP)
     snap_data["_scan_status"] = "fetching"
     snap_data["_scan_total"] = scan_total
@@ -1467,6 +1478,7 @@ def start_scan(product_id):
     new_snap = ReportSnapshot(
         product_id=safe_id,
         version=version,
+        environment=environment,
         version_type=ver_type,
         version_notes="",
         status="draft",
@@ -1507,7 +1519,7 @@ def start_scan(product_id):
     )
     t.start()
 
-    return jsonify({"snapshot_id": snapshot_id, "version": version, "status": "fetching"}), 202
+    return jsonify({"snapshot_id": snapshot_id, "version": version, "environment": environment, "status": "fetching"}), 202
 
 
 @pipeline_bp.route("/api/pipeline/<product_id>/scan-status/<int:snapshot_id>", methods=["GET"])

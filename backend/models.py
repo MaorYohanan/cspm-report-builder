@@ -49,7 +49,8 @@ class Product(db.Model):
 class ReportSnapshot(db.Model):
     __tablename__ = "report_snapshots"
     __table_args__ = (
-        db.UniqueConstraint("product_id", "version"),
+        # Versions are numbered per (product, environment): prod 1.0 and dev 1.0 coexist ('' = no environment, every row from before).
+        db.UniqueConstraint("product_id", "environment", "version", name="uq_snapshots_product_env_version"),
         db.CheckConstraint("status IN ('draft','published')", name="ck_snapshots_status"),
         db.CheckConstraint("version_type IN ('major','minor','draft')", name="ck_snapshots_version_type"),
     )
@@ -57,6 +58,9 @@ class ReportSnapshot(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     product_id = db.Column(db.String(100), db.ForeignKey("products.id"), nullable=False, index=True)
     version = db.Column(db.String(20), nullable=False)
+    # The environment this version scanned: 'prod' | 'preprod' | 'dev' | 'test', or '' (none / unspecified; all rows from before the column).
+    # A real column (not text in snapshot_data) so reports such as "products with no prod version" are a plain query.
+    environment = db.Column(db.String(20), nullable=False, default="", server_default="", index=True)
     report_version = db.Column(db.String(20), nullable=False, default="1.0")
     version_notes = db.Column(db.Text, nullable=True)
     version_type = db.Column(db.String(20), nullable=False)  # major, minor, draft

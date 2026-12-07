@@ -178,6 +178,17 @@ if not os.environ.get("DATABASE_URL"):
             except Exception as _exc:
                 _c.rollback()
                 _log.warning("ck_memory_source widening skipped: %s", _exc)
+            # Item h (2026-12-07): versions are numbered per (product, environment). report_snapshots gets the `environment`
+            # column and the unique key (product_id, environment, version); SQLite needs a table rebuild, so a consistent backup file
+            # (instance/backups/pre-environment-<stamp>.db) is written first. A no-op once migrated.
+            try:
+                from backend.services.sqlite_schema import add_snapshot_environment as _add_env
+                if _add_env(_c, db_path=str(_db_path), backup_dir=str(BASE_DIR / "instance" / "backups")):
+                    _log.warning("Rebuilt report_snapshots for per-environment versions (existing versions keep environment '')")
+                _c.commit()
+            except Exception as _exc:
+                _c.rollback()
+                _log.error("report_snapshots environment migration FAILED, per-environment versions are unavailable until fixed: %s", _exc)
 
 # On every startup, mark any snapshot whose _scan_status is "fetching" as "error".
 # Background scan threads don't survive process restarts, so any "fetching" record

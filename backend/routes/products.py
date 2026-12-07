@@ -57,6 +57,22 @@ def _valid_version_str(ver: str) -> bool:
     return bool(re.match(r"^\d+\.\d+$", ver))
 
 
+# Environments a version can scan (the four stages of the report Details). '' = none / unspecified (every version from before the column).
+ENVIRONMENTS = ("prod", "preprod", "dev", "test")
+
+
+def _norm_env(value) -> str | None:
+    """'' for a missing / blank value, the lower-case stage for a valid one, None for anything else (the caller answers 400)."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        return None
+    v = value.strip().lower()
+    if v == "":
+        return ""
+    return v if v in ENVIRONMENTS else None
+
+
 _HEBREW_TABLE: dict[str, str] = {
     "א": "a",
     "ב": "b",
@@ -208,19 +224,41 @@ def _unique_slug(base: str) -> str:
     raise ValueError("Slug namespace exhausted")
 
 
-def _latest_snapshot(product_id: str) -> ReportSnapshot | None:
+def _latest_snapshot(product_id: str, environment: str | None = None) -> ReportSnapshot | None:
     """Return the highest-versioned ReportSnapshot for a product, or None.
 
     Snapshots are always inserted with increasing version numbers, so the
     highest id is the latest version. Using ORDER BY id DESC avoids loading
     all rows into Python for sorting.
+
+    ``environment`` None = across every environment (the product's newest snapshot, what the denormalised latest_* fields show);
+    a value ('' included) = the newest snapshot of that environment only (versions are numbered per environment).
     """
-    return (
-        ReportSnapshot.query
-        .filter_by(product_id=product_id)
-        .order_by(ReportSnapshot.id.desc())
-        .first()
-    )
+    q = ReportSnapshot.query.filter_by(product_id=product_id)
+    if environment is not None:
+        q = q.filter_by(environment=environment)
+    return q.order_by(ReportSnapshot.id.desc()).first()
+
+
+def _find_snapshot(product_id: str, ver: str, env_arg: str | None):
+    """The snapshot a ``/versions/<ver>[?env=]`` address names: ``(snapshot, None)`` or ``(None, (json, status))``.
+
+    ``env_arg`` None (no ``env`` query parameter) keeps every old address working: the only version with that number; when several
+    environments hold the number the answer is 400 ``ambiguous`` (never a silent pick). ``env`` given = exactly that environment ('' = none).
+    """
+    if env_arg is not None:
+        env = _norm_env(env_arg)
+        if env is None:
+            return None, (jsonify({"error": "Invalid environment"}), 400)
+        snap = ReportSnapshot.query.filter_by(product_id=product_id, version=ver, environment=env).first()
+    else:
+        rows = ReportSnapshot.query.filter_by(product_id=product_id, version=ver).limit(2).all()
+        if len(rows) > 1:
+            return None, (jsonify({"error": "ambiguous", "message": "More than one environment has this version: pass ?env="}), 400)
+        snap = rows[0] if rows else None
+    if snap is None:
+        return None, (jsonify({"error": "Version not found"}), 404)
+    return snap, None
 
 
 def _fmt_dt(dt: datetime | None) -> str | None:
@@ -239,6 +277,7 @@ def _snapshot_to_dict(snapshot: ReportSnapshot) -> dict:
         result.pop(k, None)
     result["findings"] = [f.finding_data for f in snapshot.findings]
     result["version"] = snapshot.version
+    result["environment"] = snapshot.environment or ""
     result["reportVersion"] = snapshot.report_version
     result["versionNotes"] = snapshot.version_notes
     result["versionType"] = snapshot.version_type
@@ -252,6 +291,7 @@ def _snapshot_to_dict(snapshot: ReportSnapshot) -> dict:
 def _version_summary(snapshot: ReportSnapshot) -> dict:
     return {
         "version": snapshot.version,
+        "environment": snapshot.environment or "",
         "reportVersion": snapshot.report_version,
         "versionNotes": snapshot.version_notes,
         "versionType": snapshot.version_type,
@@ -262,9 +302,9 @@ def _version_summary(snapshot: ReportSnapshot) -> dict:
     }
 
 
-def _next_version(product_id: str, requested_type: str) -> str:
-    """Compute the next version string."""
-    latest = _latest_snapshot(product_id)
+def _next_version(product_id: str, requested_type: str, environment: str = "") -> str:
+    """Compute the next version string, numbered within one (product, environment)."""
+    latest = _latest_snapshot(product_id, environment)
 
     if latest is None:
         return "1.0"
@@ -458,6 +498,7 @@ def list_versions(product_id: str):
         db.session.query(
             ReportSnapshot.id,
             ReportSnapshot.version,
+            ReportSnapshot.environment,
             ReportSnapshot.report_version,
             ReportSnapshot.status,
             ReportSnapshot.saved_at,
@@ -473,6 +514,7 @@ def list_versions(product_id: str):
     return jsonify([
         {
             "version": row.version,
+            "environment": row.environment or "",
             "reportVersion": row.report_version,
             "versionNotes": row.version_notes,
             "versionType": row.version_type,
@@ -515,6 +557,11 @@ def save_version(product_id: str):
     notes = data["notes"]
     snapshot = data["snapshot"]
 
+    # Versions are numbered per (product, environment); omitted = '' (none), the behaviour from before the column.
+    environment = _norm_env(data.get("environment"))
+    if environment is None:
+        return jsonify({"error": "environment: must be one of " + ", ".join(ENVIRONMENTS) + " or empty"}), 400
+
     if not isinstance(snapshot, dict):
         return jsonify({"error": "snapshot: must be an object"}), 400
 
@@ -524,7 +571,7 @@ def save_version(product_id: str):
     if isinstance(notes, str) and len(notes) > _MAX_REASON_LEN:
         notes = notes[:_MAX_REASON_LEN]
 
-    latest = _latest_snapshot(safe_id)
+    latest = _latest_snapshot(safe_id, environment)
     latest_status = latest.status if latest else None
 
     if version_type == "draft":
@@ -536,7 +583,7 @@ def save_version(product_id: str):
                 "error": "יש לפרסם או למחוק את הטיוטה הקיימת לפני יצירת גרסה חדשה"
             }), 409
 
-    version_str = _next_version(safe_id, version_type)
+    version_str = _next_version(safe_id, version_type, environment)
     risk_score = _compute_risk_score(snapshot)
     now = datetime.now(UTC)
 
@@ -571,6 +618,7 @@ def save_version(product_id: str):
         snap = ReportSnapshot(
             product_id=safe_id,
             version=version_str,
+            environment=environment,
             report_version=report_version,
             version_notes=notes,
             version_type=version_type,
@@ -595,8 +643,8 @@ def save_version(product_id: str):
 
     # Keep denormalized fields on Product in sync
     product = db.session.get(Product, safe_id)
-    product.latest_version = version_str
-    product.latest_risk_score = risk_score
+    db.session.flush()
+    _refresh_product_latest(product)  # the newest snapshot across environments (display only)
 
     try:
         db.session.commit()
@@ -620,9 +668,9 @@ def get_version(product_id: str, ver: str):
     if not db.session.get(Product, safe_id):
         return jsonify({"error": "Product not found"}), 404
 
-    snap = ReportSnapshot.query.filter_by(product_id=safe_id, version=ver).first()
-    if snap is None:
-        return jsonify({"error": "Version not found"}), 404
+    snap, err = _find_snapshot(safe_id, ver, request.args.get("env"))
+    if err is not None:
+        return err
 
     return jsonify(_snapshot_to_dict(snap)), 200
 
@@ -640,9 +688,9 @@ def delete_version(product_id: str, ver: str):
     if not db.session.get(Product, safe_id):
         return jsonify({"error": "Product not found"}), 404
 
-    snap = ReportSnapshot.query.filter_by(product_id=safe_id, version=ver).first()
-    if snap is None:
-        return jsonify({"error": "Version not found"}), 404
+    snap, err = _find_snapshot(safe_id, ver, request.args.get("env"))
+    if err is not None:
+        return err
 
     if snap.status == "published":
         return jsonify({"error": "Cannot delete a published version"}), 409
@@ -708,9 +756,9 @@ def publish_version(product_id: str, ver: str):
     if not db.session.get(Product, safe_id):
         return jsonify({"error": "Product not found"}), 404
 
-    snap = ReportSnapshot.query.filter_by(product_id=safe_id, version=ver).first()
-    if snap is None:
-        return jsonify({"error": "Version not found"}), 404
+    snap, err = _find_snapshot(safe_id, ver, request.args.get("env"))
+    if err is not None:
+        return err
 
     if snap.status == "published":
         return jsonify({"error": "Version already published"}), 409
@@ -738,6 +786,26 @@ def _latest_published_snapshot(product_id: str) -> ReportSnapshot | None:
     )
 
 
+def _latest_published_snapshots(product_id: str) -> list[ReportSnapshot]:
+    """The most recently published snapshot of EACH environment of a product (newest first); empty when nothing is published.
+
+    Versions are per environment, so the exceptions of prod must not vanish from the list because dev was published later."""
+    rows = (
+        ReportSnapshot.query
+        .filter_by(product_id=product_id, status="published")
+        .order_by(ReportSnapshot.id.desc())
+        .all()
+    )
+    seen: set = set()
+    out: list[ReportSnapshot] = []
+    for r in rows:
+        key = r.environment or ""
+        if key not in seen:
+            seen.add(key)
+            out.append(r)
+    return out
+
+
 @products_bp.route("/api/exceptions", methods=["GET"])
 @require_role("viewer")
 def list_exceptions():
@@ -745,8 +813,8 @@ def list_exceptions():
         products = Product.query.all()
         result = []
         for p in products:
-            snap = _latest_published_snapshot(p.id)
-            if snap is None:
+            snaps = _latest_published_snapshots(p.id)  # one per environment (item h)
+            if not snaps:
                 result.append({
                     "productName": p.name,
                     "productId": str(p.id),
@@ -758,7 +826,7 @@ def list_exceptions():
                     "kind": None,
                     "publishedAt": None,
                 })
-            else:
+            for snap in snaps:
                 published_at = _fmt_dt(snap.published_at)
                 findings = Finding.query.filter_by(
                     snapshot_id=snap.id, exception_active=True
@@ -1050,23 +1118,25 @@ def detect_duplicate_findings(product_id: str):
     # Check if user confirmed large product analysis
     confirmed = request.args.get("confirmed", "").lower() == "true"
 
-    # Get snapshot: prefer draft, fall back to latest published
-    draft_snapshot = (
-        ReportSnapshot.query
-        .filter_by(product_id=safe_id, status="draft")
-        .order_by(ReportSnapshot.id.desc())
-        .first()
-    )
+    # Optional ?env=: only that environment's versions (versions are numbered per environment); omitted = across all of them.
+    env_arg = request.args.get("env")
+    env_filter = None
+    if env_arg is not None:
+        env_filter = _norm_env(env_arg)
+        if env_filter is None:
+            return jsonify({"error": "Invalid environment"}), 400
 
-    snapshot = draft_snapshot
+    def _snaps(status: str):
+        q = ReportSnapshot.query.filter_by(product_id=safe_id, status=status)
+        if env_filter is not None:
+            q = q.filter_by(environment=env_filter)
+        return q.order_by(ReportSnapshot.id.desc()).first()
+
+    # Get snapshot: prefer draft, fall back to latest published
+    snapshot = _snaps("draft")
     if snapshot is None:
         # Fall back to latest published
-        snapshot = (
-            ReportSnapshot.query
-            .filter_by(product_id=safe_id, status="published")
-            .order_by(ReportSnapshot.id.desc())
-            .first()
-        )
+        snapshot = _snaps("published")
 
     if snapshot is None:
         return jsonify({

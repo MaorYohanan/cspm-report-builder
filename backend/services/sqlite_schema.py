@@ -71,3 +71,92 @@ def set_memory_source_check(conn, allow_acknowledged: bool) -> bool:
         new_sql = sql.replace(_FULL, _BASE, 1)
     _rebuild_memory_table(conn, new_sql, index_sqls)
     return True
+
+
+# ---------------------------------------------------------------------------
+# report_snapshots.environment (user round 2026-12-07, item h): versions are numbered per (product, environment)
+# ---------------------------------------------------------------------------
+_SNAP = "report_snapshots"
+_SNAP_NEW = "report_snapshots_new"
+_SNAP_UNIQUE = "uq_snapshots_product_env_version"
+_SNAP_COLUMNS = (
+    "id", "product_id", "version", "report_version", "version_notes", "version_type", "status",
+    "saved_at", "published_at", "risk_score", "snapshot_data",
+)
+_SNAP_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS ix_report_snapshots_product_id ON report_snapshots (product_id)",
+    "CREATE INDEX IF NOT EXISTS ix_report_snapshots_status ON report_snapshots (status)",
+    "CREATE INDEX IF NOT EXISTS ix_report_snapshots_published_at ON report_snapshots (published_at)",
+    "CREATE INDEX IF NOT EXISTS ix_report_snapshots_environment ON report_snapshots (environment)",
+)
+
+
+def snapshots_need_environment(conn) -> bool:
+    """True when ``report_snapshots`` exists but still has the old shape (no ``environment`` column / the old UNIQUE (product_id, version))."""
+    row = conn.execute(text("SELECT sql FROM sqlite_master WHERE type='table' AND name=:t"), {"t": _SNAP}).fetchone()
+    if not row or not row[0]:
+        return False
+    cols = {r[1] for r in conn.execute(text(f"PRAGMA table_info({_SNAP})")).fetchall()}
+    return "environment" not in cols or _SNAP_UNIQUE not in row[0]
+
+
+def backup_sqlite_file(db_path: str, backup_dir: str, label: str) -> str:
+    """A consistent copy of a live SQLite file (the sqlite3 backup API: safe with a WAL and concurrent readers). Returns the new path."""
+    import os
+    import sqlite3
+    from datetime import datetime
+
+    os.makedirs(backup_dir, exist_ok=True)
+    dest = os.path.join(backup_dir, f"{label}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.db")
+    src = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        dst = sqlite3.connect(dest)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    return dest
+
+
+def add_snapshot_environment(conn, db_path: str | None = None, backup_dir: str | None = None) -> bool:
+    """Give ``report_snapshots`` the ``environment`` column and the unique key (product_id, environment, version).
+
+    SQLite cannot alter a constraint, so the table is rebuilt with the procedure SQLite documents (create the new table, copy, DROP the old one,
+    RENAME the new one: renaming the OLD table first would rewrite the foreign key of ``findings`` to the renamed copy). Every existing row gets
+    environment ''. Row ids are kept, so ``findings.snapshot_id`` stays valid. When ``db_path`` and ``backup_dir`` are given, a consistent backup
+    file is written BEFORE anything changes. Returns True when the table was rebuilt; a no-op on a fresh / already migrated database.
+    """
+    if not snapshots_need_environment(conn):
+        return False
+    if db_path and backup_dir:
+        dest = backup_sqlite_file(db_path, backup_dir, "pre-environment")
+        _log.warning("report_snapshots rebuild for per-environment versions: backup written to %s", dest)
+    has_env = "environment" in {r[1] for r in conn.execute(text(f"PRAGMA table_info({_SNAP})")).fetchall()}
+    broken_before = len(conn.execute(text("PRAGMA foreign_key_check")).fetchall())  # a pre-existing orphan is not this rebuild's doing
+    cols = ", ".join(_SNAP_COLUMNS)
+    conn.execute(text(f'DROP TABLE IF EXISTS "{_SNAP_NEW}"'))
+    conn.execute(text(
+        f"CREATE TABLE {_SNAP_NEW} ("
+        "id INTEGER NOT NULL, product_id VARCHAR(100) NOT NULL, version VARCHAR(20) NOT NULL, "
+        "environment VARCHAR(20) NOT NULL DEFAULT '', report_version VARCHAR(20) NOT NULL, version_notes TEXT, "
+        "version_type VARCHAR(20) NOT NULL, status VARCHAR(20) NOT NULL, saved_at DATETIME NOT NULL, published_at DATETIME, "
+        "risk_score INTEGER NOT NULL, snapshot_data JSON NOT NULL, "
+        f"PRIMARY KEY (id), CONSTRAINT {_SNAP_UNIQUE} UNIQUE (product_id, environment, version), "
+        "FOREIGN KEY(product_id) REFERENCES products (id))"
+    ))
+    env_expr = "COALESCE(environment, '')" if has_env else "''"
+    conn.execute(text(f"INSERT INTO {_SNAP_NEW} ({cols}, environment) SELECT {cols}, {env_expr} FROM {_SNAP}"))
+    copied = conn.execute(text(f"SELECT COUNT(*) FROM {_SNAP_NEW}")).scalar()
+    original = conn.execute(text(f"SELECT COUNT(*) FROM {_SNAP}")).scalar()
+    if copied != original:
+        raise RuntimeError(f"report_snapshots rebuild copied {copied} of {original} rows; nothing was changed")
+    conn.execute(text(f"DROP TABLE {_SNAP}"))
+    conn.execute(text(f'ALTER TABLE "{_SNAP_NEW}" RENAME TO {_SNAP}'))
+    for sql in _SNAP_INDEXES:
+        conn.execute(text(sql))
+    broken = conn.execute(text("PRAGMA foreign_key_check")).fetchall()
+    if len(broken) > broken_before:
+        raise RuntimeError(f"report_snapshots rebuild left {len(broken) - broken_before} new broken foreign key(s)")
+    return True
