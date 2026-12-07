@@ -11,6 +11,8 @@
   "scr.report-live-a.cloud.otherLabel": "Cloud name",
   "scr.report-live-a.cloud.otherHint": "Type the cloud or platform name as it should be printed.",
   "scr.report-live-a.range.legacy": "The saved scan range \"{range}\" is not two dates in dd/mm/yyyy form. It is kept as it is until you pick the dates.",
+  "scr.report-details.fromProduct.title": "Details filled from the product {product}",
+  "scr.report-details.fromProduct.body": "The client is the product name; the scanned IDs and the environment come from the product. Consultant, team, organisation and the other fields come from your saved defaults. Review the details, complete what is missing, then continue to import the findings.",
   "scr.report-live-a.target.title": "Report target",
   "scr.report-live-a.target.hint": "The product this report is about. Optional.",
   "scr.report-live-a.target.label": "Product",

@@ -272,11 +272,13 @@ export function ProductVersions() {
     }
   };
 
-  // Legacy "new check": prefill the Wiz import with the product's first subscription; warn when there is none.
+  // "New check": the report becomes this product's report and starts at Details, filled from the product (user request 2026-12-07, item g); the
+  // Wiz import then defaults to the product's first subscription. NOTE: the product travels as `forProduct`: `productId` is a reserved param of
+  // `hrefFor` (it only fills a `/products/:productId` path and is dropped from every other live link). Warn when the product has no subscription.
   const startCheck = () => {
     const firstSub = summary?.subscriptionIds[0];
     if (!firstSub) toast.warning(t('scr.product-versions.newCheckNoSubs'));
-    void navigate(hrefFor('report-wiz-import', { productId: pid, prefill: '1', ...(firstSub ? { sub: firstSub } : {}) }));
+    void navigate(hrefFor('report-details', { forProduct: pid }));
   };
   const checkButton = canWrite ? (
     <Button variant="secondary" iconStart={<LocalIcon name="play" />} onClick={startCheck}>

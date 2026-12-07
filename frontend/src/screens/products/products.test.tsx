@@ -399,12 +399,11 @@ describe('versions', () => {
     expect(screen.getByRole('menuitem', { name: new RegExp(T('scr.product-versions.row.json')) })).not.toHaveAttribute('aria-disabled', 'true');
   });
 
-  it('start new check prefills the Wiz import with the first subscription', async () => {
+  it('start new check opens Details for THIS product (forProduct: productId is dropped from live links by hrefFor)', async () => {
     const { user, router } = setup(VERSIONS);
     await user.click(await screen.findByRole('button', { name: T('scr.product-versions.newCheck') }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/mock/report/wiz-import'));
-    expect(router.state.location.search).toContain('prefill=1');
-    expect(router.state.location.search).toContain('sub=sub-acme-prod');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mock/report/details'));
+    expect(new URLSearchParams(router.state.location.search).get('forProduct')).toBe('payments-platform');
   });
 
   it('start new check warns when the product has no subscription ids', async () => {

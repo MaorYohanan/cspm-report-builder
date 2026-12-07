@@ -11,6 +11,8 @@
   "scr.report-live-a.cloud.otherLabel": "שם הענן",
   "scr.report-live-a.cloud.otherHint": "הקלידו את שם הענן או הפלטפורמה כפי שיודפס.",
   "scr.report-live-a.range.legacy": "טווח הסריקה השמור \"{range}\" אינו שני תאריכים בתבנית dd/mm/yyyy. הוא נשמר כמו שהוא עד שתבחרו תאריכים.",
+  "scr.report-details.fromProduct.title": "הפרטים מולאו מהמוצר {product}",
+  "scr.report-details.fromProduct.body": "הלקוח הוא שם המוצר, והמזהים הנסרקים והסביבה נלקחו מהמוצר. ייעוץ, צוות, ארגון ושאר השדות נלקחו מברירות המחדל השמורות. עברו על הפרטים והשלימו מה שחסר, ואז המשיכו לייבוא הממצאים.",
   "scr.report-live-a.target.title": "יעד הדוח",
   "scr.report-live-a.target.hint": "המוצר שהדוח עוסק בו. אופציונלי.",
   "scr.report-live-a.target.label": "מוצר",

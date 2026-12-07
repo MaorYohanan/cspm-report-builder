@@ -260,6 +260,12 @@ describe('live subscriptions and scope', () => {
     expect(screen.getByText(T('scr.report-wiz-import.scope.hintPicked'))).toBeInTheDocument();
   });
 
+  it('a report of a product defaults the scope to the product\'s first subscription when there is no ?sub= (user request 2026-12-07, g)', async () => {
+    liveReportDoc.getState().setCtx({ productId: 'product-b' }); // fixture product-b: subscription `sub-003`
+    setup(QUERY);
+    await waitFor(() => expect(screen.getByLabelText(T('scr.report-wiz-import.scope.label'))).toHaveValue('sub-003'));
+  });
+
   it('?sub= with other text stays free text', async () => {
     setup(`${QUERY}&sub=some-other-name`);
     expect(await screen.findByLabelText(T('scr.report-wiz-import.scope.label'))).toHaveValue('some-other-name');

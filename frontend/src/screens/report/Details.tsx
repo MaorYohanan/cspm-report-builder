@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useDataMode } from '../../api/dataMode';
+import { useProductInput } from '../../data/products';
 import { useReadinessInputs, useReportActions, useReportDoc } from '../../data/report/hooks';
 import { useI18n } from '../../i18n';
-import { applyDefaults, clearDefaults, readDefaults, writeDefaults } from '../../lib/report/defaults';
+import { applyDefaults, clearDefaults, readDefaults, todayDDMMYYYY, writeDefaults } from '../../lib/report/defaults';
+import { productPrefillPatch } from '../../lib/report/productPrefill';
+import { Banner } from '../../kit/data';
 import { Button } from '../../kit/forms';
 import { SaveStatus, type SaveState } from '../../kit/layout';
 import { confirm, DropdownMenu, toast, type MenuEntry } from '../../kit/overlays';
@@ -171,6 +175,39 @@ function DetailsLive() {
   const [defaultsRev, setDefaultsRev] = useState(0);
   const [otherOpen, setOtherOpen] = useState(() => cloudIsFreeText(meta.cloud));
 
+  // A report started FROM A PRODUCT ("new check" on the product page arrives with ?forProduct=<id>): the report becomes that product's report and the
+  // empty details are filled from it (client = the product name, scanned ids, environment, the saved defaults, today). The step is still shown
+  // so the user reviews it; what is still missing keeps its "missing" mark. User request 2026-12-07, item g.
+  const [search, setSearch] = useSearchParams();
+  const forProduct = canWrite ? search.get('forProduct') : null;
+  const product = useProductInput(forProduct);
+  const [filledFrom, setFilledFrom] = useState<string | null>(null);
+  const filledFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!forProduct || filledFor.current === forProduct || product.status !== 'ready' || !product.data) return;
+    filledFor.current = forProduct;
+    const facts = product.data;
+    let applied = false;
+    actions.mutate((s) => {
+      // Only when it cannot take something away: the report has no product yet, is already this product's, or is still empty.
+      const same = s.ctx.productId === forProduct;
+      if (!same && s.ctx.productId && s.findings.length > 0) return;
+      const st = localStorageOrNull();
+      const saved = st ? readDefaults(st) : null;
+      const patch = productPrefillPatch(s.meta, facts, saved && saved.kind === 'ok' ? saved.defaults : null, todayDDMMYYYY(), !same && !!s.ctx.productId);
+      applied = true;
+      return { meta: { ...s.meta, ...patch }, ctx: { ...s.ctx, productId: forProduct } };
+    });
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot reaction to the product arriving from the server (an external system), not derivable state
+    if (applied) setFilledFrom(facts.name);
+    // The link did its job; a refresh must not run it again over the user's edits.
+    setSearch((prev) => {
+      const copy = new URLSearchParams(prev);
+      copy.delete('forProduct');
+      return copy;
+    }, { replace: true });
+  }, [forProduct, product.status, product.data, actions, setSearch]);
+
   const coverFile = useMemo(() => dataUrlToFile(meta.coverImage), [meta.coverImage]);
   const read = useMemo(() => metaToDetails(meta, ctx, coverFile), [meta, ctx, coverFile]);
   const errors = validateDetails(read.values, touched);
@@ -286,6 +323,11 @@ function DetailsLive() {
   return (
     <ReportLayout current="details" description={t('scr.report-details.description')} {...(headerActions ? { actions: headerActions } : {})} railSections={[{ id: 'cover', title: t('scr.report-details.rail.title'), content: <CoverPreview v={read.values} /> }]}>
       <StateGate skeleton={<DetailsSkeleton />} onRetry={() => window.location.reload()}>
+        {filledFrom !== null && (
+          <Banner tone="info" title={t('scr.report-details.fromProduct.title', { product: filledFrom })} className="mb-4">
+            {t('scr.report-details.fromProduct.body')}
+          </Banner>
+        )}
         <DetailsForm
           v={read.values}
           set={set}

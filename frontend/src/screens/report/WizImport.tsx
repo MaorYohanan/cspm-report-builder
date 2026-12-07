@@ -4,6 +4,7 @@ import { useDataMode } from '../../api/dataMode';
 import { useHrefFor } from '../../app/hrefFor';
 import { useAiCapabilities } from '../../data/ai';
 import { useFilterRules } from '../../data/filterRules';
+import { useProductInput } from '../../data/products';
 import { useReportDoc, useReportDocStore } from '../../data/report/hooks';
 import { useWizActions, useWizSubscriptions, wizErrorMessageKey } from '../../data/wiz';
 import { useI18n } from '../../i18n';
@@ -82,17 +83,10 @@ export function WizImport() {
   // "New check" from Products / Overview arrives with ?sub=<account id, name or external id>: a known account becomes a picked scope, anything else stays free text.
   const subParam = search.get('sub');
 
-  // ... and with ?productId=<id>: the report becomes THAT product's report (the product picker of Details, set from the link), so Review, the baseline and
-  // the memory work on the product. Only when it cannot take something away: the report has no product yet, or it is still empty.
-  const productParam = search.get('productId');
-  useEffect(() => {
-    if (!live || !canWrite || !productParam) return;
-    const doc = reportStore.getState();
-    doc.hydrate();
-    const { ctx, findings } = reportStore.getState();
-    if (ctx.productId === productParam) return;
-    if (!ctx.productId || findings.length === 0) doc.setCtx({ productId: productParam });
-  }, [live, canWrite, productParam, reportStore]);
+  // A report that belongs to a product (a "new check" from the product page sets it at Details) defaults the scope to the product's first subscription,
+  // once, and only while no scope was given by the link or typed. User request 2026-12-07, items d and g.
+  const reportProductId = useReportDoc((s) => s.ctx.productId);
+  const reportProduct = useProductInput(live && canWrite && !subParam ? reportProductId : null);
 
   const [scope, setScopeState] = useState<WizScope | null>(() => scopeFromParam(subParam, accounts));
   const [subMatched, setSubMatched] = useState(accounts !== null);
@@ -110,6 +104,13 @@ export function WizImport() {
   useEffect(() => {
     scopeRef.current = scope;
   }, [scope]);
+  const productScopeApplied = useRef(false);
+  const productFirstSub = reportProduct.data?.subscriptionIds[0];
+  useEffect(() => {
+    if (productScopeApplied.current || !productFirstSub || scopeRef.current !== null) return;
+    productScopeApplied.current = true;
+    setScope(scopeFromParam(productFirstSub, accounts));
+  }, [productFirstSub, accounts, setScope]);
 
   const [imported, setImported] = useState<ReadonlySet<string>>(new Set());
   const [ignored, setIgnored] = useState<ReadonlySet<string>>(new Set());
