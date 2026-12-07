@@ -170,7 +170,7 @@ describe('one readiness model', () => {
     setup('/mock/report/details');
     await ready();
     const notes = stripNotes();
-    expect(notes[0]).toContain('2 fields missing');
+    expect(notes[0]).toContain('1 field missing');
     expect(notes[1]).toContain('7 pending');
     expect(notes[2]).toContain('One warning');
     expect(notes[3]).toContain('Not started');
@@ -182,13 +182,13 @@ describe('one readiness model', () => {
       setup(path);
       await ready();
       expect(within(rail()).getByTestId('rail-readiness-summary').textContent).toBe(summary);
-      expect(within(strip()).getAllByRole('link').slice(0, 3).map((l) => l.querySelector('[data-marker]')?.textContent)).toEqual(['2', '7', '1']);
+      expect(within(strip()).getAllByRole('link').slice(0, 3).map((l) => l.querySelector('[data-marker]')?.textContent)).toEqual(['1', '7', '1']);
     }
     cleanup();
     setup('/mock/overview/dashboard');
     await screen.findByRole('heading', { name: /payments-platform/ });
     const card = screen.getByRole('list', { name: T('steps.label') });
-    expect(within(card).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Details2 fields missing', 'Findings7 pending', 'ReviewOne warning', 'ExportNot started']);
+    expect(within(card).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Details1 field missing', 'Findings7 pending', 'ReviewOne warning', 'ExportNot started']);
   });
 
   it('the readiness list shows open items first, folds the passed checks behind a count, and every open item has a jump link', async () => {
@@ -275,12 +275,15 @@ describe('live continuity through the report store', () => {
   it('Details edits write completeness: typing the organisation takes a field off the card on every step, and the form is back when you return', async () => {
     const { user, router } = setup('/mock/report/details');
     await ready();
+    const openText = () => within(rail()).queryByTestId('readiness-open')?.textContent ?? '';
+    const missingLine = T('scr.report-review.check.detailsMissing', { count: 1 });
+    expect(openText()).toContain(missingLine);
     await user.type(screen.getByRole('textbox', { name: new RegExp(T('scr.report-details.field.organization')) }), 'Test org');
-    await waitFor(() => expect(within(rail()).getByTestId('readiness-open')).toHaveTextContent(T('scr.report-review.check.detailsMissing', { count: 1 })));
+    await waitFor(() => expect(openText()).not.toContain(missingLine));
     await act(() => router.navigate('/mock/report/review'));
     await screen.findByTestId('report-card');
-    expect(within(rail()).getByTestId('readiness-open')).toHaveTextContent(T('scr.report-review.check.detailsMissing', { count: 1 }));
-    expect(within(strip()).getAllByRole('link')[0]).toHaveTextContent('1 field missing');
+    expect(openText()).not.toContain(missingLine);
+    expect(within(strip()).getAllByRole('link')[0]).not.toHaveTextContent('field missing');
     await act(() => router.navigate('/mock/report/details'));
     expect(await screen.findByRole('textbox', { name: new RegExp(T('scr.report-details.field.organization')) })).toHaveValue('Test org');
   });

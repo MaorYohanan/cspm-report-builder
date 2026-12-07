@@ -25,8 +25,9 @@ import { REGRESSION_TREND_MAX_ITEMS, useReportPorts } from './report/ports';
  *
  *  - The product's PUBLISHED versions are listed (`GET /api/products/<id>/versions`, shared cache with `useVersions`).
  *  - The default baseline is the legacy rule (`pickPriorVersion`): the highest published version strictly below the version the working report was
- *    loaded from (`ctx.loaded.version`, the SYSTEM version; `meta.reportVersion` is the typed form value and says nothing about it). A report that
- *    was not loaded from a version has no default (the user may still pick one).
+ *    loaded from (`ctx.loaded.version`, the SYSTEM version; `meta.reportVersion` is the typed form value and says nothing about it). When that rule
+ *    finds nothing (a report not loaded from a version, or loaded from the oldest) the default is the product's LAST published version, unless it is the
+ *    version being edited (user decision 2026-12-07). The user may still pick another one or "no comparison".
  *  - The picked baseline (`baselineVersion`) overrides the default for the preview only: a version string, `'none'` (no comparison), or undefined
  *    (the default). A version that is not a published one of this product is ignored.
  *  - The baseline snapshot is diffed against the WORKING findings (`diffFindings`: by id, severity-only changes); the zombies use the legacy
@@ -144,7 +145,15 @@ export function useBaselineCompare(productId: string | null | undefined, baselin
   const list = useApiQuery({ queryKey: qk.versions.list(product), queryFn: ({ signal }) => listVersions(product, signal), enabled: live && !!product });
   const published = useMemo<PublishedVersion[]>(() => (list.data && product ? adaptVersions(product, list.data).filter((v) => v.status === 'published').map((v) => ({ version: v.version, risk: v.risk })) : []), [list.data, product]);
 
-  const defaultBaseline = useMemo(() => (currentVersion ? pickPriorVersion(published.map((p) => ({ version: p.version, status: 'published' })), currentVersion) : null), [published, currentVersion]);
+  const defaultBaseline = useMemo(() => {
+    const rows = published.map((p) => ({ version: p.version, status: 'published' }));
+    // The legacy rule first (the highest published version below the loaded one); otherwise (a report that was not loaded from a version, or one
+    // loaded from the oldest) the product's LAST published version, unless that is the very version being edited (user decision 2026-12-07).
+    const prior = currentVersion ? pickPriorVersion(rows, currentVersion) : null;
+    if (prior) return prior;
+    const last = pickPriorVersion(rows, '9999.9999');
+    return last && last !== currentVersion ? last : null;
+  }, [published, currentVersion]);
   const isPublished = (v: string | null | undefined): v is string => !!v && published.some((p) => p.version === v);
   const explicitNone = baselineVersion === NO_BASELINE;
   const baseline = explicitNone ? null : isPublished(baselineVersion) ? baselineVersion : defaultBaseline;

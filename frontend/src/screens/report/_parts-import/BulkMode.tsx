@@ -80,22 +80,12 @@ export function BulkMode({ startDone = false }: { startDone?: boolean }) {
     run.start(chosen, wiz.scope, { keep: retry });
   };
 
-  const begin = async () => {
-    setModeOpen(false);
-    if (importMode === 'fresh') {
-      const ok = await confirm({
-        danger: true,
-        title: t('scr.report-wiz-import.bulk.fresh.confirmTitle'),
-        message: [t('scr.report-wiz-import.bulk.fresh.confirmBody', { count: n(findingCount) }), { list: [t('scr.report-wiz-import.bulk.fresh.l1'), t('scr.report-wiz-import.bulk.fresh.l2')] }],
-        confirmLabel: t('scr.report-wiz-import.bulk.fresh.confirmYes'),
-      });
-      if (!ok) return;
-    }
+  /** Step 1 ("Import from Wiz"): only fetches. Nothing in the report is touched, so no keep / erase question here (that is asked by step 2). */
+  const begin = () =>
     startRun(
       bulkTypes.filter((x) => selectedTypes.has(x.id)).map((x) => x.id),
       false,
     );
-  };
 
   /* ---------------------------------------------------------------- what the run found, as rows */
   const rules = wiz.rules.status === 'ready' ? wiz.rules.rules : NO_RULES;
@@ -139,26 +129,75 @@ export function BulkMode({ startDone = false }: { startDone?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to the run only; the translators and the page contract are read at that moment
   }, [rs]);
 
-  const importSelected = async () => {
-    const perType = orderedTypes
-      .map((id) => ({ id, count: importable.filter((r) => r.typeId === id).length }))
-      .filter((x) => x.count > 0)
-      .map((x) => `${label(x.id)}: ${n(x.count)}`);
-    const ok = await confirm({
-      title: tp('scr.report-wiz-import.bulk.confirm.title', importable.length),
-      message: [
-        importMode === 'fresh' ? t('scr.report-wiz-import.bulk.confirm.bodyFresh') : t('scr.report-wiz-import.bulk.confirm.bodyKeep', { count: n(findingCount) }),
-        { list: perType },
-        failedTypes.length > 0 ? t('scr.report-wiz-import.bulk.confirm.partial', { failed: n(failedTypes.length) }) : t('scr.report-wiz-import.bulk.confirm.filters'),
-      ],
-      confirmLabel: tp('scr.report-wiz-import.results.importSelected', importable.length),
-    });
-    if (!ok) return;
-    const fresh = importMode === 'fresh';
+  /**
+   * Step 2 ("Import findings to the report"): asks how the selection lands (keep what is in the report or erase it first, the latter behind a second danger confirm),
+   * then commits. The question lives here, not before the fetch, because only this step changes the report. An empty report has nothing to keep or erase: no radio.
+   */
+  const perTypeLines = orderedTypes
+    .map((id) => ({ id, count: importable.filter((r) => r.typeId === id).length }))
+    .filter((x) => x.count > 0)
+    .map((x) => `${label(x.id)}: ${n(x.count)}`);
+
+  const commitImport = async () => {
+    setModeOpen(false);
+    const fresh = importMode === 'fresh' && findingCount > 0;
+    if (fresh) {
+      const ok = await confirm({
+        danger: true,
+        title: t('scr.report-wiz-import.bulk.fresh.confirmTitle'),
+        message: [t('scr.report-wiz-import.bulk.fresh.confirmBody', { count: n(findingCount) }), { list: [t('scr.report-wiz-import.bulk.fresh.l1'), t('scr.report-wiz-import.bulk.fresh.l2')] }],
+        confirmLabel: t('scr.report-wiz-import.bulk.fresh.confirmYes'),
+      });
+      if (!ok) return;
+    }
     const committed = await wiz.importRows(importable, { source: 'bulk', replaceAll: fresh, partialRun: failedTypes.length > 0, failedTypes, complete: failedTypes.length === 0, seen: allItems });
     // A start-fresh import replaces the report ONCE: every later import of the same results adds to what is there.
     if (committed && fresh) setImportMode('keep');
   };
+
+  const importDialog = (
+    <Dialog
+      open={modeOpen}
+      onOpenChange={setModeOpen}
+      title={tp('scr.report-wiz-import.bulk.confirm.title', importable.length)}
+      description={findingCount > 0 ? t('scr.report-wiz-import.bulk.mode.description', { count: n(findingCount) }) : undefined}
+      footer={
+        <>
+          <Button variant={importMode === 'fresh' && findingCount > 0 ? 'danger' : 'primary'} onClick={() => void commitImport()}>
+            {importMode === 'fresh' && findingCount > 0 ? t('scr.report-wiz-import.bulk.mode.continueFresh') : tp('scr.report-wiz-import.results.importSelected', importable.length)}
+          </Button>
+          <Button variant="ghost" onClick={() => setModeOpen(false)}>
+            {t('common.cancel')}
+          </Button>
+        </>
+      }
+    >
+      {findingCount > 0 && (
+        <RadioGroup
+          aria-label={t('scr.report-wiz-import.bulk.mode.title')}
+          value={importMode}
+          onValueChange={(v) => setImportMode(v as ImportMode)}
+          options={[
+            { value: 'keep', label: t('scr.report-wiz-import.bulk.mode.keep'), description: t('scr.report-wiz-import.bulk.mode.keepHint') },
+            { value: 'fresh', label: t('scr.report-wiz-import.bulk.mode.fresh'), description: t('scr.report-wiz-import.bulk.mode.freshHint') },
+          ]}
+        />
+      )}
+      {importMode === 'fresh' && findingCount > 0 && (
+        <Banner tone="danger" className="mt-4">
+          {t('scr.report-wiz-import.bulk.mode.freshWarn')}
+        </Banner>
+      )}
+      <ul className="mt-4 list-disc ps-5 text-sm text-body">
+        {perTypeLines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <p className="mt-3 text-sm text-muted">
+        {failedTypes.length > 0 ? t('scr.report-wiz-import.bulk.confirm.partial', { failed: n(failedTypes.length) }) : t('scr.report-wiz-import.bulk.confirm.filters')}
+      </p>
+    </Dialog>
+  );
 
   /* ---------------------------------------------------------------- idle: setup */
   if (rs.phase === 'idle') {
@@ -201,7 +240,7 @@ export function BulkMode({ startDone = false }: { startDone?: boolean }) {
               <dd className={cx('truncate font-semibold', scopeName === '' ? 'text-danger' : 'text-heading')}>{scopeName === '' ? t('scr.report-wiz-import.bulk.run.noScope') : scopeName}</dd>
             </div>
           </dl>
-          <Button variant="primary" size="lg" fullWidth disabled={runDisabled} iconStart={<Glyph name="play" size={15} />} onClick={() => setModeOpen(true)}>
+          <Button variant="primary" size="lg" fullWidth disabled={runDisabled} iconStart={<Glyph name="play" size={15} />} onClick={begin}>
             {t('scr.report-wiz-import.bulk.run.start')}
           </Button>
           {!wiz.canWrite && <p className="text-xs text-muted">{t('scr.report-wiz-import.viewerNote')}</p>}
@@ -209,38 +248,6 @@ export function BulkMode({ startDone = false }: { startDone?: boolean }) {
           {wiz.canWrite && wiz.connected && selectedTypes.size === 0 && <p className="text-xs text-danger">{t('scr.report-wiz-import.bulk.run.noTypes')}</p>}
           {wiz.canWrite && wiz.connected && scopeName === '' && <p className="text-xs text-danger" data-testid="bulk-needs-scope">{t('scr.report-wiz-import.bulk.run.needScope')}</p>}
         </Card>
-
-        <Dialog
-          open={modeOpen}
-          onOpenChange={setModeOpen}
-          title={t('scr.report-wiz-import.bulk.mode.title')}
-          description={t('scr.report-wiz-import.bulk.mode.description', { count: n(findingCount) })}
-          footer={
-            <>
-              <Button variant={importMode === 'fresh' ? 'danger' : 'primary'} onClick={() => void begin()}>
-                {importMode === 'fresh' ? t('scr.report-wiz-import.bulk.mode.continueFresh') : t('scr.report-wiz-import.bulk.mode.continueKeep')}
-              </Button>
-              <Button variant="ghost" onClick={() => setModeOpen(false)}>
-                {t('common.cancel')}
-              </Button>
-            </>
-          }
-        >
-          <RadioGroup
-            aria-label={t('scr.report-wiz-import.bulk.mode.title')}
-            value={importMode}
-            onValueChange={(v) => setImportMode(v as ImportMode)}
-            options={[
-              { value: 'keep', label: t('scr.report-wiz-import.bulk.mode.keep'), description: t('scr.report-wiz-import.bulk.mode.keepHint') },
-              { value: 'fresh', label: t('scr.report-wiz-import.bulk.mode.fresh'), description: t('scr.report-wiz-import.bulk.mode.freshHint') },
-            ]}
-          />
-          {importMode === 'fresh' && (
-            <Banner tone="danger" className="mt-4">
-              {t('scr.report-wiz-import.bulk.mode.freshWarn')}
-            </Banner>
-          )}
-        </Dialog>
       </div>
     );
   }
@@ -313,6 +320,7 @@ export function BulkMode({ startDone = false }: { startDone?: boolean }) {
   const noResults = allRows.length === 0 && failedTypes.length === 0;
   return (
     <div className="flex flex-col gap-4" data-testid="bulk-results">
+      {importDialog}
       {rs.stopped && (
         <Banner tone={rs.stopped.kind === 'cancelled' ? 'info' : 'danger'} title={rs.stopped.kind === 'cancelled' ? t('scr.report-wiz-b.stopped.cancelledTitle') : t('scr.report-wiz-b.stopped.errorTitle')}>
           <span data-testid="bulk-stopped">
@@ -380,7 +388,7 @@ export function BulkMode({ startDone = false }: { startDone?: boolean }) {
           <Button size="sm" onClick={() => setPicked(new Set())}>
             {t('scr.report-wiz-import.bulk.results.selectNone')}
           </Button>
-          <Button variant="primary" disabled={!wiz.canWrite || !wiz.connected || !gate.ok || importable.length === 0} onClick={() => void importSelected()}>
+          <Button variant="primary" disabled={!wiz.canWrite || !wiz.connected || !gate.ok || importable.length === 0} onClick={() => setModeOpen(true)}>
             {importable.length === 0 ? t('scr.report-wiz-import.results.importNone') : tp('scr.report-wiz-import.results.importSelected', importable.length)}
           </Button>
           <Button size="sm" variant="ghost" iconStart={<Glyph name="refresh" size={15} />} onClick={() => run.reset()}>

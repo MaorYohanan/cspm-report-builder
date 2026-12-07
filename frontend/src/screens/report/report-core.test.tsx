@@ -393,17 +393,18 @@ describe('Add / edit slide-over', () => {
 });
 
 describe('Details', () => {
-  it('shows the two missing fields and the cover preview follows the input', async () => {
+  it('shows the one missing field (the optional branding group never warns) and the cover preview follows the input', async () => {
     const { user } = setup('/mock/report/details', 'he', { cspm2_rail_details: 'open' });
-    // Two empty fields: a marker beside each label, and ONE readiness line in the report card (no separate completeness card).
-    expect(await screen.findAllByTestId('missing-mark')).toHaveLength(2);
+    // One empty required field: a marker beside its label, and ONE readiness line in the report card (no separate completeness card).
+    // The branding group (footer, cover note) is empty-able: no marker and no warning.
+    expect(await screen.findAllByTestId('missing-mark')).toHaveLength(1);
     const card = screen.getByTestId('report-card');
-    expect(within(card).getByText(T('scr.report-review.check.detailsMissing', { count: 2 }))).toBeInTheDocument();
+    expect(within(card).getByText(T('scr.report-review.check.detailsMissing', { count: 1 }))).toBeInTheDocument();
     const org = screen.getByRole('textbox', { name: new RegExp(T('scr.report-details.field.organization')) });
     await user.type(org, 'משרד בדיקה');
     expect(screen.getByTestId('cover-preview')).toHaveTextContent('משרד בדיקה');
-    expect(screen.getAllByTestId('missing-mark')).toHaveLength(1);
-    expect(within(card).getByText(T('scr.report-review.check.detailsMissing', { count: 1 }))).toBeInTheDocument();
+    expect(screen.queryAllByTestId('missing-mark')).toHaveLength(0);
+    expect(within(card).queryByText(T('scr.report-review.check.detailsMissing', { count: 1 }))).toBeNull();
   });
 
   it('new report is a danger confirm that lists what is lost', async () => {
@@ -478,7 +479,7 @@ describe('pure helpers', () => {
   });
 
   it('completeness counts the two missing details and the checklist reacts to approval', () => {
-    expect(completeness(initialDetails()).missing.map((m) => m.key)).toEqual(['organization', 'coverNote']);
+    expect(completeness(initialDetails()).missing.map((m) => m.key)).toEqual(['organization']);
     const input: ReadinessInput = { findings: FINDINGS, detailsMissing: [], unmatched: 0, duplicates: 0, summaryPresent: true, summaryApproved: false, topicsCount: 3, baselineChosen: true, criticalWithoutOwner: 0, staleMemory: 0, tempReviewed: true };
     expect(computeReadiness(input).items.find((c) => c.id === 'drafts')?.severity).toBe('warning');
     expect(computeReadiness({ ...input, summaryApproved: true }).items.find((c) => c.id === 'drafts')?.severity).toBe('ok');

@@ -110,12 +110,14 @@ describe('LIVE Baseline card: states', () => {
     expect(await screen.findByTestId('baseline-stats')).toBeInTheDocument();
   });
 
-  it('not loaded from a version: no suggestion, the explanation; "none" shows the no-comparison note', async () => {
+  it('not loaded from a version: the product\'s last published version is the default baseline (user decision 2026-12-07), so the comparison is shown at once', async () => {
     api = installFetchMock([listRoute([row('1.0', 'published')]), detailRoute('1.0', BASE), replay('health.ai-on'), meEditor()]);
     seed(WORK, null);
     open();
-    expect(await screen.findByText(T('scr.report-live-p7.baseline.noVersion'))).toBeInTheDocument();
-    expect(screen.queryByText(T('scr.report-live-p7.baseline.useSuggestedHint'))).toBeNull();
+    expect(await screen.findByTestId('baseline-stats')).toBeInTheDocument();
+    expect(screen.queryByText(T('scr.report-live-p7.baseline.noVersion'))).toBeNull();
+    // it is offered like any suggested baseline (the picker already shows it; "use it" confirms it)
+    expect(screen.getByText(T('scr.report-live-p7.baseline.useSuggestedHint'))).toBeInTheDocument();
   });
 });
 

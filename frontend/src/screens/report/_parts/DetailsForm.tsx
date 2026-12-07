@@ -208,10 +208,10 @@ export function DetailsForm({ v, set, touch, errors, missing, ro, today, live }:
       </Group>
 
       <Group title={t('scr.report-details.group.branding')} description={t('scr.report-details.group.brandingHint')}>
-        <Field id={FIELD_IDS.footer} label={mark('footer', t('scr.report-details.field.footer'))} required error={err('footer')} hint={t('scr.report-details.field.footerHint', { count: n(v.footer.length) })} className={FORM_SPAN_FULL}>
+        <Field id={FIELD_IDS.footer} label={t('scr.report-details.field.footer')} hint={t('scr.report-details.field.footerHint', { count: n(v.footer.length) })} className={FORM_SPAN_FULL}>
           <Input value={v.footer} readOnly={ro} onChange={(e) => set({ footer: e.target.value })} onBlur={() => touch('footer')} dir="auto" />
         </Field>
-        <Field id={FIELD_IDS.coverNote} label={mark('coverNote', t('scr.report-details.field.coverNote'))} hint={t('scr.report-details.field.coverNoteHint')} className={FORM_SPAN_FULL}>
+        <Field id={FIELD_IDS.coverNote} label={t('scr.report-details.field.coverNote')} hint={t('scr.report-details.field.coverNoteHint')} className={FORM_SPAN_FULL}>
           <Textarea rows={3} value={v.coverNote} readOnly={ro} maxLength={300} showCounter onChange={(e) => set({ coverNote: e.target.value })} dir="auto" />
         </Field>
         <div className="flex min-w-0 flex-col gap-1.5" data-testid="language-readonly">

@@ -34,7 +34,7 @@ async function typeScope(user: UserEvent, T: T, text = 'acme-prod'): Promise<voi
   await user.type(input, `${text}{Enter}`);
 }
 
-/** Ticks every scoped type, types the subscription and opens the "how to land" dialog of a bulk run. */
+/** Ticks every scoped type, types the subscription and starts the fetch ("Import from Wiz"): it asks nothing, the report is not touched until the second step. */
 async function runBulk(url = PATH, lang: 'he' | 'en' = 'he') {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const ctx = mountScreen(url, lang, (ms) => vi.advanceTimersByTime(ms));
@@ -42,14 +42,12 @@ async function runBulk(url = PATH, lang: 'he' | 'en' = 'he') {
   await user.click(await screen.findByRole('button', { name: T('scr.report-wiz-import.types.all') }));
   await typeScope(user, T);
   await user.click(screen.getByRole('button', { name: T('scr.report-wiz-import.bulk.run.start') }));
-  const dialog = await screen.findByRole('dialog');
-  return { ...ctx, dialog, advance: stepTime };
+  return { ...ctx, advance: stepTime };
 }
 
-/** Starts the run with "keep existing" and waits for the result cards. */
+/** Runs the fetch and waits for the result cards. */
 async function bulkResults(url = PATH, lang: 'he' | 'en' = 'he') {
   const ctx = await runBulk(url, lang);
-  await ctx.user.click(within(ctx.dialog).getByRole('button', { name: ctx.T('scr.report-wiz-import.bulk.mode.continueKeep') }));
   await ctx.advance(9000);
   const results = await screen.findByTestId('bulk-results');
   return { ...ctx, results };
@@ -215,21 +213,26 @@ describe('wiz import: bulk', () => {
     expect(row).toHaveTextContent(T('scr.report-wiz-import.bulk.builtin.always'));
   });
 
-  it('start fresh needs a second, danger confirmation; cancelling it starts nothing', async () => {
-    const { user, T, dialog } = await runBulk();
+  it('start fresh is asked at the SECOND step (import to the report), behind a second danger confirm; cancelling it imports nothing and keeps the report', async () => {
+    const { user, T, results } = await bulkResults();
+    const before = mockReportDoc.getState().findings.length;
+    await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
+    await user.click(within(results).getByRole('button', { name: /^ייבא ממצאים לדוח \(\d+\)$/ }));
+    const dialog = await screen.findByRole('dialog', { name: /^לייבא \d+ ממצאים שנבחרו\?$/ });
     await user.click(within(dialog).getByRole('radio', { name: new RegExp(T('scr.report-wiz-import.bulk.mode.fresh')) }));
     await user.click(within(dialog).getByRole('button', { name: T('scr.report-wiz-import.bulk.mode.continueFresh') }));
     const alertDialog = await screen.findByRole('alertdialog');
     expect(within(alertDialog).getByText(T('scr.report-wiz-import.bulk.fresh.confirmTitle'))).toBeInTheDocument();
     await user.click(within(alertDialog).getByRole('button', { name: T('common.cancel') }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(screen.queryByTestId('bulk-running')).toBeNull();
-    expect(screen.getByRole('button', { name: T('scr.report-wiz-import.bulk.run.start') })).toBeInTheDocument();
+    expect(screen.queryByTestId('enrich-card')).toBeNull();
+    expect(mockReportDoc.getState().findings.length).toBe(before);
   });
 
-  it('keep existing starts the run straight away, with progress per type', async () => {
-    const { user, T, dialog, advance } = await runBulk();
-    await user.click(within(dialog).getByRole('button', { name: T('scr.report-wiz-import.bulk.mode.continueKeep') }));
+  it('the fetch ("Import from Wiz") starts straight away and asks nothing about the existing findings, with progress per type', async () => {
+    const { advance } = await runBulk();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     await advance(600);
     const running = await screen.findByTestId('bulk-running');
     expect(within(running).getAllByRole('progressbar').length).toBeGreaterThanOrEqual(wizTypesFor('bulk').length - 1);
@@ -272,11 +275,12 @@ describe('wiz import: bulk', () => {
   it('importing asks "N selected" first; cancelling imports nothing', async () => {
     const { user, T, results } = await bulkResults('/mock/report/wiz-import', 'en');
     await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
-    await user.click(within(results).getByRole('button', { name: /^Import \d+ findings$/ }));
-    const confirmDialog = await screen.findByRole('alertdialog');
-    expect(within(confirmDialog).getByText(/^Import the \d+ selected findings\?$/)).toBeInTheDocument();
+    await user.click(within(results).getByRole('button', { name: /^Import findings to the report \(\d+\)$/ }));
+    const confirmDialog = await screen.findByRole('dialog', { name: /^Import the \d+ selected findings\?$/ });
+    // the keep / erase question is part of this step
+    expect(within(confirmDialog).getByRole('radio', { name: new RegExp(T('scr.report-wiz-import.bulk.mode.keep')) })).toBeChecked();
     await user.click(within(confirmDialog).getByRole('button', { name: T('common.cancel') }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /selected findings/ })).toBeNull());
     expect(screen.queryByTestId('enrich-card')).toBeNull();
   });
 
@@ -293,8 +297,8 @@ describe('wiz import: bulk', () => {
   it('after a partial run the memory step says it did not mark entries stale', async () => {
     const { user, T, results, advance } = await bulkResults(`${PATH}?bulk=partial`, 'en');
     await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
-    await user.click(within(results).getByRole('button', { name: /^Import \d+ findings$/ }));
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Import \d+ findings$/ }));
+    await user.click(within(results).getByRole('button', { name: /^Import findings to the report \(\d+\)$/ }));
+    await user.click(within(await screen.findByRole('dialog', { name: /^Import the \d+ selected findings\?$/ })).getByRole('button', { name: /^Import findings to the report \(\d+\)$/ }));
     const offer = await screen.findByRole('dialog', { name: T('scr.report-wiz-import.tpl.title') }).catch(() => null);
     if (offer) await user.click(within(offer).getByRole('button', { name: /^Import with \d+ templates?$|^Import without templates$/ }));
     await advance(500);
@@ -304,8 +308,8 @@ describe('wiz import: bulk', () => {
   it('import selected runs the pipeline: the memory summary at once, and AI enrichment only when the user starts it', async () => {
     const { user, T, results, advance } = await bulkResults('/mock/report/wiz-import', 'en');
     await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
-    await user.click(within(results).getByRole('button', { name: /^Import \d+ findings$/ }));
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Import \d+ findings$/ }));
+    await user.click(within(results).getByRole('button', { name: /^Import findings to the report \(\d+\)$/ }));
+    await user.click(within(await screen.findByRole('dialog', { name: /^Import the \d+ selected findings\?$/ })).getByRole('button', { name: /^Import findings to the report \(\d+\)$/ }));
     // a smart-template offer may come first
     const offer = await screen.findByRole('dialog', { name: T('scr.report-wiz-import.tpl.title') }).catch(() => null);
     if (offer) await user.click(within(offer).getByRole('button', { name: /^Import with \d+ templates?$|^Import without templates$/ }));

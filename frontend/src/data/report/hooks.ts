@@ -124,8 +124,7 @@ const REQUIRED_DETAILS: ReadonlyArray<{ key: string; label: MessageKey; ok: (m: 
   { key: 'scanFrom', label: 'scr.report-details.field.scanFrom', ok: (m) => m.range.split(' - ')[0]?.trim() !== '' },
   { key: 'scanTo', label: 'scr.report-details.field.scanTo', ok: (m) => (m.range.split(' - ')[1] ?? '').trim() !== '' },
   { key: 'version', label: 'scr.report-details.field.version', ok: (m) => m.reportVersion.trim() !== '' },
-  { key: 'footer', label: 'scr.report-details.field.footer', ok: (m) => m.footerText.trim() !== '' },
-  { key: 'coverNote', label: 'scr.report-details.field.coverNote', ok: (m) => m.coverNote.trim() !== '' },
+  // Branding (footer, cover note, language, cover image) is optional: never listed as missing.
 ];
 
 /** The inputs `computeReadiness` (screens/_lib/readiness.ts) needs, derived from a document. Pure: package A passes the rest as `extra`. */

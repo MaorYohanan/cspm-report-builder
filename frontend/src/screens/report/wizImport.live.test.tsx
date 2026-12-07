@@ -430,7 +430,7 @@ describe('rules: decision D1 (fail closed) and D2 (flag, do not hide)', () => {
     expect(within(flagged[0] as HTMLElement).getByRole('checkbox')).toBeDisabled();
     expect(within(flagged[0] as HTMLElement).getByText(T('scr.report-wiz-import.exclusion.rule'))).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: T('scr.report-wiz-import.rows.selectAll') }));
-    expect(screen.getByRole('button', { name: 'Import 2 findings' })).toBeEnabled(); // the excluded row is not part of "select all"
+    expect(screen.getByRole('button', { name: 'Import findings to the report (2)' })).toBeEnabled(); // the excluded row is not part of "select all"
     expect(screen.getByTestId('query-exclusion-summary')).toHaveTextContent(T('scr.report-wiz-a.query.flaggedByRules', { count: 1 }));
   });
 
@@ -463,10 +463,10 @@ describe('rules: decision D1 (fail closed) and D2 (flag, do not hide)', () => {
     await screen.findByTestId('query-exclusion-summary');
     await user.click(screen.getByRole('checkbox', { name: T('scr.report-wiz-import.rows.selectAll') }));
     expect(screen.getByTestId('query-rules-blocked')).toHaveTextContent(T('scr.report-wiz-a.rules.blockedFailedBody'));
-    expect(screen.getByRole('button', { name: 'Import 3 findings' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Import findings to the report (3)' })).toBeDisabled();
     await user.click(within(screen.getByText(T('scr.report-wiz-a.rules.blockedFailedTitle')).closest('[role="alert"]') as HTMLElement).getByRole('button', { name: T('scr.state.retry') }));
     await waitFor(() => expect(screen.queryByTestId('query-rules-blocked')).toBeNull());
-    expect(screen.getByRole('button', { name: 'Import 3 findings' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Import findings to the report (3)' })).toBeEnabled();
   });
 
   it('D1: by-id is NOT blocked by a rules failure (it applies no rule at all)', async () => {
@@ -746,17 +746,28 @@ async function startBulk(user: User, opts: { types?: readonly string[] | 'all' |
     await user.click(input);
     await user.type(input, `${opts.scope ?? 'sub-001'}{Enter}`);
   }
+  // "Import from Wiz" only fetches: no keep / erase question here, that belongs to the second step (the import into the report).
   await user.click(screen.getByRole('button', { name: TT('scr.report-wiz-import.bulk.run.start') }));
-  const dialog = await screen.findByRole('dialog');
-  await user.click(within(dialog).getByRole('button', { name: TT('scr.report-wiz-import.bulk.mode.continueKeep') }));
 }
 const bulkResults = () => screen.findByTestId('bulk-results');
-const importButton = /^Import \d+ findings?$/;
-const importBulk = async (user: User) => {
+const importButton = /^Import findings to the report \(\d+\)$/;
+const importDialog = () => screen.findByRole('dialog', { name: /^Import the \d+ selected findings?\?$/ });
+/** The confirm of the second step: keep (default) or, with `fresh`, erase first behind the second danger confirm. */
+const confirmImport = async (user: User, opts: { fresh?: boolean } = {}) => {
+  const dialog = await importDialog();
+  if (opts.fresh) {
+    await user.click(within(dialog).getByRole('radio', { name: new RegExp(T('scr.report-wiz-import.bulk.mode.fresh')) }));
+    await user.click(within(dialog).getByRole('button', { name: T('scr.report-wiz-import.bulk.mode.continueFresh') }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: T('scr.report-wiz-import.bulk.fresh.confirmYes') }));
+  } else {
+    await user.click(within(dialog).getByRole('button', { name: importButton }));
+  }
+};
+const importBulk = async (user: User, opts: { fresh?: boolean } = {}) => {
   const results = await bulkResults();
   await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
   await user.click(within(results).getByRole('button', { name: importButton }));
-  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: importButton }));
+  await confirmImport(user, opts);
 };
 const importQuery = async (user: User, label?: RegExp) => {
   if (label) await pickType(user, label);
@@ -774,17 +785,6 @@ const memoryRoute = (entries: Array<[string, unknown]>): MockRoute => ({ url: '/
 const consumeRoute: MockRoute = { method: 'DELETE', url: '/api/products/product-o/memory/entry', body: { ok: true } };
 const seedExisting = (id = 'CSPM-900', title = 'Existing finding') =>
   liveDoc().append([{ id, title, severity: 'low', category: 'CSPM', description: 'd', impact: 'i', technical: ['Resource: r0'], policies: [], recs: ['r'], priority: '', owner: '', evidence: [], exception: { active: false, reason: '' }, notes: [] }]);
-async function startFresh(user: User) {
-  await user.click(screen.getByRole('checkbox', { name: TYPE_LABEL.issues }));
-  const input = await screen.findByLabelText(T('scr.report-wiz-import.scope.label'));
-  await user.click(input);
-  await user.type(input, 'sub-001{Enter}');
-  await user.click(screen.getByRole('button', { name: T('scr.report-wiz-import.bulk.run.start') }));
-  const dialog = await screen.findByRole('dialog');
-  await user.click(within(dialog).getByRole('radio', { name: new RegExp(T('scr.report-wiz-import.bulk.mode.fresh')) }));
-  await user.click(within(dialog).getByRole('button', { name: T('scr.report-wiz-import.bulk.mode.continueFresh') }));
-  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: T('scr.report-wiz-import.bulk.fresh.confirmYes') }));
-}
 
 /* ------------------------------------------------------------------ bulk run */
 describe('live bulk: the sequential runner', () => {
@@ -914,7 +914,7 @@ describe('live bulk: the sequential runner', () => {
     expect(flagged.map((tr) => tr.getAttribute('data-excluded')).sort()).toEqual(['builtin', 'rule']);
     for (const tr of flagged) expect(within(tr).getByRole('checkbox')).toBeDisabled();
     await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
-    expect(within(results).getByRole('button', { name: 'Import 1 finding' })).toBeEnabled();
+    expect(within(results).getByRole('button', { name: 'Import findings to the report (1)' })).toBeEnabled();
   });
 
   it('decision D1: while the rules failed to load the bulk import is blocked with a retry; the retry unblocks it', async () => {
@@ -1099,10 +1099,10 @@ describe('live import: bulk', () => {
     seedExisting();
     const { user } = setup(BULK, { extra: [bulkOk()] });
     await connected();
-    await startFresh(user);
+    await startBulk(user, { types: ['issues'], scope: 'sub-001' });
     await bulkResults();
     expect(titles()).toEqual(['Existing finding']); // the fetch does not touch the report
-    await importBulk(user);
+    await importBulk(user, { fresh: true });
     await waitFor(() => expect(titles()).not.toContain('Existing finding'));
     expect(titles()).toEqual(['Example finding 001', 'Example finding 002', 'Example finding 003']);
     const backup = JSON.parse(localStorage.getItem(STORAGE_KEYS.backupPrev) ?? '{}') as { findings: Array<{ title: string }> };
@@ -1119,16 +1119,16 @@ describe('live import: bulk', () => {
     seedExisting();
     const { user } = setup(BULK, { extra: [bulkOk()] });
     await connected();
-    await startFresh(user);
+    await startBulk(user, { types: ['issues'], scope: 'sub-001' });
     const results = await bulkResults();
     await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.expandAll') }));
-    for (const [n, expected] of [
-      ['001', ['Example finding 001']],
-      ['002', ['Example finding 001', 'Example finding 002']],
+    for (const [n, expected, fresh] of [
+      ['001', ['Example finding 001'], true],
+      ['002', ['Example finding 001', 'Example finding 002'], false],
     ] as const) {
       await user.click(within(results).getByRole('checkbox', { name: T('scr.report-wiz-import.rows.select', { title: `Example finding ${n}` }) }));
-      await user.click(within(results).getByRole('button', { name: 'Import 1 finding' }));
-      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Import 1 finding' }));
+      await user.click(within(results).getByRole('button', { name: /^Import findings to the report \(1\)$/ }));
+      await confirmImport(user, { fresh });
       await waitFor(() => expect(titles()).toEqual(expected));
     }
   });
@@ -1140,7 +1140,7 @@ describe('live import: bulk', () => {
     const results = await bulkResults();
     await user.click(within(results).getByRole('button', { name: T('scr.report-wiz-import.bulk.results.selectAll') }));
     await user.click(within(results).getByRole('button', { name: importButton }));
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: T('common.cancel') }));
+    await user.click(within(await importDialog()).getByRole('button', { name: T('common.cancel') }));
     expect(liveDoc().findings).toHaveLength(0);
   });
 });
@@ -1418,7 +1418,7 @@ describe('live import: viewer and both languages', () => {
     const importName = escapeRegExp(translatePlural(lang, 'scr.report-wiz-import.results.importSelected', 7));
     await user.click(within(results).getByRole('button', { name: TT('scr.report-wiz-import.bulk.results.selectAll') }));
     await user.click(within(results).getByRole('button', { name: importName }));
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: importName }));
+    await user.click(within(await screen.findByRole('dialog', { name: escapeRegExp(translatePlural(lang, 'scr.report-wiz-import.bulk.confirm.title', 7)) })).getByRole('button', { name: importName }));
     // secrets, excessive access and end of life fit a smart template: the offer comes first, "import without applying templates"
     const offer = await screen.findByRole('dialog', { name: TT('scr.report-wiz-import.tpl.title') });
     await user.click(within(offer).getByRole('button', { name: TT('scr.report-wiz-import.tpl.skip') }));

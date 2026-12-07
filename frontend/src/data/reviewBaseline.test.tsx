@@ -129,12 +129,13 @@ describe('the default baseline: the legacy rule (highest PUBLISHED version stric
     expect(result.current.published.map((p) => p.version)).toEqual(['1.0']);
   });
 
-  it('a report not loaded from a version has no default (but the picker can choose one); a report with no product is `noProduct` and sends nothing', async () => {
-    api = installFetchMock([listRoute([{ version: '1.0', status: 'published' }]), detailRoute('1.0', []), healthOn(), meEditor()]);
+  it('a report not loaded from a version defaults to the product\'s LAST published version (user decision 2026-12-07); a report with no product is `noProduct` and sends nothing', async () => {
+    api = installFetchMock([listRoute([{ version: '1.0', status: 'published' }, { version: '1.3', status: 'published' }, { version: '1.4', status: 'draft' }]), detailRoute('1.3', []), detailRoute('1.0', []), healthOn(), meEditor()]);
     seed([finding('A-1', 'Alpha')], null);
     const { result, rerender } = mount();
-    await waitFor(() => expect(result.current.status).toBe('noBaseline'));
-    expect(result.current).toMatchObject({ currentVersion: null, defaultBaseline: null });
+    await ready(result);
+    expect(result.current).toMatchObject({ currentVersion: null, defaultBaseline: '1.3', baseline: '1.3' });
+    // the picker still overrides the default
     rerender({ v: '1.0' });
     await ready(result);
     expect(result.current.baseline).toBe('1.0');

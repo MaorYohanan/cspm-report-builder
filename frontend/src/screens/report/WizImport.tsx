@@ -81,6 +81,19 @@ export function WizImport() {
 
   // "New check" from Products / Overview arrives with ?sub=<account id, name or external id>: a known account becomes a picked scope, anything else stays free text.
   const subParam = search.get('sub');
+
+  // ... and with ?productId=<id>: the report becomes THAT product's report (the product picker of Details, set from the link), so Review, the baseline and
+  // the memory work on the product. Only when it cannot take something away: the report has no product yet, or it is still empty.
+  const productParam = search.get('productId');
+  useEffect(() => {
+    if (!live || !canWrite || !productParam) return;
+    const doc = reportStore.getState();
+    doc.hydrate();
+    const { ctx, findings } = reportStore.getState();
+    if (ctx.productId === productParam) return;
+    if (!ctx.productId || findings.length === 0) doc.setCtx({ productId: productParam });
+  }, [live, canWrite, productParam, reportStore]);
+
   const [scope, setScopeState] = useState<WizScope | null>(() => scopeFromParam(subParam, accounts));
   const [subMatched, setSubMatched] = useState(accounts !== null);
   const [resolved, setResolvedState] = useState<WizResolvedSubscription | null>(null);

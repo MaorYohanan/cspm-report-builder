@@ -7,7 +7,7 @@
   "scr.report-details.group.branding": "מיתוג ושפה",
   "scr.report-details.group.brandingHint": "כותרת תחתונה, הערת שער, שפת הדוח ותמונת שער.",
   "scr.report-details.field.client": "שם הלקוח",
-  "scr.report-details.field.subscriptions": "מזהי מנויים או פרויקטים",
+  "scr.report-details.field.subscriptions": "מזהים נסרקים",
   "scr.report-details.field.subscriptionsHint": "הקלידו מזהה ולחצו Enter. אפשר להדביק כמה מזהים מופרדים בפסיק.",
   "scr.report-details.field.add": "הוספה",
   "scr.report-details.field.remove": "הסרה",

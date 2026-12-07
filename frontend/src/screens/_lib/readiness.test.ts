@@ -22,7 +22,7 @@ const PRISTINE: ReadinessInput = {
 describe('computeReadiness (pure)', () => {
   it('pristine report: each step owns its items, counts are weights, Export is not started and nothing blocks', () => {
     const r = computeReadiness(PRISTINE);
-    expect(r.steps.details).toMatchObject({ status: 'attention', count: 2, blockers: 0 });
+    expect(r.steps.details).toMatchObject({ status: 'attention', count: 1, blockers: 0 });
     expect(r.steps.findings).toMatchObject({ status: 'attention', count: INITIAL_UNMATCHED + INITIAL_DUPLICATES });
     expect(r.steps.review.status).toBe('attention');
     expect(r.steps.export).toMatchObject({ status: 'todo', count: 0 });

@@ -143,6 +143,6 @@ describe('readinessInputs', () => {
     const r = readinessInputs(liveReportDoc.getState());
     expect(r.findings).toEqual([]);
     expect(r.summaryPresent).toBe(false);
-    expect(r.detailsMissing.map((m) => m.key)).toEqual(['client', 'subscriptions', 'envs', 'consultant', 'team', 'organization', 'scanFrom', 'scanTo', 'footer', 'coverNote']);
+    expect(r.detailsMissing.map((m) => m.key)).toEqual(['client', 'subscriptions', 'envs', 'consultant', 'team', 'organization', 'scanFrom', 'scanTo']);
   });
 });

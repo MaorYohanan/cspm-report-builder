@@ -60,7 +60,7 @@ describe('slim step strip', () => {
     // done check / needs attention with its count / not started: spoken and drawn, never colour-only
     const markers = links.map((l) => l.querySelector('[data-marker]')?.getAttribute('data-marker'));
     expect(markers).toEqual(['attention', 'attention', 'attention', 'current']);
-    expect(links[0]).toHaveTextContent('2 fields missing');
+    expect(links[0]).toHaveTextContent('1 field missing');
     expect(links[1]).toHaveTextContent('7 pending');
     expect(links[2]).toHaveTextContent('One warning');
     expect(links[1]!.querySelector('[data-marker] bdi')).toHaveTextContent('7');
@@ -300,7 +300,7 @@ describe('breadcrumb step menu', () => {
     await user.click(trigger);
     const menu = await screen.findByRole('menu', { name: 'Findings' });
     const items = within(menu).getAllByRole('menuitemradio');
-    expect(items.map((i) => i.textContent)).toEqual(['Details 2 fields missing', 'Findings 7 pending', 'Review One warning', 'Export Not started']);
+    expect(items.map((i) => i.textContent)).toEqual(['Details 1 field missing', 'Findings 7 pending', 'Review One warning', 'Export Not started']);
     expect(items.map((i) => i.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false']);
   });
 
@@ -378,7 +378,7 @@ describe('Overview "continue your report" card uses the same step model', () => 
     const card = (await screen.findByRole('heading', { name: /payments-platform/ })).closest('section') as HTMLElement;
     const steps = within(card).getByRole('list', { name: 'Report steps' });
     const items = within(steps).getAllByRole('listitem');
-    expect(items.map((i) => i.textContent)).toEqual(['Details2 fields missing', 'Findings7 pending', 'ReviewOne warning', 'ExportNot started']);
+    expect(items.map((i) => i.textContent)).toEqual(['Details1 field missing', 'Findings7 pending', 'ReviewOne warning', 'ExportNot started']);
     expect(within(steps).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(PATHS);
   });
 });

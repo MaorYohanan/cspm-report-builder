@@ -56,7 +56,7 @@ export const parseIso = (iso: string): Date => {
 };
 export const today = (): Date => parseIso(TODAY);
 
-/** Details of the current report as the fixtures describe them. Organisation and cover note are intentionally empty (the "2 fields missing" state). */
+/** Details of the current report as the fixtures describe them. The organisation is intentionally empty (the "1 field missing" state); the cover note is optional. */
 export function initialDetails(): DetailsValues {
   return {
     client: REPORT.client,
@@ -119,8 +119,7 @@ export const COMPLETENESS: ReadonlyArray<{ key: FieldKey; label: MessageKey; ok:
   { key: 'scanFrom', label: 'scr.report-details.field.scanFrom', ok: (v) => v.scanFrom !== null },
   { key: 'scanTo', label: 'scr.report-details.field.scanTo', ok: (v) => v.scanTo !== null },
   { key: 'version', label: 'scr.report-details.field.version', ok: (v) => filled(v.version) },
-  { key: 'footer', label: 'scr.report-details.field.footer', ok: (v) => filled(v.footer) },
-  { key: 'coverNote', label: 'scr.report-details.field.coverNote', ok: (v) => filled(v.coverNote) },
+  // The branding group (footer text, cover note, language, cover image) is optional: it is never listed as missing and never warns (user decision 2026-12-07).
 ];
 
 export function completeness(v: DetailsValues): { total: number; done: number; missing: Array<{ key: FieldKey; label: MessageKey }> } {
@@ -151,7 +150,6 @@ export function validateDetails(v: DetailsValues, touched: ReadonlySet<FieldKey>
   req('team', filled(v.team));
   req('organization', filled(v.organization));
   req('version', filled(v.version));
-  req('footer', filled(v.footer));
   req('reportDate', v.reportDate !== null);
   req('scanFrom', v.scanFrom !== null);
   req('scanTo', v.scanTo !== null);

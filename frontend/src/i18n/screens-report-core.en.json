@@ -7,7 +7,7 @@
   "scr.report-details.group.branding": "Branding and language",
   "scr.report-details.group.brandingHint": "Footer, cover note, report language and cover image.",
   "scr.report-details.field.client": "Client name",
-  "scr.report-details.field.subscriptions": "Subscription or project IDs",
+  "scr.report-details.field.subscriptions": "Scanned IDs",
   "scr.report-details.field.subscriptionsHint": "Type an ID and press Enter. You can paste several IDs separated by commas.",
   "scr.report-details.field.add": "Add",
   "scr.report-details.field.remove": "Remove",
