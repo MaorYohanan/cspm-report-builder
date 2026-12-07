@@ -239,7 +239,7 @@ class PDFService:
     <div style="width:100%;box-sizing:border-box;padding:0 15mm;font-family:Arial;font-size:10px;">
       <div style="border-top:1px solid #cbd5e1;margin-bottom:6px;"></div>
       <div style="display:flex;justify-content:space-between;align-items:center;color:#64748b;">
-        <div>{footer_text}</div>
+        <div dir="auto">{footer_text}</div>
         <div>תאריך הדו״ח: {report_date}</div>
         <div>עמוד <span class="pageNumber"></span> מתוך <span class="totalPages"></span></div>
       </div>
