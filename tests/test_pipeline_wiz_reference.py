@@ -156,7 +156,7 @@ def test_consolidated_secr_gets_the_reference_with_ids_name_case_and_accounts_fr
     assert _filters(last)["cloudAccount"] == {"equals": ["acct-node-A"]}
     assert _filters(last)["name"] == {"equals": ["Private Key in Scripts and Code"]}        # original case
     assert "Private+Key+in+Scripts+and+Code" in last
-    assert f["technical"][-2].startswith("Path:")                                          # after every other line
+    assert f["technical"][-3].startswith("Path:") and f["technical"][-2].startswith("Subscription: ")   # the Reference stays the last line (the subscription line, item a 2026-12-07, goes before it)
     expect = build_wiz_reference("secretInstances", [
         {"name": n["name"], "resource": {"id": n["resource"]["id"]}} for n in nodes], {"subscriptionExternalIds": ["acct-node-A"]})
     assert last == "Reference: " + expect

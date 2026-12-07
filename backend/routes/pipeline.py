@@ -242,6 +242,8 @@ _SEV_MAP = {
     "CRITICAL": "critical", "HIGH": "high", "MEDIUM": "medium",
     "LOW": "low", "INFORMATIONAL": "info", "INFO": "info", "NONE": "info",
 }
+_SUBSCRIPTION_LINE = re.compile(r"^(Subscriptions?|Account|Cloud Account):", re.IGNORECASE)
+
 _SEV_LABELS = {
     "critical": "קריטי", "high": "גבוה", "medium": "בינוני",
     "low": "נמוך", "info": "מידע",
@@ -825,6 +827,16 @@ def _transform_finding(f: dict, cat_counters: dict, ext_ids_by_name: dict | None
     # single _sourceSubscription; a merged finding keeps the first name there and
     # lists every contributor in _sourceSubscriptions (one memory entry each).
     contributing = _contributing_subscriptions(f)
+    # User request 2026-12-07 (item a): every finding names the subscription(s) it was scanned for in its technical details (network exposure and
+    # secret nodes carry no account of their own). Same rule as the browser import (frontend/src/lib/wiz/pipeline.ts `ensureSubscription`):
+    # nothing is added when a Subscription(s): / Account: / Cloud Account: line exists; the line goes before a trailing "Reference:" link.
+    if contributing and not any(_SUBSCRIPTION_LINE.match(str(line)) for line in technical):
+        label = "Subscriptions" if len(contributing) > 1 else "Subscription"
+        sub_line = f"{label}: {', '.join(contributing)}"
+        if technical and str(technical[-1]).startswith("Reference:"):
+            technical.insert(len(technical) - 1, sub_line)
+        else:
+            technical.append(sub_line)
     provenance: dict = {}
     if contributing:
         provenance["_pipelineScan"] = True  # BL-31: lets the editor clear sibling memory entries

@@ -226,3 +226,39 @@ class TestCategoryCounters:
         )
         assert r1["id"] == "HSPM-001"
         assert r2["id"] == "CSPM-001"
+
+
+# ---------------------------------------------------------------------------
+# user request 2026-12-07 (item a): every finding names the subscription it was scanned for
+# ---------------------------------------------------------------------------
+
+class TestSubscriptionLine:
+    def test_network_exposure_gets_a_subscription_line_and_owner(self):
+        node = {"queryType": "networkExposures", "id": "n1", "exposedEntity": {"name": "vm-1", "type": "VIRTUAL_MACHINE"},
+                "sourceIpRange": "0.0.0.0/0", "_sourceSubscription": "sub-acme"}
+        result = _tf(node)
+        assert result["technical"][-1] == "Subscription: sub-acme"
+        assert result["owner"] == "sub-acme"
+
+    def test_secret_gets_the_line_before_a_trailing_reference(self):
+        node = {"queryType": "secretInstances", "id": "s1", "name": "key", "resource": {"name": "bucket-1"},
+                "_sourceSubscription": "sub-acme"}
+        result = _transform_finding(node, {})
+        assert "Subscription: sub-acme" in result["technical"]
+        assert result["owner"] == "sub-acme"
+
+    def test_several_contributing_subscriptions_use_the_plural_label(self):
+        node = {"queryType": "networkExposures", "id": "n1", "exposedEntity": {"name": "vm-1"},
+                "_sourceSubscription": "sub-a", "_subscriptions": ["sub-a", "sub-b"]}
+        assert _tf(node)["technical"][-1] == "Subscriptions: sub-a, sub-b"
+
+    def test_a_finding_that_already_has_an_account_line_is_left_alone(self):
+        node = {"queryType": "excessiveAccessFindings", "id": "e1", "principal": {"cloudAccount": {"name": "acct-1"}},
+                "_sourceSubscription": "sub-acme"}
+        technical = _tf(node)["technical"]
+        assert "Account: acct-1" in technical
+        assert not any(line.startswith("Subscription") for line in technical)
+
+    def test_no_subscription_no_invented_line(self):
+        node = {"queryType": "networkExposures", "id": "n1", "exposedEntity": {"name": "vm-1"}}
+        assert not any(line.startswith("Subscription") for line in _tf(node)["technical"])
