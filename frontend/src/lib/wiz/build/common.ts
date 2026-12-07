@@ -138,6 +138,27 @@ export function principalTechLines(name: unknown): string[] {
   return lines;
 }
 
+/**
+ * The role / policy an excessive-access finding is about (user report 2026-12-07: "GCP excessive access for group ..." showed no role). The Wiz query has
+ * no structured field for it; it is written in the finding's DESCRIPTION between backticks right after the word role / policy (English: "has the policy
+ * `X` attached", Hebrew: "מוקצה כיום התפקיד `X`"). Returns `{label, value}` or null. A backticked value that is the principal itself (the sentence also
+ * names it: "The role `x` has the policy `y`") or an email is skipped.
+ */
+export function eapmRoleFromDescription(description: unknown, principalName: unknown): { label: 'Role' | 'Policy'; value: string } | null {
+  const text = txt(description);
+  if (!text) return null;
+  const principal = txt(principalName).trim().toLowerCase();
+  const re = /(המדיניות|מדיניות|התפקיד|תפקיד\s*ה-?|תפקיד|policy|role)[\s\u200e\u200f:-]*`([^`]+)`/gi;
+  for (const m of text.matchAll(re)) {
+    const value = (m[2] ?? '').trim();
+    const lower = value.toLowerCase();
+    if (!value || value.includes('@') || lower === principal || (principal !== '' && principal.endsWith('/' + lower))) continue;
+    const word = (m[1] ?? '').toLowerCase();
+    return { label: word === 'policy' || word.endsWith('מדיניות') ? 'Policy' : 'Role', value };
+  }
+  return null;
+}
+
 /** The first `Entity:` / `Resource:` / `Principal:` line (NOT `Affected Resources:`, like the legacy merge and consolidation loops), -1 when none. */
 export function entityLineIndex(technical: readonly string[]): number {
   return technical.findIndex((l) => typeof l === 'string' && (l.startsWith('Entity:') || l.startsWith('Resource:') || l.startsWith('Principal:')));

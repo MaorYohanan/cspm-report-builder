@@ -1,7 +1,7 @@
 import type { LegacyFinding } from '../../report/legacy';
 import { mapWiziSeverity } from '../extract';
 import type { WizNode } from '../types';
-import { extractRecommendations, first, idText, newFinding, obj, principalTechLines, pushLine, sevLabel, txt } from './common';
+import { eapmRoleFromDescription, extractRecommendations, first, idText, newFinding, obj, principalTechLines, pushLine, sevLabel, txt } from './common';
 
 /** `importExcessiveAccessFinding` (wizi.js 2981): an EAPM node (excessive permissions). A GCP service account is written as `Principal:` + `Project:`. */
 export function buildExcessiveAccess(node: WizNode): LegacyFinding {
@@ -23,6 +23,8 @@ export function buildExcessiveAccess(node: WizNode): LegacyFinding {
   pushLine(technical, 'Account: ', ca.name);
   for (const l of principalTechLines(ge.name)) technical.push(l);
   pushLine(technical, 'Principal Type: ', ge.type);
+  const role = eapmRoleFromDescription(item.description, ge.name);
+  if (role) technical.push(role.label + ': ' + role.value);
   pushLine(technical, 'Remediation Type: ', item.remediationType);
   const involved = Array.isArray(item.involvedPolicies) ? item.involvedPolicies : [];
   if (involved.length) {

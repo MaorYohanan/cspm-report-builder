@@ -337,6 +337,32 @@ def principal_tech_lines(name) -> list:
     return lines
 
 
+_EAPM_ROLE_RE = re.compile(
+    r"(המדיניות|מדיניות|התפקיד|תפקיד\s*ה-?|תפקיד|policy|role)"
+    r"[\s\u200e\u200f:\-]*`([^`]+)`",
+    re.IGNORECASE,
+)
+
+
+def eapm_role_from_description(description, principal_name):
+    """The role / policy an excessive-access finding is about -> (label, value) or None. Python twin of eapmRoleFromDescription.
+
+    The Wiz query has no structured field for it: it is written in the DESCRIPTION between backticks right after the word role / policy
+    (English "has the policy `X` attached", Hebrew "role `X`"). A backticked value that is the principal itself or an email is skipped.
+    """
+    if not isinstance(description, str) or not description:
+        return None
+    principal = (principal_name or "").strip().lower() if isinstance(principal_name, str) else ""
+    for m in _EAPM_ROLE_RE.finditer(description):
+        value = m.group(2).strip()
+        lower = value.lower()
+        if not value or "@" in value or lower == principal or (principal and principal.endswith("/" + lower)):
+            continue
+        word = m.group(1).lower()
+        return ("Policy" if word == "policy" or word.endswith("מדיניות") else "Role"), value
+    return None
+
+
 def is_unused_google_default_sa_node(item: dict, qt: str) -> bool:
     """True for a raw excessiveAccessFindings node of an unused Google default SA."""
     if qt != "excessiveAccessFindings" or not isinstance(item, dict):

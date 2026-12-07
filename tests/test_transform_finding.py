@@ -262,3 +262,28 @@ class TestSubscriptionLine:
     def test_no_subscription_no_invented_line(self):
         node = {"queryType": "networkExposures", "id": "n1", "exposedEntity": {"name": "vm-1"}}
         assert not any(line.startswith("Subscription") for line in _tf(node)["technical"])
+
+
+class TestEapmRole:
+    """The Wiz query has no structured role field: the role / policy is written in the description between backticks."""
+
+    def _node(self, description, principal="G-Group"):
+        return {"queryType": "excessiveAccessFindings", "id": "e1", "name": "excess", "description": description,
+                "principal": {"graphEntity": {"name": principal, "type": "GROUP"}}}
+
+    def test_english_role_after_the_group(self):
+        technical = _tf(self._node("The group `g@example.com` is currently assigned the role `Compute Instance Admin (v1)`."))["technical"]
+        assert technical == ["Principal: G-Group", "Principal Type: GROUP", "Role: Compute Instance Admin (v1)"]
+
+    def test_hebrew_role_sentence(self):
+        technical = _tf(self._node("לקבוצה `g@example.com` מוקצה כיום התפקיד `Storage Admin`. תפקיד זה כולל הרשאות."))["technical"]
+        assert "Role: Storage Admin" in technical
+
+    def test_aws_policy_skips_the_principal_role(self):
+        technical = _tf(self._node("The role `my-role` currently has the policy `SomePolicy` attached.", principal="my-role"))["technical"]
+        assert "Policy: SomePolicy" in technical
+        assert not any(line.startswith("Role:") for line in technical)
+
+    def test_nothing_recognisable_adds_no_line(self):
+        technical = _tf(self._node("Plain text, no quoted names."))["technical"]
+        assert not any(line.startswith(("Role:", "Policy:")) for line in technical)

@@ -112,7 +112,10 @@ export function formatNumber(lang: Lang, value: number, options?: Intl.NumberFor
 }
 
 export function formatDate(lang: Lang, value: Date | number | string, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }): string {
-  return new Intl.DateTimeFormat(LOCALES[lang], options).format(new Date(value));
+  const d = new Date(value);
+  // An empty or unparsable value (an exception of a live report carries no date) is shown as written, never thrown: a render error blanks the whole screen.
+  if (Number.isNaN(d.getTime())) return typeof value === 'string' ? value : '';
+  return new Intl.DateTimeFormat(LOCALES[lang], options).format(d);
 }
 
 export function formatRelative(lang: Lang, value: number, unit: Intl.RelativeTimeFormatUnit): string {

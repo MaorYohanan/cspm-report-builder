@@ -20,7 +20,7 @@ from backend.services.audit_service import record_event
 from backend.services.auth_service import require_role
 from backend.services.exclude_matching import (
     item_namespace, load_active_matcher, map_category_from_entity as _map_category_from_entity,
-    principal_tech_lines, with_namespace_line,
+    principal_tech_lines, eapm_role_from_description, with_namespace_line,
 )
 from backend.services.priority_defaults import default_priority_for_severity
 from backend.services.memory_matching import MemoryIndex, compute_unmatched, norm, rule_key_for
@@ -629,6 +629,9 @@ def _transform_finding(f: dict, cat_counters: dict, ext_ids_by_name: dict | None
             technical.extend(principal_tech_lines(ge["name"]))
         if ge.get("type"):
             technical.append(f"Principal Type: {ge['type']}")
+        _role = eapm_role_from_description(f.get("description"), ge.get("name"))
+        if _role:
+            technical.append(f"{_role[0]}: {_role[1]}")
         if f.get("remediationType"):
             technical.append(f"Remediation Type: {f['remediationType']}")
         for pol in (f.get("involvedPolicies") or []):

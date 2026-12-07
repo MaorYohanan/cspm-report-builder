@@ -96,6 +96,18 @@ describe('excessive access (importExcessiveAccessFinding = EAPM)', () => {
     const f = build('excessiveAccessFindings', { id: 'e-3', name: 'Excess', involvedPolicies: [{ name: 'P1', type: 'MANAGED' }, 'plain'] });
     expect(f.technical).toEqual(['Involved Policies:', '  • P1 (MANAGED)', '  • plain']);
   });
+  it('writes the role / policy named in the description as a Role: / Policy: line (a GCP group has no other place for it)', () => {
+    const group = build('excessiveAccessFindings', { id: 'e-5', name: 'GCP excessive access for group g@example.com', cloudPlatform: 'GCP', remediationType: 'REPLACE_POLICY', description: 'The group `g@example.com` is currently assigned the role `Compute Instance Admin (v1)`. Replace it.', principal: { graphEntity: { name: 'G-Group', type: 'GROUP' } } });
+    expect(group.technical).toEqual(['Cloud: GCP', 'Principal: G-Group', 'Principal Type: GROUP', 'Role: Compute Instance Admin (v1)', 'Remediation Type: REPLACE_POLICY']);
+    const he = build('excessiveAccessFindings', { id: 'e-6', name: 'x', description: 'לקבוצה `g@example.com` מוקצה כיום התפקיד `Storage Admin`. תפקיד זה כולל הרשאות.', principal: { graphEntity: { name: 'G-Group', type: 'GROUP' } } });
+    expect(he.technical).toContain('Role: Storage Admin');
+    // AWS: the sentence names the role principal first (skipped), the policy is what the finding is about
+    const aws = build('excessiveAccessFindings', { id: 'e-7', name: 'x', description: 'The role `my-role` currently has the policy `SomePolicy` attached.', principal: { graphEntity: { name: 'my-role', type: 'SERVICE_ACCOUNT' } } });
+    expect(aws.technical).toContain('Policy: SomePolicy');
+    expect(aws.technical.some((l) => l.startsWith('Role:'))).toBe(false);
+    // nothing recognisable: no line
+    expect(build('excessiveAccessFindings', { id: 'e-8', name: 'x', description: 'Plain text, no quoted names.', principal: { graphEntity: { name: 'p' } } }).technical).toEqual(['Principal: p']);
+  });
   it('uses the node description (or the title) and its own remediation instructions', () => {
     const f = build('excessiveAccessFindings', { id: 'e-4', name: 'Excess', remediationInstructions: 'Remove the unused permissions from the principal.' });
     expect(f.description).toBe('Excess');

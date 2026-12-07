@@ -3,6 +3,7 @@ import { syncNamespaceLine } from '@legacy/pod-namespace.js';
 import type { LegacyFinding } from '../report/legacy';
 import type { BuildContext, EolAggregate } from './buildApi';
 import {
+  eapmRoleFromDescription,
   entityLineIndex,
   existingListedResources,
   getSecrPaths,
@@ -25,6 +26,28 @@ import type { WizNode, WizQueryTypeId } from './types';
 
 /** `s.split(',').map(trim)` of an owner field (`''` -> no names). */
 const ownerNames = (owner: unknown): string[] => (typeof owner === 'string' && owner ? owner.split(',').map((s) => s.trim()) : []);
+
+/**
+ * EAPM: findings of one title (a group that holds SEVERAL roles gets one Wiz finding per role, all named alike) fold into one finding; each node's role /
+ * policy (written in its description) joins the `Role:` / `Policy:` line instead of being lost. Mutates `target.technical`.
+ */
+function mergeEapmRoles(target: LegacyFinding, nodes: readonly WizNode[]): void {
+  for (const n of nodes) {
+    const item = obj(n);
+    const role = eapmRoleFromDescription(item.description, obj(obj(item.principal).graphEntity).name);
+    if (!role) continue;
+    const prefix = role.label + ': ';
+    const at = target.technical.findIndex((l) => typeof l === 'string' && l.startsWith(prefix));
+    if (at >= 0) {
+      const have = (target.technical[at] ?? '').slice(prefix.length).split(', ');
+      if (!have.includes(role.value)) target.technical[at] = prefix + [...have, role.value].join(', ');
+      continue;
+    }
+    const after = target.technical.findIndex((l) => typeof l === 'string' && l.startsWith('Principal Type:'));
+    const pos = after >= 0 ? after + 1 : entityLineIndex(target.technical) + 1;
+    target.technical.splice(pos, 0, prefix + role.value);
+  }
+}
 
 /**
  * The SECR pre-merge: SECR findings sharing a lower-cased title are folded into the first of them (paths unioned) and the others are consumed.
@@ -106,6 +129,8 @@ export function mergeIntoExisting(target: LegacyFinding, queryType: WizQueryType
       target.technical[at] = prefix + ': ' + allSubscriptions.join(', ');
     }
   }
+
+  if (queryType === 'excessiveAccessFindings') mergeEapmRoles(target, nodes);
 
   // SECR: the paths of the new nodes, and the Wiz secret-findings Reference line extended with their resources / accounts
   if (queryType === 'secretInstances') {

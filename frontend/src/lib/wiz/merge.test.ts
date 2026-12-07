@@ -126,3 +126,15 @@ describe('premergeSecr', () => {
     expect(list[0]?.technical).toEqual(['Affected Paths (2): /a, /b']);
   });
 });
+
+describe('EAPM: one group holding several roles', () => {
+  const roleNode = (role: string): WizNode => ({ id: role, name: 'GCP excessive access for group g@example.com', description: 'The group `g@example.com` is currently assigned the role `' + role + '`.', principal: { graphEntity: { name: 'G-Group', type: 'GROUP' } } });
+  it('the role of every folded finding joins the Role line; a repeated role is not added twice; a finding without one gets the line after Principal Type', () => {
+    const f = finding(['Cloud: GCP', 'Principal: G-Group', 'Principal Type: GROUP', 'Role: Viewer', 'Remediation Type: REPLACE_POLICY']);
+    api.mergeIntoExisting(f, 'excessiveAccessFindings', [roleNode('Editor'), roleNode('Viewer')], ctx);
+    expect(f.technical).toContain('Role: Viewer, Editor');
+    const bare = finding(['Cloud: GCP', 'Principal: G-Group', 'Principal Type: GROUP', 'Remediation Type: REPLACE_POLICY']);
+    api.mergeIntoExisting(bare, 'excessiveAccessFindings', [roleNode('Owner')], ctx);
+    expect(bare.technical).toEqual(['Cloud: GCP', 'Principal: G-Group', 'Principal Type: GROUP', 'Role: Owner', 'Remediation Type: REPLACE_POLICY']);
+  });
+});

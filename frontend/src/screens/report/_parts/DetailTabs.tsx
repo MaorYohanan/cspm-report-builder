@@ -340,7 +340,7 @@ function HistoryRow({ h }: { h: HistoryItem }) {
       <p className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-semibold text-heading">{h.kind === 'restore' ? t('scr.report-findings.exception.restored') : t(KIND_LABEL[h.kind])}</span>
         <span className="text-muted">
-          {h.by} · {date(h.at, { dateStyle: 'medium', timeZone: APP_TIME_ZONE })}
+          {[h.by, h.at ? date(h.at, { dateStyle: 'medium', timeZone: APP_TIME_ZONE }) : ''].filter(Boolean).join(' · ')}
         </span>
       </p>
       {h.reason && (
@@ -384,9 +384,9 @@ export function ExceptionTab({ finding, canWrite, onDismiss, onRestore, onUpdate
         <div className="flex flex-wrap items-center gap-2">
           <StateBadge state={finding.state} />
           <Badge tone="neutral">{t(KIND_LABEL[ex.kind])}</Badge>
-          <span className="text-sm text-muted">
-            {ex.by} · {date(ex.date, { dateStyle: 'medium' })}
-          </span>
+          {(ex.by || ex.date) && (
+            <span className="text-sm text-muted">{[ex.by, ex.date ? date(ex.date, { dateStyle: 'medium' }) : ''].filter(Boolean).join(' · ')}</span>
+          )}
         </div>
         {editing ? (
           <div className="flex flex-col gap-3">
