@@ -16,6 +16,7 @@ import {
   type WizItem,
   type WizNode,
   type WizQueryTypeId,
+  type WizResolvedSubscription,
 } from './types';
 
 /**
@@ -147,6 +148,30 @@ function groupBy<T, K>(list: readonly T[], keyOf: (item: T, index: number) => K)
     else out.set(key, [item]);
   });
   return out;
+}
+
+/** Categories whose built owner is only a resource name (network exposure entity, secret resource): never the owner of a subscription. */
+const OWNER_IS_RESOURCE = new Set(['NEXP', 'SECR']);
+const SUBSCRIPTION_LINE = /^(Subscriptions?|Account|Cloud Account):/i;
+
+/** The name to print: the ONE account the server resolved for the typed subscription, else the typed text. */
+export function subscriptionLabel(typed: string, resolved: WizResolvedSubscription | null): string {
+  const names = (resolved?.names ?? []).map((n) => n.trim()).filter(Boolean);
+  return names.length === 1 ? (names[0] as string) : typed.trim();
+}
+
+/** `ImportInput.ensureSubscription`: see there. Findings that already carry a subscription / account line keep it; nothing is invented without a name. */
+export function ensureSubscription(created: readonly LegacyFinding[], name: string): void {
+  if (!name) return;
+  for (const f of created) {
+    const technical = Array.isArray(f.technical) ? f.technical : [];
+    if (!technical.some((l) => typeof l === 'string' && SUBSCRIPTION_LINE.test(l))) {
+      const line = 'Subscription: ' + name;
+      const at = technical.findIndex((l) => typeof l === 'string' && /^Reference:/i.test(l)); // the Reference line stays the last one
+      f.technical = at < 0 ? [...technical, line] : [...technical.slice(0, at), line, ...technical.slice(at)];
+    }
+    if (!String(f.owner ?? '').trim() || OWNER_IS_RESOURCE.has(f.category)) f.owner = name;
+  }
 }
 
 export function runImport(input: ImportInput, api: BuildApi): ImportRunResult {
@@ -350,6 +375,7 @@ export function runImport(input: ImportInput, api: BuildApi): ImportRunResult {
   if (profile.stampMemoryKeys && ctx.subscription) {
     for (const f of created) if (!f._sourceSubscription) f._sourceSubscription = ctx.subscription;
   }
+  if (input.ensureSubscription) ensureSubscription(created, subscriptionLabel(ctx.subscription, input.resolved));
 
   const updates = live.filter((e) => e.changed && e.clone).map((e) => ({ uid: e.uid, finding: e.clone as LegacyFinding }));
   return { path, replaceAll: false, created, updates, removedUids: [...removed], counts, seenNodes, excluded, keptCount: kept.length };

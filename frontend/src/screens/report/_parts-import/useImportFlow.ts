@@ -191,6 +191,7 @@ export function useImportFlow(args: ImportFlowArgs) {
       subscription,
       resolved: cur.args.resolved,
       complete: !partial,
+      ensureSubscription: true,
       ...(failedTypes.length > 0 ? { failedTypes } : {}),
       ...(opts.seen ? { seen: opts.seen } : {}),
     };

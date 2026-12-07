@@ -124,6 +124,12 @@ export interface ImportInput {
    * (`wiziIssues` / `state.bulkImportResults`), so a remembered entry whose node was fetched but not selected is not called stale. Default: `items`.
    */
   seen?: readonly WizItem[];
+  /**
+   * Additive and OFF by default (the golden tests do not set it; the app does): every CREATED finding of a bulk / query import ends with the subscription it was
+   * imported for. A technical-details `Subscription:` line is added when no `Subscription(s):` / `Account:` line exists, and the owner becomes the subscription
+   * when it is empty or is only a resource name (network exposure, secrets). User request 2026-12-07 (item a).
+   */
+  ensureSubscription?: boolean;
 }
 
 export interface ImportCounts {
