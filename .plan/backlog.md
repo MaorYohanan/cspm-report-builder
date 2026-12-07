@@ -594,3 +594,9 @@ _Source: the smart-templates v4 work (branch `feature/smart-templates-v4`, spec 
 **What:** narrative language parameter for the AI routes, the key-topics body shape, a stable `error_code` on the export/AI routes, and the render-pdf cap counted in bytes like the other export routes (it counts characters today).
 **Why:** Phase 7 decision D15; the new UI works around each of them.
 **Effort:** Small each.
+
+### BL-71 · Rethink how finding severity is calculated (Wiz "Critical" vs the company's view)
+**What:** think through how the report assigns finding severity. Wiz marks some findings Critical that the company does not consider Critical, and today the import passes Wiz's severity through. Open questions: a per-category / per-rule severity override table (like the filter rules), a mapping applied at import, a visible "Wiz said X, report says Y" marker, and how it feeds the risk score and the PDF/summary counts.
+**Why:** requested by the user on 2026-12-07 after the Docker check of the bulk import. Nothing is decided; this is a thinking item, not a task.
+**Notes:** related code is the import builders in `frontend/src/lib/wiz/` and the server pipeline mapper `backend/routes/pipeline.py` (both must stay in parity); the risk score has two numbers today (see BL-68 item 8). Not scheduled; do not start before the user reopens it.
+**Effort:** unknown until the design question is answered (Small if only an override table; Medium if it touches the score).
