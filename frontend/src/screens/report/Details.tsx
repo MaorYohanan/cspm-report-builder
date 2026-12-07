@@ -5,7 +5,7 @@ import { useProductInput } from '../../data/products';
 import { useReadinessInputs, useReportActions, useReportDoc } from '../../data/report/hooks';
 import { useI18n } from '../../i18n';
 import { applyDefaults, clearDefaults, readDefaults, todayDDMMYYYY, writeDefaults } from '../../lib/report/defaults';
-import { productPrefillPatch } from '../../lib/report/productPrefill';
+import { productPrefillPatch, type ProductChoice } from '../../lib/report/productPrefill';
 import { Banner } from '../../kit/data';
 import { Button } from '../../kit/forms';
 import { SaveStatus, type SaveState } from '../../kit/layout';
@@ -187,6 +187,13 @@ function DetailsLive() {
     if (!forProduct || filledFor.current === forProduct || product.status !== 'ready' || !product.data) return;
     filledFor.current = forProduct;
     const facts = product.data;
+    // The answer of the "new check" dialog (`subs` = comma-joined ids, `env` = a stage or 'none'); absent when the link came without the dialog.
+    const subsParam = search.get('subs');
+    const envParam = search.get('env');
+    const chosen: ProductChoice = {
+      ...(subsParam ? { subscriptionIds: subsParam.split(',').map((x) => x.trim()).filter(Boolean) } : {}),
+      ...(envParam ? { env: envParam === 'none' ? '' : envParam } : {}),
+    };
     let applied = false;
     actions.mutate((s) => {
       // Only when it cannot take something away: the report has no product yet, is already this product's, or is still empty.
@@ -194,7 +201,7 @@ function DetailsLive() {
       if (!same && s.ctx.productId && s.findings.length > 0) return;
       const st = localStorageOrNull();
       const saved = st ? readDefaults(st) : null;
-      const patch = productPrefillPatch(s.meta, facts, saved && saved.kind === 'ok' ? saved.defaults : null, todayDDMMYYYY(), !same && !!s.ctx.productId);
+      const patch = productPrefillPatch(s.meta, facts, saved && saved.kind === 'ok' ? saved.defaults : null, todayDDMMYYYY(), !same && !!s.ctx.productId, chosen);
       applied = true;
       return { meta: { ...s.meta, ...patch }, ctx: { ...s.ctx, productId: forProduct } };
     });
@@ -204,9 +211,11 @@ function DetailsLive() {
     setSearch((prev) => {
       const copy = new URLSearchParams(prev);
       copy.delete('forProduct');
+      copy.delete('subs');
+      copy.delete('env');
       return copy;
     }, { replace: true });
-  }, [forProduct, product.status, product.data, actions, setSearch]);
+  }, [forProduct, product.status, product.data, actions, setSearch, search]);
 
   const coverFile = useMemo(() => dataUrlToFile(meta.coverImage), [meta.coverImage]);
   const read = useMemo(() => metaToDetails(meta, ctx, coverFile), [meta, ctx, coverFile]);

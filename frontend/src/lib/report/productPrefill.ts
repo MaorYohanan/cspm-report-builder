@@ -14,6 +14,13 @@ import type { ReportDefaults } from './defaults';
  *  - reportDate        <- today
  * The summary texts and the language of a saved profile are per report and are NOT copied.
  */
+/** What the user answered in the "new check" dialog: it WINS over the product's own data and over what the report holds (they were just asked). */
+export interface ProductChoice {
+  subscriptionIds?: readonly string[];
+  /** One of the four stages, or '' for none. */
+  env?: string;
+}
+
 export interface ProductFacts {
   name: string;
   env: string;
@@ -30,7 +37,7 @@ const empty = (v: string | null | undefined): boolean => (v ?? '').trim() === ''
  * `switching` = the (still empty) report was about ANOTHER product until now: the three product-derived fields are then replaced too,
  * so a previous product's client / subscriptions never stay in this product's report. Everything else only fills what is empty.
  */
-export function productPrefillPatch(meta: DocMeta, product: ProductFacts, defaults: ReportDefaults | null, today: string, switching = false): Partial<DocMeta> {
+export function productPrefillPatch(meta: DocMeta, product: ProductFacts, defaults: ReportDefaults | null, today: string, switching = false, chosen?: ProductChoice): Partial<DocMeta> {
   const patch: Partial<DocMeta> = {};
   // A blank report already starts with the saved profile applied (store.ts), client / ids / env included: a value that is exactly the profile's
   // is not something the user typed for THIS report, so the product's own data replaces it.
@@ -51,5 +58,8 @@ export function productPrefillPatch(meta: DocMeta, product: ProductFacts, defaul
     }
   }
   if (empty(meta.reportDate)) patch.reportDate = today;
+  const picked = (chosen?.subscriptionIds ?? []).map((s) => s.trim()).filter(Boolean);
+  if (picked.length > 0) patch.subscriptionIds = picked.join('\n');
+  if (chosen?.env !== undefined) patch.env = chosen.env === '' || (STAGES as readonly string[]).includes(chosen.env) ? chosen.env : '';
   return patch;
 }

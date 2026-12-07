@@ -365,3 +365,37 @@ describe('versions per environment (prod 1.0 and dev 1.0 coexist)', () => {
     expect(screen.queryByText(T('scr.product-versions.save.draftOpenTitle', { version: '1.2' }))).toBeNull();
   });
 });
+
+describe('new check from a product asks what it covers', () => {
+  const A = '/products/product-a/versions'; // recorded: subscriptions sub-001 and sub-002, no stage in its env
+
+  it('with several subscriptions it asks which ones (all ticked) and the environment, then opens Details with the answer', async () => {
+    const { router, user } = setupLive(A, [meAs('editor')]);
+    await user.click((await screen.findAllByRole('button', { name: T('scr.product-versions.newCheck') }))[0]!);
+    const dialog = await screen.findByRole('dialog');
+    const first = within(dialog).getByRole('checkbox', { name: 'sub-001' });
+    const second = within(dialog).getByRole('checkbox', { name: 'sub-002' });
+    expect(first).toBeChecked();
+    expect(second).toBeChecked();
+    await user.click(second);
+    await user.click(within(dialog).getByRole('button', { name: T('scr.product-versions.newCheckDlg.start') }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/report/details'));
+    const q = new URLSearchParams(router.state.location.search);
+    expect(q.get('forProduct')).toBe('product-a');
+    expect(q.get('subs')).toBe('sub-001');
+    expect(q.get('env')).toBe('none');
+  });
+
+  it('unticking every subscription blocks the start; cancel goes nowhere', async () => {
+    const { router, user } = setupLive(A, [meAs('editor')]);
+    await user.click((await screen.findAllByRole('button', { name: T('scr.product-versions.newCheck') }))[0]!);
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'sub-001' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'sub-002' }));
+    expect(within(dialog).getByRole('button', { name: T('scr.product-versions.newCheckDlg.start') })).toBeDisabled();
+    expect(within(dialog).getByText(T('scr.product-versions.newCheckDlg.pickOne'))).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: T('common.cancel') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(router.state.location.pathname).toBe(A);
+  });
+});

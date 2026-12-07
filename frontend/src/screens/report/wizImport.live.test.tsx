@@ -266,6 +266,20 @@ describe('live subscriptions and scope', () => {
     await waitFor(() => expect(screen.getByLabelText(T('scr.report-wiz-import.scope.label'))).toHaveValue('sub-003'));
   });
 
+  it('the subscriptions chosen in the new-check dialog set the scope: one id scopes the import to it, several leave it open', async () => {
+    liveReportDoc.getState().hydrate();
+    liveReportDoc.getState().setCtx({ productId: 'product-b' });
+    liveReportDoc.getState().setMeta({ subscriptionIds: 'sub-001' });
+    const one = setup(QUERY);
+    await waitFor(() => expect(screen.getByLabelText(T('scr.report-wiz-import.scope.label'))).toHaveValue('sub-001'));
+    one.view.unmount();
+    liveReportDoc.getState().setMeta({ subscriptionIds: ['sub-001', 'sub-002'].join(String.fromCharCode(10)) });
+    setup(QUERY);
+    await screen.findByLabelText(T('scr.report-wiz-import.scope.label'));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.getByLabelText(T('scr.report-wiz-import.scope.label'))).toHaveValue('');
+  });
+
   it('?sub= with other text stays free text', async () => {
     setup(`${QUERY}&sub=some-other-name`);
     expect(await screen.findByLabelText(T('scr.report-wiz-import.scope.label'))).toHaveValue('some-other-name');

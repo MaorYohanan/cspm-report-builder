@@ -88,6 +88,21 @@ describe('details filled from a product', () => {
     await waitFor(() => expect(router.state.location.search).toBe(''));
   });
 
+  it('the answer of the new-check dialog (subs + env) wins: the chosen subscriptions and the stage are written, the params are cleaned from the URL', async () => {
+    const router = setup('/report/details?forProduct=product-b&subs=sub-001,sub-002&env=dev');
+    await waitFor(() => expect(state().ctx.productId).toBe('product-b'));
+    expect(state().meta.subscriptionIds).toBe('sub-001\nsub-002');
+    expect(state().meta.env).toBe('dev');
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+  });
+
+  it('env=none is an explicit "no environment": the stage is cleared', async () => {
+    seed(meta({ env: 'prod' }), [], { productId: null });
+    setup('/report/details?forProduct=product-b&env=none');
+    await waitFor(() => expect(state().ctx.productId).toBe('product-b'));
+    expect(state().meta.env).toBe('');
+  });
+
   it('what the user already typed is kept; only empty fields are filled', async () => {
     seed(meta({ client: 'Typed Client', consultant: 'Typed Consultant' }), [], { productId: null });
     setup('/report/details?forProduct=product-b');

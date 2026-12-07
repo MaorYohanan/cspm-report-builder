@@ -17,6 +17,7 @@ import { ProductLayout } from '../_layouts';
 import { StateGate, useProductParam, useReportReadiness, useScreenState } from '../_lib';
 import { useReportLoader } from '../_lib/reportLoad';
 import { LocalIcon } from './_parts/common';
+import { NewCheckDialog, type NewCheckChoice } from './_parts/NewCheckDialog';
 import { downloadJson } from './_parts/helpers';
 import { SaveVersionCard } from './_parts/SaveVersionCard';
 import { isScanRunning, useProductsStore } from './_parts/store';
@@ -298,11 +299,23 @@ export function ProductVersions() {
   // "New check": the report becomes this product's report and starts at Details, filled from the product (user request 2026-12-07, item g); the
   // Wiz import then defaults to the product's first subscription. NOTE: the product travels as `forProduct`: `productId` is a reserved param of
   // `hrefFor` (it only fills a `/products/:productId` path and is dropped from every other live link). Warn when the product has no subscription.
-  const startCheck = () => {
-    const firstSub = summary?.subscriptionIds[0];
-    if (!firstSub) toast.warning(t('scr.product-versions.newCheckNoSubs'));
-    void navigate(hrefFor('report-details', { forProduct: pid }));
+  // Live: a dialog first asks WHICH subscriptions the check is for (multiple selection) and WHICH environment (user request 2026-12-07); the answer
+  // travels as `subs` (comma-joined) and `env` ('none' = no environment) next to `forProduct`. Mock mode keeps the direct jump.
+  const [checkOpen, setCheckOpen] = useState(false);
+  const goCheck = (choice?: NewCheckChoice) => {
+    setCheckOpen(false);
+    void navigate(hrefFor('report-details', { forProduct: pid, ...(choice ? { subs: choice.subscriptionIds.join(','), env: choice.environment || 'none' } : {}) }));
   };
+  const startCheck = () => {
+    if (live) {
+      setCheckOpen(true);
+      return;
+    }
+    if (!summary?.subscriptionIds[0]) toast.warning(t('scr.product-versions.newCheckNoSubs'));
+    goCheck();
+  };
+  const productStage = (summary?.env ?? '').trim().toLowerCase();
+  const checkDefaultEnv = (ENVIRONMENTS as readonly string[]).includes(productStage) ? productStage : (versions.at(-1)?.environment ?? '');
   const checkButton = canWrite ? (
     <Button variant="secondary" iconStart={<LocalIcon name="play" />} onClick={startCheck}>
       {t('scr.product-versions.newCheck')}
@@ -311,6 +324,7 @@ export function ProductVersions() {
 
   return (
     <ProductLayout width="wide" actions={checkButton}>
+      {checkOpen && <NewCheckDialog productName={summary?.name ?? pid} subscriptionIds={summary?.subscriptionIds ?? []} defaultEnvironment={checkDefaultEnv} onCancel={() => setCheckOpen(false)} onStart={goCheck} />}
       <StateGate
         status={vs.status}
         error={vs.error}

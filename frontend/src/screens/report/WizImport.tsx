@@ -105,7 +105,11 @@ export function WizImport() {
     scopeRef.current = scope;
   }, [scope]);
   const productScopeApplied = useRef(false);
-  const productFirstSub = reportProduct.data?.subscriptionIds[0];
+  // The subscriptions the report is about (the "new check" dialog sets them in Details): exactly one scopes the import to it, SEVERAL leave the scope
+  // open (a scope is one subscription; the imported findings still name their subscription), none falls back to the product's first one.
+  const reportSubIds = useReportDoc((s) => s.meta.subscriptionIds);
+  const chosenSubs = reportSubIds.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
+  const productFirstSub = chosenSubs.length > 1 ? undefined : (chosenSubs[0] ?? reportProduct.data?.subscriptionIds[0]);
   useEffect(() => {
     if (productScopeApplied.current || !productFirstSub || scopeRef.current !== null) return;
     productScopeApplied.current = true;

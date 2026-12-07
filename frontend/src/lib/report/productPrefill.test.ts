@@ -21,6 +21,13 @@ describe('productPrefillPatch (user request 2026-12-07, item g)', () => {
     expect(patch).not.toHaveProperty('reportLang');
   });
 
+  it('the answer of the new-check dialog wins over the product data and over what the report holds', () => {
+    const typed = { ...blankMeta('01/01/2026'), subscriptionIds: 'old', env: 'prod' };
+    expect(productPrefillPatch(typed, product, null, 'd', false, { subscriptionIds: ['s2', ' s3 '], env: 'dev' })).toMatchObject({ subscriptionIds: 's2\ns3', env: 'dev' });
+    expect(productPrefillPatch(typed, product, null, 'd', false, { env: '' })).toMatchObject({ env: '' });
+    expect(productPrefillPatch(typed, product, null, 'd', false, { env: 'staging' })).toMatchObject({ env: '' }); // not a stage
+  });
+
   it('what the user typed is kept; a value that is exactly the saved profile (applied to a blank report) is replaced by the product data', () => {
     const typed = { ...blankMeta('01/01/2026'), client: 'Typed', consultant: 'Mine', subscriptionIds: 'x' };
     expect(productPrefillPatch(typed, product, { consultant: 'C', client: 'Saved' }, 'd')).toEqual({ env: 'prod,dev' });
