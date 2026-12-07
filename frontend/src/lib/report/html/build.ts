@@ -25,9 +25,27 @@ export interface BuildReportHtmlOptions {
   isDraft?: boolean;
   /** Group by severity (excepted findings last) instead of by category. */
   severitySort?: boolean;
+  /** The user-requested output changes of 2026-12-07. Every flag defaults to OFF (= the legacy output, byte for byte); see `ALL_PDF_FIXES`. */
+  fixes?: PdfFixes;
 }
 
-      export function buildReportHtml(input: ReportInput, { isDraft = false, severitySort = false }: BuildReportHtmlOptions = {}): string {
+/**
+ * Additive, flag-gated PDF changes (user request 2026-12-07; policy: feedback-pdf-generator-revertable). Each flag is its own commit, so one `git revert`
+ * restores the old output. The golden tests run with no flag (legacy bytes); `fixes.test.ts` pins the flagged output.
+ */
+export interface PdfFixes {
+  /** Cover label "Subscription IDs:" becomes "מזהים נסרקים:" (English reports: "Scanned IDs:"). */
+  scannedIdsLabel?: boolean;
+  /** The executive summary keeps its paragraphs: blank lines start a new <p>, single line breaks stay line breaks (what the UI's `whitespace-pre-line` shows). */
+  summaryParagraphs?: boolean;
+  /** Chapter 4 (findings summary: heading, chart, table) starts on a new page, like every findings chapter. */
+  summaryOwnPage?: boolean;
+}
+
+/** What the app turns on for every report it builds (the golden tests deliberately do not). */
+export const ALL_PDF_FIXES: Readonly<Required<PdfFixes>> = { scannedIdsLabel: true, summaryParagraphs: true, summaryOwnPage: true };
+
+      export function buildReportHtml(input: ReportInput, { isDraft = false, severitySort = false, fixes = {} }: BuildReportHtmlOptions = {}): string {
         // The legacy module singleton, rebuilt from the explicit input so every expression below stays the legacy one.
         const state = { findings: input.findings, severityMap: severityMap, findingsSortState: input.sort || { col: null, dir: 'asc' } };
         const coverImageDataUrl = input.coverImage;
@@ -335,7 +353,10 @@ export interface BuildReportHtmlOptions {
         }).join('\n');
 
         const execSummaryHtml = execSummary
-          ? `<p>${escapeHtml(execSummary)}</p>`
+          ? (fixes.summaryParagraphs
+              ? execSummary.split(/\r?\n[ \t]*\r?\n/).map(function(p) { return p.trim(); }).filter(Boolean)
+                  .map(function(p) { return '<p>' + escapeHtml(p).replace(/\r?\n/g, '<br>') + '</p>'; }).join('\n      ')
+              : `<p>${escapeHtml(execSummary)}</p>`)
           : `<p>${t.defaultExecSummary}</p>`;
 
         const keyTopicsHtml = linesToListHtml(keyTopics) ||
@@ -1001,7 +1022,7 @@ ${draftWatermarkStyle}
 
         <div class="cover-meta">
           <p><strong>${t.clientLabel}:</strong> ${escapeHtml(client || '__________')}</p>
-          ${subscriptionIds ? `<p><strong>Subscription IDs:</strong> ${escapeHtml(subscriptionIds).replace(/\n/g, ', ')}</p>` : ''}
+          ${subscriptionIds ? `<p><strong>${fixes.scannedIdsLabel ? (lang === 'he' ? 'מזהים נסרקים' : 'Scanned IDs') : 'Subscription IDs'}:</strong> ${escapeHtml(subscriptionIds).replace(/\n/g, ', ')}</p>` : ''}
           <p><strong>${t.cloudLabel}:</strong> ${escapeHtml(cloud || '__________')}</p>
           ${env ? `<p><strong>${t.envLabel}:</strong> ${escapeHtml(env)}</p>` : ''}
           <p><strong>${t.rangeLabel}:</strong> ${escapeHtml(range || '__________')}</p>
@@ -1087,7 +1108,7 @@ ${draftWatermarkStyle}
       </ul>
     </section>
 
-    <section class="section-intro">
+    <section class="section-intro"${fixes.summaryOwnPage ? ' style="break-before: page; page-break-before: always;"' : ''}>
       <h1 id="findings-summary">${t.findingsSummary}</h1>
       <p>${t.findingsSummaryText}</p>
 

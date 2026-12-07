@@ -1,4 +1,4 @@
-import { buildReportHtml, injectGolden5, toReportInput, type ReportFinding, type ReportSnapshotLike } from '../../../../lib/report/html';
+import { buildReportHtml, injectGolden5, toReportInput, type PdfFixes, type ReportFinding, type ReportSnapshotLike } from '../../../../lib/report/html';
 import { codePointLength } from '../../../../lib/report/exportPayload';
 
 /**
@@ -28,11 +28,13 @@ export interface BuildOptions {
   loadedDraft: boolean;
   /** The default cover data URL, or null (see `data/defaultCover.ts`). */
   coverDefault: string | null;
+  /** The flag-gated output changes (`PdfFixes`); absent = the legacy output (the golden tests). The app passes `ALL_PDF_FIXES`. */
+  fixes?: PdfFixes;
 }
 
 export function buildExportHtml(snapshot: ReportSnapshotLike, o: BuildOptions): BuiltReport {
   const input = toReportInput(snapshot, { coverDefault: o.coverDefault });
-  let html = buildReportHtml(input, { isDraft: o.kind === 'preview' && o.loadedDraft, severitySort: o.severitySort });
+  let html = buildReportHtml(input, { isDraft: o.kind === 'preview' && o.loadedDraft, severitySort: o.severitySort, fixes: o.fixes });
   if (o.kind === 'pdf' && o.golden5) html = injectGolden5(html, input.findings);
   return { html, chars: codePointLength(html), findings: input.findings };
 }

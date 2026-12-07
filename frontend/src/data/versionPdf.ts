@@ -11,6 +11,7 @@ import { buildPdfBody, checkPdfCap, codePointLength, payloadBytes, type CapLevel
 import { buildFilename, type FileNameMeta } from '../lib/report/fileName';
 import { buildRegressionTrendBody, buildVersionPdfHtml, planVersionPdf, versionZombies, type StoredVersionLike, type VersionRow as PlanVersionRow } from '../lib/report/html/regression';
 import { readExportPrefs } from '../lib/report/defaults';
+import { ALL_PDF_FIXES } from '../lib/report/html';
 import { saveBlob } from '../lib/saveBlob';
 import { loadDefaultCover } from './defaultCover';
 import { exportErrorKey, isExportRetryable } from './exports';
@@ -212,7 +213,7 @@ export function useVersionPdf(productId: string | null, deps: VersionPdfDeps = {
       }
       if (cancelled()) throw new DOMException('aborted', 'AbortError');
       const severitySort = d.severitySort ?? readSeveritySort();
-      const built = buildVersionPdfHtml({ stored, ver, versions, prior, trendText, severitySort, coverDefault });
+      const built = buildVersionPdfHtml({ stored, ver, versions, prior, trendText, severitySort, coverDefault, fixes: ALL_PDF_FIXES });
       const body = buildPdfBody(built.html, { meta: stored.meta as never });
 
       // 5. The exact size against the caps (html characters 20 MB, whole body 50 MB): refused here with the real numbers instead of an HTML 413 page.

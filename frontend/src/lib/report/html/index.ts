@@ -20,7 +20,7 @@ export {
   type ReportSnapshotLike,
   type ToReportInputOptions,
 } from './input';
-export { buildReportHtml, type BuildReportHtmlOptions } from './build';
+export { ALL_PDF_FIXES, buildReportHtml, type BuildReportHtmlOptions, type PdfFixes } from './build';
 export { GOLDEN5_COUNT, buildGolden5Html, golden5Cards, injectGolden5, selectGolden5, type Golden5Card, type Golden5Source } from './golden5';
 export {
   buildRegressionChapterHtml,

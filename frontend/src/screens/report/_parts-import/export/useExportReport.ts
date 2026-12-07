@@ -3,6 +3,7 @@ import { useDataMode } from '../../../../api/dataMode';
 import { useReportDoc, useReportDocStore } from '../../../../data/report';
 import { loadDefaultCover } from '../../../../data/defaultCover';
 import { buildPdfBody, buildZipBody, checkCap, checkPdfCap, payloadBytes, type CapCheck, type PdfCapCheck } from '../../../../lib/report/exportPayload';
+import { ALL_PDF_FIXES } from '../../../../lib/report/html';
 import type { LegacySnapshot } from '../../../../lib/report/legacy';
 import type { SnapshotPurpose } from '../../../../lib/report/snapshot';
 import { useRiskLabel } from '../../../_lib/useRiskAuto';
@@ -76,7 +77,7 @@ export function useExportReport(options: ExportReportOptions): ExportReport {
       const key = [kind, s.rev, o.golden5, o.severitySort, kind === 'preview' && loadedDraftNow, coverDefault !== null].join('|');
       const hit = cache.current.get(key);
       if (hit) return hit;
-      const built = buildExportHtml(snapshot('render'), { kind, golden5: o.golden5, severitySort: o.severitySort, loadedDraft: loadedDraftNow, coverDefault });
+      const built = buildExportHtml(snapshot('render'), { kind, golden5: o.golden5, severitySort: o.severitySort, loadedDraft: loadedDraftNow, coverDefault, fixes: ALL_PDF_FIXES });
       cache.current.set(key, built);
       while (cache.current.size > CACHE_ENTRIES) {
         const oldest = cache.current.keys().next().value;

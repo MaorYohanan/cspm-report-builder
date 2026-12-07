@@ -21,7 +21,7 @@
  * chapter never has (it is `section-intro golden5-chapter`), so it is always false and the chapter always goes before the findings-summary section.
  */
 import { detectZombies, toTrendFinding } from '@legacy/regression-utils.js';
-import { buildReportHtml } from './build';
+import { buildReportHtml, type PdfFixes } from './build';
 import { toReportInput, type FindingsSortState, type ReportSnapshotLike } from './input';
 
 /**
@@ -227,6 +227,8 @@ export interface VersionPdfArgs {
   coverDefault: string | null;
   /** Emulates the findings-table sort of the legacy editor (D11: default null = list order). */
   sort?: FindingsSortState | null;
+  /** The flag-gated output changes (`PdfFixes`); absent = the legacy output (the golden tests). */
+  fixes?: PdfFixes;
 }
 
 export interface VersionPdfResult {
@@ -248,14 +250,14 @@ export interface VersionPdfResult {
  * version has zombies.
  */
 export function buildVersionPdfHtml(args: VersionPdfArgs): VersionPdfResult {
-  const { stored, ver, versions, prior, trendText, severitySort, coverDefault, sort } = args;
+  const { stored, ver, versions, prior, trendText, severitySort, coverDefault, sort, fixes } = args;
   const systemVersion = systemVersionOf(stored, ver);
   const isDraft = stored.status === 'draft';
 
   // The override of the version field BEFORE the builder reads it, so the cover page shows the system version.
   let html = buildReportHtml(
     toReportInput(stored, { coverDefault, sort: sort ?? null, versionOverride: systemVersion }),
-    { isDraft, severitySort },
+    { isDraft, severitySort, fixes },
   );
 
   const result: VersionPdfResult = { html, systemVersion, isDraft, chapter: false, priorVersion: null };

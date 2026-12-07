@@ -4,6 +4,7 @@ import { configureApiClient, resetApiClientState } from '../api/client';
 import type { SessionRole } from '../api/domain';
 import { useAiSettings } from '../lib/aiSettings';
 import { PDF_META_KEYS } from '../lib/report/exportPayload';
+import { ALL_PDF_FIXES } from '../lib/report/html';
 import { buildVersionPdfHtml, buildRegressionTrendBody, planVersionPdf, versionZombies, type StoredVersionLike } from '../lib/report/html/regression';
 import { loadCorpus, type CorpusSnapshot, type VersionScenario } from '../lib/report/html/golden.fixtures';
 import { docHash } from '../lib/report/snapshot';
@@ -94,6 +95,7 @@ function expectedHtml(sc: VersionScenario, args: { versions: VersionScenario['ve
     trendText: args.trendText ?? '',
     severitySort: args.severitySort ?? false,
     coverDefault: COVER,
+    fixes: ALL_PDF_FIXES, // the app turns the flag-gated output changes on
   }).html;
 }
 
