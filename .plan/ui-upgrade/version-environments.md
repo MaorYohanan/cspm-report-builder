@@ -22,5 +22,7 @@ production environment scanned". So the environment must be a real, queryable co
    versions table shows it and every row action passes it, compare / baseline (item e: last published OF THE SAME environment) / loaded report / PDF.
 3. Docs (architecture, CONTEXT glossary), status.
 
+Status 2026-12-07: phase 1 (af68980), phase 2 (31a9660) and phase 3 (docs) done locally, not pushed. Follow-up not done: overview / pipeline status stay product-level ("last published of any environment"); the exceptions rows carry no environment.
+
 Rollback: every phase is its own local commit; the DB backup file is the data rollback; the column is additive (an old build ignores it, but the
 rebuilt table has the new unique key, so restoring the backup is the way back).
