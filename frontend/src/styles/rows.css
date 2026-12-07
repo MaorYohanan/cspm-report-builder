@@ -16,7 +16,8 @@
     position: relative;
   }
 
-  .row-state::before,
+  .row-state:not(tr)::before,
+  tr.row-state > :first-child::before,
   .pick-item::before {
     content: "";
     position: absolute;
@@ -26,6 +27,13 @@
     background-color: var(--row-hover-indicator);
     pointer-events: none;
     z-index: 1;
+  }
+
+  /* A TABLE ROW (<tr class="row-state">, kit Table) cannot host the bar: an absolutely positioned ::before of a table row is turned into an extra
+     anonymous cell by Chromium-based browsers, which shifts every cell of the row one column (the product name landed under the owner header).
+     The bar lives on the row's first cell instead; the row itself only carries the wash. */
+  tr.row-state > :first-child {
+    position: relative;
   }
 
   .pick-item::before {
@@ -54,8 +62,8 @@
     background-color: var(--bg-hover);
   }
 
-  .row-state:not(.row-static):hover::before,
-  .row-state[data-preview-hover="true"]::before,
+  .row-state:not(tr, .row-static):hover::before,
+  .row-state:not(tr)[data-preview-hover="true"]::before,
   .pick-item:hover:not([aria-disabled="true"], [data-disabled])::before,
   .pick-item[data-highlighted]::before,
   .pick-item[data-state="open"]::before,
@@ -72,13 +80,26 @@
     background-color: var(--bg-selected);
   }
 
-  .row-state[aria-selected="true"]::before,
-  .row-state[aria-current="true"]::before,
-  .row-state[data-selected="true"]::before,
+  .row-state:not(tr)[aria-selected="true"]::before,
+  .row-state:not(tr)[aria-current="true"]::before,
+  .row-state:not(tr)[data-selected="true"]::before,
   .pick-item[data-state="checked"]::before,
   .pick-item[data-chosen="true"]::before {
     inline-size: var(--row-selected-bar-w);
     background-color: var(--row-selected-indicator);
+  }
+
+  /* the same three bar states for a TABLE ROW, on its first cell (see above); ascending specificity: selected, preview, hover */
+  tr.row-state[aria-selected="true"] > :first-child::before,
+  tr.row-state[aria-current="true"] > :first-child::before,
+  tr.row-state[data-selected="true"] > :first-child::before {
+    inline-size: var(--row-selected-bar-w);
+    background-color: var(--row-selected-indicator);
+  }
+
+  tr.row-state[data-preview-hover="true"] > :first-child::before,
+  tr.row-state:not(.row-static):hover > :first-child::before {
+    inline-size: var(--row-hover-bar-w);
   }
 
   /* pointer over a selected row: keep the selection tint and the heavy bar, add a thin hover-coloured outline so the
