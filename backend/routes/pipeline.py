@@ -28,7 +28,7 @@ from backend.graphql.queries import QUERY_TYPE_MAP
 from backend.services.wiz_reference import (
     RESOURCE_CAP, build_wiz_reference, format_resource_value, resolve_account_ids,
 )
-from backend.services.wiz_service import WizService, build_bulk_filter
+from backend.services.wiz_service import WizService, build_bulk_filter, narrow_ssc_to_subscription
 
 pipeline_bp = Blueprint("pipeline", __name__)
 _log = logging.getLogger(__name__)
@@ -869,6 +869,9 @@ def _fetch_qtype(wiz, qtype: str, sub_name: str, sub_ids: list, sub_ext_ids: lis
     """Fetch one query type for one subscription. Runs in a thread-pool worker."""
     filter_by = build_bulk_filter(qtype, sub_ids, sub_ext_ids, sub_names)
     nodes = wiz.fetch_all_findings_paginated(qtype, filter_by)
+    if qtype == "softwareSupplyChainFindings":
+        # Wiz cannot filter SSC by subscription: the fetch is tenant-wide, narrow it to this subscription.
+        nodes = narrow_ssc_to_subscription(nodes, sub_ext_ids, sub_names)
     for n in nodes:
         n["queryType"] = qtype
         n["_sourceSubscription"] = sub_name

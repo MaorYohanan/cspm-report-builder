@@ -42,7 +42,7 @@ from backend.graphql.queries import (
     SOFTWARE_SUPPLY_CHAIN_QUERY,
     VULN_FINDINGS_QUERY,
 )
-from backend.services.wiz_service import WizService, build_bulk_filter, VULN_ACTIONABLE_FILTERS
+from backend.services.wiz_service import WizService, build_bulk_filter, narrow_ssc_to_subscription, VULN_ACTIONABLE_FILTERS
 from backend.services.audit_service import record_event
 from backend.services.auth_service import require_role
 from backend.database import db
@@ -417,8 +417,12 @@ def api_wizi_issues():
         gql_root_key = "vulnerabilityFindings"
 
     elif query_type == "softwareSupplyChainFindings":
-        # SoftwareSupplyChainFindingFilters does NOT support severity or status fields —
-        # sending them causes a Wiz API 400 error. No subscription scope field either.
+        # SoftwareSupplyChainFindingFilters: severity / status are {equals: [...]} wrappers (plain
+        # lists = Wiz 400). No subscription scope field: narrowed after the fetch below.
+        if severity:
+            filter_by["severity"] = eq_wrap(severity)
+        if status:
+            filter_by["status"] = eq_wrap(status)
         if project_id:
             filter_by["project"] = {"equals": as_list(project_id)}
         gql = WIZI_SOFTWARE_SUPPLY_CHAIN_QUERY
@@ -463,6 +467,8 @@ def api_wizi_issues():
         if after is None:
             # Fetch all findings with pagination handled automatically
             all_nodes = wiz.fetch_all_findings_paginated(query_type, filter_by if filter_by else None)
+            if query_type == "softwareSupplyChainFindings" and subscription_id:
+                all_nodes = narrow_ssc_to_subscription(all_nodes, resolved_sub_ext_ids, resolved_sub_names)
 
             response_data = {
                 "queryType": query_type,
@@ -542,6 +548,8 @@ def api_wizi_bulk_fetch_single():
         )
 
         all_nodes = wiz.fetch_all_findings_paginated(query_type, filter_by)
+        if query_type == "softwareSupplyChainFindings":
+            all_nodes = narrow_ssc_to_subscription(all_nodes, resolved_sub_ext_ids, resolved_sub_names)
 
         return jsonify({
             "result": {

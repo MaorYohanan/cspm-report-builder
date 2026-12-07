@@ -106,11 +106,14 @@ export function wizSeverityValue(typeId: WizQueryTypeId, severity: WizSeverity):
 
 /**
  * What the bulk run asks Wiz for = `build_bulk_filter` (backend/services/wiz_service.py), the fixed server-side filter of `bulk-fetch-single`:
- *  - severity CRITICAL + HIGH for every type that has a severity filter (none for network exposures and software supply chain);
+ *  - severity CRITICAL + HIGH for every type that has a severity filter (none for network exposures);
  *  - status OPEN + IN_PROGRESS for the `status` types; CSPM sends result FAIL; excessive access sends NO status (every such finding is open
- *    already: the legacy mock's OPEN + IN_PROGRESS was wrong, plan A8); network exposures and software supply chain send none.
+ *    already: the legacy mock's OPEN + IN_PROGRESS was wrong, plan A8); network exposures sends none.
+ *  - software supply chain: the bulk filter sends CRITICAL + HIGH and OPEN + IN_PROGRESS as `{equals}` wrappers (verified against Wiz 2026-12-07),
+ *    while the single-query controls stay disabled for it (`WIZ_FILTER_CAPS`).
  */
 export function bulkDefaultsFor(typeId: WizQueryTypeId): { severities: readonly string[]; statuses: readonly string[] } {
+  if (typeId === 'softwareSupplyChainFindings') return { severities: TOP, statuses: ['OPEN', 'IN_PROGRESS'] };
   const c = WIZ_FILTER_CAPS[typeId];
   const statuses = typeId === 'excessiveAccessFindings' ? [] : c.statusKind === 'result' ? ['FAIL'] : c.statusKind === 'status' ? ['OPEN', 'IN_PROGRESS'] : [];
   return { severities: c.severities.length > 0 ? TOP : [], statuses };

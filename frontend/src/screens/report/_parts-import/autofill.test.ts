@@ -58,4 +58,13 @@ describe('decision D3: software supply chain is narrowed in the browser', () => 
     expect(narrowToSubscription('softwareSupplyChainFindings', items, { ids: [], externalIds: [], names: [] })).toHaveLength(3);
     expect(narrowToSubscription('issues', items, { ids: [], externalIds: [], names: ['sub-001'] })).toHaveLength(3);
   });
+  it('also keeps a node by its external id (on SSC Wiz returns only the external id; the name may be missing)', () => {
+    const bare = itemsOf('softwareSupplyChainFindings', [
+      { id: 'a', resource: { subscription: { externalId: '111122223333' } } },
+      { id: 'b', resource: { subscription: { externalId: '999988887777' } } },
+      { id: 'c', resource: { subscription: null } },
+    ]);
+    const kept = narrowToSubscription('softwareSupplyChainFindings', bare, { ids: [], externalIds: ['111122223333'], names: ['Named but not stamped'] });
+    expect(kept.map((i) => (i.node as { id: string }).id)).toEqual(['a']);
+  });
 });

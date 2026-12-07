@@ -101,11 +101,15 @@ CASES = [
         },
     ),
     (
-        # softwareSupplyChainFindings: Wiz's SoftwareSupplyChainFindingFilters type
-        # does NOT support severity or status fields — sending them causes a Wiz API
-        # 400 error. No subscription scope field either. Filter must be empty.
+        # softwareSupplyChainFindings: SoftwareSupplyChainFindingFilters takes severity /
+        # status as {equals: [...]} wrappers (introspected against Wiz 2026-12-07; the
+        # plain lists sent once were what Wiz rejected with 400). It has NO subscription
+        # field: the nodes are narrowed after the fetch (narrow_ssc_to_subscription).
         "softwareSupplyChainFindings",
-        {},
+        {
+            "severity": {"equals": ["CRITICAL", "HIGH"]},
+            "status": {"equals": ["OPEN", "IN_PROGRESS"]},
+        },
     ),
     (
         "malwareFindings",
@@ -132,16 +136,54 @@ def test_excessive_access_severity_is_high_and_above_without_status():
     assert "status" not in actual
 
 
-def test_ssc_has_no_severity_or_status_keys():
-    """softwareSupplyChainFindings uses a Wiz filter type that rejects severity/status."""
+def test_ssc_severity_and_status_are_wrapped_never_plain_lists():
+    """A plain list is what Wiz rejects with 400 on SoftwareSupplyChainFindingFilters."""
     actual = build_bulk_filter("softwareSupplyChainFindings", SUB_IDS, SUB_EXT_IDS)
-    assert "severity" not in actual
-    assert "status" not in actual
+    assert actual["severity"] == {"equals": ["CRITICAL", "HIGH"]}
+    assert actual["status"] == {"equals": ["OPEN", "IN_PROGRESS"]}
+    assert set(actual) == {"severity", "status"}  # no (non-existent) subscription field
+
+
+# ── SSC subscription narrowing (Wiz has no SSC subscription filter) ───────────
+from backend.services.wiz_service import narrow_ssc_to_subscription
+
+
+def _ssc(node_id, ext):
+    return {"id": node_id, "resource": {"id": "r", "subscription": {"externalId": ext} if ext is not None else None}}
+
+
+def test_narrow_ssc_keeps_only_the_subscription_and_stamps_its_name():
+    nodes = [_ssc("a", "ext-1"), _ssc("b", "ext-9"), _ssc("c", None), _ssc("d", "ext-2")]
+    kept = narrow_ssc_to_subscription(nodes, ["ext-1", "ext-2"], ["Sub One", "Sub Two"])
+    assert [n["id"] for n in kept] == ["a", "d"]
+    assert kept[0]["resource"]["subscription"]["name"] == "Sub One"
+    assert kept[1]["resource"]["subscription"]["name"] == "Sub Two"
+
+
+def test_narrow_ssc_without_a_resolved_external_id_narrows_nothing():
+    nodes = [_ssc("a", "ext-1"), _ssc("b", None)]
+    assert narrow_ssc_to_subscription(nodes, [], ["Sub One"]) == nodes
+    assert narrow_ssc_to_subscription(nodes, None) == nodes
+
+
+def test_narrow_ssc_names_that_cannot_be_paired_are_not_stamped():
+    kept = narrow_ssc_to_subscription([_ssc("a", "ext-1")], ["ext-1", "ext-2"], ["Only one name"])
+    assert [n["id"] for n in kept] == ["a"]
+    assert "name" not in kept[0]["resource"]["subscription"]
+
+
+def test_ssc_query_never_asks_for_the_subscription_fields_wiz_fails_on():
+    """Wiz answers 'internal error' for subscription.name / externalId / cloudProvider on SSC; only id (= the external id) works."""
+    import re
+    from backend.graphql.queries import SOFTWARE_SUPPLY_CHAIN_QUERY
+    code = " ".join(line.split("#")[0] for line in SOFTWARE_SUPPLY_CHAIN_QUERY.splitlines())
+    sub = re.search(r"subscription\s*\{([^}]*)\}", code).group(1)
+    assert sub.split() == ["externalId:", "id"]
 
 
 # NOTE: endOfLifeFindings uses VulnerabilityFindingFilters (plain-list severity/status,
 # isEndOfLife=True, subscriptionExternalId). softwareSupplyChainFindings uses its own
-# filter type with no subscription scope field.
+# filter type with no subscription scope field (narrowed after the fetch).
 
 
 # ── BL-38: actionable-vulnerability filters ──────────────────────────────────

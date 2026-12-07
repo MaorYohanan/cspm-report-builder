@@ -226,9 +226,16 @@ query SoftwareSupplyChainFindings($first: Int, $after: String, $filterBy: Softwa
       # subscription, no nativeType/region/cloudPlatform/cloudAccount. The
       # frontend already falls back from resource.cloudAccount → resource.subscription
       # and uses `|| ''` for the missing fields, so this renders cleanly.
+      #
+      # Wiz quirk (probed against the live API 2026-12-07): on this type `subscription.id`
+      # holds the account's EXTERNAL id (AWS account number / GCP project id), and asking
+      # for subscription.name / externalId / cloudProvider makes Wiz answer
+      # "oops! an internal error has occurred" for the whole query. So only `id` is
+      # requested, aliased to `externalId` (what it really is). The subscription name is
+      # stamped on afterwards by `narrow_ssc_to_subscription` (wiz_service.py).
       resource {
         id type name
-        subscription { name externalId cloudProvider }
+        subscription { externalId: id }
       }
     }
   }

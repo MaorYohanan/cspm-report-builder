@@ -23,8 +23,7 @@
             "name": "example-resource-001",
             "subscription": {
               "name": "sub-001",
-              "externalId": "ext-001",
-              "cloudProvider": "Azure"
+              "externalId": "ext-001"
             }
           }
         },
@@ -41,8 +40,7 @@
             "name": "example-resource-002",
             "subscription": {
               "name": "sub-002",
-              "externalId": "ext-002",
-              "cloudProvider": "AWS"
+              "externalId": "ext-002"
             }
           }
         },
@@ -59,8 +57,7 @@
             "name": "example-resource-003",
             "subscription": {
               "name": "sub-003",
-              "externalId": "ext-003",
-              "cloudProvider": "GCP"
+              "externalId": "ext-003"
             }
           }
         }

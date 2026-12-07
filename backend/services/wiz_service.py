@@ -569,9 +569,11 @@ def build_bulk_filter(
         # (verified against the live schema); a plain list was what used to be rejected.
         # Status is left out on purpose: every excessive-access finding is already open.
         filter_by["severity"] = {"equals": ["CRITICAL", "HIGH"]}
-    elif query_type in ("networkExposures", "softwareSupplyChainFindings"):
-        pass  # Non-standard filter schemas — no severity/status fields
-    elif query_type == "malwareFindings":
+    elif query_type == "networkExposures":
+        pass  # Non-standard filter schema — no severity/status fields
+    elif query_type in ("malwareFindings", "softwareSupplyChainFindings"):
+        # SSC: SoftwareSupplyChainFindingFilters.severity/status are {equals: [...]} wrappers
+        # (introspected 2026-12-07; the plain lists sent before were what Wiz rejected).
         filter_by["severity"] = {"equals": ["CRITICAL", "HIGH"]}
     else:
         # dataFindingsV2, secretInstances, inventoryFindings
@@ -580,14 +582,14 @@ def build_bulk_filter(
     # ── Status ────────────────────────────────────────────────────────────────
     if query_type == "configurationFindings":
         filter_by["result"] = ["FAIL"]
-    elif query_type in ("networkExposures", "excessiveAccessFindings", "softwareSupplyChainFindings"):
+    elif query_type in ("networkExposures", "excessiveAccessFindings"):
         pass  # Non-standard filter schemas — no severity/status fields
     elif query_type in (
         "issues", "vulnerabilityFindings",
         "hostConfigurationRuleAssessments", "endOfLifeFindings",
     ):
         filter_by["status"] = ["OPEN", "IN_PROGRESS"]
-    elif query_type == "malwareFindings":
+    elif query_type in ("malwareFindings", "softwareSupplyChainFindings"):
         filter_by["status"] = {"equals": ["OPEN", "IN_PROGRESS"]}
     else:
         # dataFindingsV2, secretInstances, inventoryFindings
@@ -621,7 +623,9 @@ def build_bulk_filter(
         filter_by["isEndOfLife"] = True
         if sub_ext_ids:
             filter_by["subscriptionExternalId"] = sub_ext_ids
-    # softwareSupplyChainFindings: Wiz's SSC filter type has no subscription scope field.
+    # softwareSupplyChainFindings: Wiz's SSC filter type has no subscription scope field
+    # (introspected 2026-12-07). The nodes are narrowed after the fetch by
+    # narrow_ssc_to_subscription() instead.
     elif query_type == "malwareFindings" and sub_ids:
         filter_by["cloudAccount"] = {"id": {"equals": sub_ids}}
 
@@ -629,3 +633,37 @@ def build_bulk_filter(
         filter_by.update(vuln_filters)
 
     return filter_by
+
+
+def narrow_ssc_to_subscription(
+    nodes: List[Dict[str, Any]],
+    sub_ext_ids: List[str] | None,
+    sub_names: List[str] | None = None,
+) -> List[Dict[str, Any]]:
+    """Keep only the software-supply-chain nodes of the chosen subscription(s).
+
+    Wiz cannot filter SSC by subscription (no such filter field), so the fetch is tenant-wide
+    and narrowed here, by the external id each node carries in ``resource.subscription.externalId``
+    (an alias of Wiz's ``subscription.id``, which on this type IS the external id; see
+    SOFTWARE_SUPPLY_CHAIN_QUERY). The subscription name, which Wiz cannot return on this type,
+    is stamped onto the kept nodes when it can be paired with the external id.
+
+    Nothing is narrowed when no external id was resolved (the callers already report an
+    unresolved subscription; the UI then says the results are not narrowed).
+    """
+    ext_ids = [e for e in (sub_ext_ids or []) if e]
+    if not ext_ids:
+        return nodes
+    names = [n for n in (sub_names or []) if n]
+    name_of = dict(zip(ext_ids, names)) if len(names) == len(ext_ids) else {}
+    wanted = set(ext_ids)
+    kept: List[Dict[str, Any]] = []
+    for node in nodes:
+        sub = ((node or {}).get("resource") or {}).get("subscription") or {}
+        ext = sub.get("externalId")
+        if ext not in wanted:
+            continue
+        if ext in name_of and not sub.get("name"):
+            sub["name"] = name_of[ext]
+        kept.append(node)
+    return kept

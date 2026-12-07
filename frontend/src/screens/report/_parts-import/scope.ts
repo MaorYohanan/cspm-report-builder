@@ -64,12 +64,19 @@ export function resolvedFor(scope: WizScope | null, accounts: readonly WizAccoun
 }
 
 /**
- * Decision D3: a query type Wiz cannot scope to a subscription (software supply chain: `WIZ_UNSCOPED`) comes back for the whole tenant. Its nodes are narrowed HERE to the
- * subscription names the server resolved (`resource.subscription.name`, the extractor's `itemSubscriptionName`). Nothing is narrowed when the server resolved no name (the
+ * Decision D3: a query type Wiz cannot scope to a subscription (software supply chain: `WIZ_UNSCOPED`) comes back for the whole tenant. The server now narrows it itself
+ * (`narrow_ssc_to_subscription`); this is the second guard. A node is kept when its subscription name (`itemSubscriptionName`, stamped by the server) OR its external id
+ * (`resource.subscription.externalId`: on this type Wiz only returns the external id) is one the server resolved. Nothing is narrowed when the server resolved neither (the
  * results are not narrowed for any type then, and the screen says so), and every other type is left as the server answered it.
  */
 export function narrowToSubscription(queryType: WizQueryTypeId, items: readonly WizItem[], resolved: WizResolvedSubscription | null): readonly WizItem[] {
-  if (!WIZ_UNSCOPED.has(queryType) || !resolved || resolved.names.length === 0) return items;
+  if (!WIZ_UNSCOPED.has(queryType) || !resolved || (resolved.names.length === 0 && resolved.externalIds.length === 0)) return items;
   const names = new Set(resolved.names);
-  return items.filter((item) => names.has(itemSubscriptionName(item.node, item.queryType)));
+  const externalIds = new Set(resolved.externalIds);
+  return items.filter((item) => names.has(itemSubscriptionName(item.node, item.queryType)) || externalIds.has(nodeExternalId(item.node)));
 }
+
+const nodeExternalId = (node: unknown): string => {
+  const sub = ((node as { resource?: { subscription?: { externalId?: unknown } } } | null)?.resource?.subscription ?? {}).externalId;
+  return typeof sub === 'string' ? sub : '';
+};

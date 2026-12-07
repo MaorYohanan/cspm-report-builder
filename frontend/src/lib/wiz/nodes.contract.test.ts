@@ -136,9 +136,15 @@ describe('synthetic Wiz node fixtures match the field lists of backend/graphql/q
     { from: `wiz.bulk-single.${qt}`, nodes: fixtureBody<{ result: { nodes: unknown[] } }>(`wiz.bulk-single.${qt}`).result.nodes },
   ];
 
+  /** Fields the SERVER adds after the fetch: Wiz cannot return the SSC subscription name, `narrow_ssc_to_subscription` (wiz_service.py) stamps it. */
+  const serverStamped = (qt: WizQueryTypeId, sel: Sel): Sel => {
+    if (qt === 'softwareSupplyChainFindings') sel.get('resource')?.get('subscription')?.set('name', null);
+    return sel;
+  };
+
   for (const qt of WIZ_QUERY_TYPE_IDS) {
     it(`${qt}: no unselected field, every selected field present at least once`, () => {
-      const sel = nodeSelection(queries[map[qt] as string] as string);
+      const sel = serverStamped(qt, nodeSelection(queries[map[qt] as string] as string));
       for (const { from, nodes } of fixtureNodes(qt)) {
         expect(nodes.length, from).toBeGreaterThanOrEqual(3);
         const problems: string[] = [];

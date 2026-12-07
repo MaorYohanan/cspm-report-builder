@@ -1862,7 +1862,6 @@
      "id": "a078b001-0000-4000-8000-0000c0de0001",
      "name": "example-resource-001",
      "subscription": {
-      "cloudProvider": "Azure",
       "externalId": "ext-001",
       "name": "sub-001"
      },
@@ -1909,7 +1908,6 @@
      "id": "a078b002-0000-4000-8000-0000c0de0002",
      "name": "example-resource-002",
      "subscription": {
-      "cloudProvider": "AWS",
       "externalId": "ext-002",
       "name": "sub-002"
      },
@@ -1956,7 +1954,6 @@
      "id": "a078b003-0000-4000-8000-0000c0de0003",
      "name": "example-resource-003",
      "subscription": {
-      "cloudProvider": "GCP",
       "externalId": "ext-003",
       "name": "sub-003"
      },

@@ -37,7 +37,7 @@ describe('bulkDefaultsFor = the fixed server-side bulk filter (plan A8: EAPM has
     networkExposures: { severities: [], statuses: [] },
     inventoryFindings: { severities: TOP, statuses: OPEN },
     endOfLifeFindings: { severities: TOP, statuses: OPEN },
-    softwareSupplyChainFindings: { severities: [], statuses: [] },
+    softwareSupplyChainFindings: { severities: TOP, statuses: OPEN },
     malwareFindings: { severities: TOP, statuses: OPEN },
   };
   for (const id of WIZ_QUERY_TYPE_IDS) {
@@ -50,7 +50,8 @@ describe('bulkDefaultsFor = the fixed server-side bulk filter (plan A8: EAPM has
     const src = readFileSync(resolve(process.cwd(), '..', 'backend', 'services', 'wiz_service.py'), 'utf-8');
     const body = /def build_bulk_filter[\s\S]*?# ── Subscription scope/.exec(src)?.[0] ?? '';
     expect(body).toContain('filter_by["result"] = ["FAIL"]');
-    expect(body).toContain('"networkExposures", "excessiveAccessFindings", "softwareSupplyChainFindings"'); // the three types with no status in the bulk filter
+    expect(body).toContain('elif query_type in ("networkExposures", "excessiveAccessFindings"):'); // the two types with no status in the bulk filter
+    expect(body).toContain('elif query_type in ("malwareFindings", "softwareSupplyChainFindings"):'); // SSC: wrapped severity + status
     expect(body).toContain('filter_by["status"] = ["OPEN", "IN_PROGRESS"]');
   });
 });

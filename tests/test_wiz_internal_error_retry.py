@@ -122,3 +122,31 @@ def test_any_other_failure_is_still_a_plain_500(client, monkeypatch):
     resp = client.post("/api/wizi/bulk-fetch-single", json=BODY)
     assert resp.status_code == 500
     assert resp.get_json() == {"error": "Internal error"}
+
+
+# --- SSC: Wiz cannot filter it by subscription; the route narrows the tenant-wide answer itself ---------------------
+
+class _SscWiz:
+    def __init__(self):
+        self.filters = None
+
+    def fetch_all_findings_paginated(self, query_type, filter_by):
+        self.filters = filter_by
+        return [
+            {"id": "keep", "resource": {"subscription": {"externalId": "ext-1"}}},
+            {"id": "other", "resource": {"subscription": {"externalId": "ext-9"}}},
+            {"id": "none", "resource": {"subscription": None}},
+        ]
+
+
+def test_bulk_ssc_returns_only_the_chosen_subscription_with_its_name(client, monkeypatch):
+    fake = _SscWiz()
+    monkeypatch.setattr("backend.routes.wiz.get_wiz_service", lambda: fake)
+    body = {**BODY, "subscriptionExternalId": "ext-1", "subscriptionName": "Sub One"}
+    resp = client.post("/api/wizi/bulk-fetch-single", json=body)
+    assert resp.status_code == 200
+    nodes = resp.get_json()["result"]["nodes"]
+    assert [n["id"] for n in nodes] == ["keep"]
+    assert nodes[0]["resource"]["subscription"]["name"] == "Sub One"
+    assert resp.get_json()["result"]["totalCount"] == 1
+    assert fake.filters == {"severity": {"equals": ["CRITICAL", "HIGH"]}, "status": {"equals": ["OPEN", "IN_PROGRESS"]}}
