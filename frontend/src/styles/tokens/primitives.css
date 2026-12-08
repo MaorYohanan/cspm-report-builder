@@ -33,9 +33,12 @@
   /* layers (replaces the legacy 0..99999 z-index soup) */
   --z-base: 0;
   --z-sticky: 10;
-  --z-dropdown: 100;
   --z-overlay: 200;
   --z-modal: 300;
+
+  /* Popups (select lists, menus, popovers, date pickers) are portaled to <body> and must sit ABOVE the dialog or drawer
+     that opened them; a dialog opened from a menu item closes the menu first, so nothing modal ever covers an open popup. */
+  --z-dropdown: 350;
   --z-toast: 400;
 
   /* motion */
