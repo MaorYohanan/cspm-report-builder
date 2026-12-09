@@ -1,22 +1,51 @@
+{%- set forbidden = request.args.get('reason') == 'forbidden' -%}
 <!DOCTYPE html>
-<html lang="he" dir="rtl">
+<html lang="he" dir="rtl" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Wizi — גישה נדחתה</title>
+  <title>Wizi — {{ 'אין הרשאה' if forbidden else 'הכניסה נכשלה' }}</title>
+  <script src="/static/js/auth-theme.js"></script>
+  <link rel="preload" href="/static/fonts/heebo-hebrew-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/css/auth.css">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 </head>
 <body>
-  <div class="card">
-    <div class="icon">🔒</div>
-    <h1>גישה נדחתה</h1>
-    <p class="message">{{ message }}</p>
-    {% if request.args.get('reason') == 'forbidden' %}
-    <a href="/" class="btn">חזרה לאפליקציה</a>
-    {% else %}
-    <a href="/auth/login" class="btn">חזרה לדף הכניסה</a>
-    {% endif %}
-  </div>
+  <main class="auth-page auth-page--wide">
+    <div class="auth-brand">
+      <span class="auth-brand__mark" aria-hidden="true">W</span>
+      <div>
+        <div class="auth-brand__name">Wizi</div>
+        <div class="auth-brand__sub">CSPM Report Builder</div>
+      </div>
+    </div>
+
+    <div class="auth-card">
+      <div class="auth-alert-head">
+        <span class="auth-alert-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        </span>
+        <div class="auth-head">
+          <h1 class="auth-title">{{ 'אין לך הרשאה לדף הזה' if forbidden else 'הכניסה נכשלה' }}</h1>
+          <p class="auth-lead">{{ 'החשבון שלך מחובר, אך אין לו הרשאה לדף שביקשת.' if forbidden else 'לא הצלחנו להכניס אותך למערכת.' }}</p>
+        </div>
+      </div>
+
+      {% if not forbidden %}
+      <p class="auth-message" role="alert">{{ message }}</p>
+      {% endif %}
+
+      <div class="auth-actions">
+        {% if forbidden %}
+        <a href="/" class="auth-btn auth-btn--primary">חזרה למערכת</a>
+        {% else %}
+        <a href="/auth/google" class="auth-btn auth-btn--primary">ניסיון נוסף עם Google</a>
+        <a href="/auth/login" class="auth-btn auth-btn--secondary">לדף הכניסה</a>
+        {% endif %}
+      </div>
+
+      <p class="auth-footer">צריכים גישה? פנו למנהל המערכת.</p>
+    </div>
+  </main>
 </body>
 </html>

@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from flask import (
     Blueprint,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -55,6 +56,17 @@ def _admin_count() -> int:
 
 @auth_bp.route("/auth/login")
 def login():
+    """Sign-in page with a single "Sign in with Google" action (starts at /auth/google)."""
+    if not os.environ.get("GOOGLE_CLIENT_ID") or session.get("user_email"):
+        return redirect("/")
+    resp = make_response(render_template("login.html"))
+    resp.headers["Cache-Control"] = "no-store"  # Back after signing in must not show a stale sign-in page
+    return resp
+
+
+@auth_bp.route("/auth/google")
+def google():
+    """Start the Google OAuth redirect (the callback URL is unchanged)."""
     if not os.environ.get("GOOGLE_CLIENT_ID"):
         return redirect("/")
     redirect_uri = url_for("auth.callback", _external=True)
