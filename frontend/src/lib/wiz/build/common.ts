@@ -148,12 +148,13 @@ export function eapmRoleFromDescription(description: unknown, principalName: unk
   const text = txt(description);
   if (!text) return null;
   const principal = txt(principalName).trim().toLowerCase();
-  const re = /(המדיניות|מדיניות|התפקיד|תפקיד\s*ה-?|תפקיד|policy|role)[\s\u200e\u200f:-]*`([^`]+)`/gi;
+  // The word comes BEFORE the name ("the policy `X`", "התפקיד `X`") or AFTER it (GCP: "is currently assigned the `X` role").
+  const re = /(?:(המדיניות|מדיניות|התפקיד|תפקיד\s*ה-?|תפקיד|policy|role)[\s\u200e\u200f:-]*`([^`]+)`)|(?:`([^`]+)`[\s\u200e\u200f]*(role|policy)\b)/gi;
   for (const m of text.matchAll(re)) {
-    const value = (m[2] ?? '').trim();
+    const value = (m[2] ?? m[3] ?? '').trim();
     const lower = value.toLowerCase();
     if (!value || value.includes('@') || lower === principal || (principal !== '' && principal.endsWith('/' + lower))) continue;
-    const word = (m[1] ?? '').toLowerCase();
+    const word = (m[1] ?? m[4] ?? '').toLowerCase();
     return { label: word === 'policy' || word.endsWith('מדיניות') ? 'Policy' : 'Role', value };
   }
   return null;

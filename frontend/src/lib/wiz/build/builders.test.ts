@@ -105,6 +105,11 @@ describe('excessive access (importExcessiveAccessFinding = EAPM)', () => {
     const aws = build('excessiveAccessFindings', { id: 'e-7', name: 'x', description: 'The role `my-role` currently has the policy `SomePolicy` attached.', principal: { graphEntity: { name: 'my-role', type: 'SERVICE_ACCOUNT' } } });
     expect(aws.technical).toContain('Policy: SomePolicy');
     expect(aws.technical.some((l) => l.startsWith('Role:'))).toBe(false);
+    // Wiz's real GCP wording (anonymised): the word "role" comes AFTER the name, and the unused counts are backticked too
+    const gcp = build('excessiveAccessFindings', { id: 'e-9', name: 'x', description: 'The service account `sa-1@p.iam.gserviceaccount.com` is currently assigned the `Storage Object Viewer` role, but it has `1` unused service and `12` unused permissions. This role can therefore be **replaced**.', principal: { graphEntity: { name: 'sa-1', type: 'SERVICE_ACCOUNT' } } });
+    expect(gcp.technical).toContain('Role: Storage Object Viewer');
+    // an unused principal names no role
+    expect(build('excessiveAccessFindings', { id: 'e-10', name: 'x', description: 'The service account `sa-2` is unused. It can therefore be **deleted**.', principal: { graphEntity: { name: 'sa-2' } } }).technical).toEqual(['Principal: sa-2']);
     // nothing recognisable: no line
     expect(build('excessiveAccessFindings', { id: 'e-8', name: 'x', description: 'Plain text, no quoted names.', principal: { graphEntity: { name: 'p' } } }).technical).toEqual(['Principal: p']);
   });

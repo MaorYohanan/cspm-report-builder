@@ -284,6 +284,17 @@ class TestEapmRole:
         assert "Policy: SomePolicy" in technical
         assert not any(line.startswith("Role:") for line in technical)
 
+    def test_gcp_wording_role_word_after_the_name(self):
+        """Wiz's real GCP text (anonymised): the word 'role' comes AFTER the name, and the counts are backticked too."""
+        desc = ("The group `g@example.com` is currently assigned the `Compute Instance Admin (v1)` role, but it has `1` unused service "
+                "and `12` unused permissions. This role can therefore be **replaced** by the custom role in this finding.")
+        technical = _tf(self._node(desc))["technical"]
+        assert "Role: Compute Instance Admin (v1)" in technical
+
+    def test_unused_principal_has_no_role(self):
+        technical = _tf(self._node("The service account `sa-1` is unused. It can therefore be **deleted**.", principal="sa-1"))["technical"]
+        assert not any(line.startswith(("Role:", "Policy:")) for line in technical)
+
     def test_nothing_recognisable_adds_no_line(self):
         technical = _tf(self._node("Plain text, no quoted names."))["technical"]
         assert not any(line.startswith(("Role:", "Policy:")) for line in technical)

@@ -337,9 +337,11 @@ def principal_tech_lines(name) -> list:
     return lines
 
 
+# The word comes BEFORE the name ("the policy `X`", Hebrew "role `X`") or AFTER it (GCP: "is currently assigned the `X` role").
 _EAPM_ROLE_RE = re.compile(
-    r"(המדיניות|מדיניות|התפקיד|תפקיד\s*ה-?|תפקיד|policy|role)"
-    r"[\s\u200e\u200f:\-]*`([^`]+)`",
+    r"(?:(המדיניות|מדיניות|התפקיד|תפקיד\s*ה-?|תפקיד|policy|role)"
+    r"[\s\u200e\u200f:\-]*`([^`]+)`)"
+    r"|(?:`([^`]+)`[\s\u200e\u200f]*(role|policy)\b)",
     re.IGNORECASE,
 )
 
@@ -354,11 +356,11 @@ def eapm_role_from_description(description, principal_name):
         return None
     principal = (principal_name or "").strip().lower() if isinstance(principal_name, str) else ""
     for m in _EAPM_ROLE_RE.finditer(description):
-        value = m.group(2).strip()
+        value = (m.group(2) or m.group(3) or "").strip()
         lower = value.lower()
         if not value or "@" in value or lower == principal or (principal and principal.endswith("/" + lower)):
             continue
-        word = m.group(1).lower()
+        word = (m.group(1) or m.group(4) or "").lower()
         return ("Policy" if word == "policy" or word.endswith("מדיניות") else "Role"), value
     return None
 
