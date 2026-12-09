@@ -3,8 +3,83 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
   <title>דו"ח CSPM — ייצוא אינטראקטיבי</title>
+  {% if font_css %}<style>{{ font_css }}</style>{% endif %}
   <style>
+    /* Interactive export: a self-contained file the customer opens offline (file://).
+       Look = the PDF report brand (navy #0b3c5d, the PDF severity hues) so the PDF and this file read as one deliverable.
+       Light by default; dark follows the reader's OS (prefers-color-scheme). Heebo is embedded by the export route. */
+
+    /* ─── Tokens ───────────────────────────────────────────────────────── */
+    :root {
+      --bg: #f3f5f8;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --hover: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #111827;
+      --text-muted: #4b5563;
+      --heading: #0b2537;
+      --brand: #0b3c5d;
+      --brand-2: #15559b;
+      --brand-ink: #ffffff;
+      --brand-ink-muted: #d6e4f0;
+      --accent: #15559b;
+      --accent-tint: #eaf2fb;
+      --accent-border: #b6cfe9;
+      --on-accent: #ffffff;
+      --focus: #1d4ed8;
+      --shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 1px 1px rgb(15 23 42 / 0.03);
+      --shadow-lg: 0 6px 18px rgb(15 23 42 / 0.08);
+
+      /* severity: bar = the PDF hue; badge = tint + dark text of the same hue (readable, unlike white on the PDF hue) */
+      --sev-critical: #b91c1c; --sev-critical-bg: #b91c1c; --sev-critical-fg: #ffffff;
+      --sev-high: #ef4444;     --sev-high-bg: #fee2e2;     --sev-high-fg: #a61b1b;
+      --sev-medium: #f97316;   --sev-medium-bg: #ffedd5;   --sev-medium-fg: #9a3412;
+      --sev-low: #22c55e;      --sev-low-bg: #dcfce7;      --sev-low-fg: #166534;
+      --sev-info: #6b7280;     --sev-info-bg: #f3f4f6;     --sev-info-fg: #374151;
+
+      --exc-bg: #fffbeb; --exc-border: #fcd34d; --exc-fg: #78350f;
+      --radius: 10px;
+      --radius-sm: 6px;
+    }
+
+    /* screen only: printing / "Save as PDF" always uses the light tokens (dark text on white paper) */
+    @media screen and (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1220;
+        --surface: #111a2b;
+        --surface-2: #0e1626;
+        --hover: #18233a;
+        --border: #1f2b40;
+        --border-strong: #2e3d57;
+        --text: #e5e7eb;
+        --text-muted: #a3adbd;
+        --heading: #f3f4f6;
+        --brand: #0b3c5d;
+        --brand-2: #0f4d7a;
+        --brand-ink: #ffffff;
+        --brand-ink-muted: #c9dbea;
+        --accent: #8ec0f5;
+        --accent-tint: #13263f;
+        --accent-border: #2b4c74;
+        --on-accent: #0b1220;
+        --focus: #8ec0f5;
+        --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+        --shadow-lg: 0 8px 24px rgb(0 0 0 / 0.45);
+
+        --sev-critical: #f05252; --sev-critical-bg: #b91c1c; --sev-critical-fg: #ffffff;
+        --sev-high: #f87171;     --sev-high-bg: #3d1618;     --sev-high-fg: #fca5a5;
+        --sev-medium: #fb923c;   --sev-medium-bg: #3b2312;   --sev-medium-fg: #fdba74;
+        --sev-low: #4ade80;      --sev-low-bg: #0f2e1c;      --sev-low-fg: #86efac;
+        --sev-info: #9ca3af;     --sev-info-bg: #1f2937;     --sev-info-fg: #d1d5db;
+
+        --exc-bg: #2a2110; --exc-border: #6b5212; --exc-fg: #fcd34d;
+      }
+    }
+
     /* ─── Reset & Base ─────────────────────────────────────────────────── */
     *, *::before, *::after {
       box-sizing: border-box;
@@ -13,29 +88,33 @@
     }
 
     body {
-      font-family: "Segoe UI", Arial, sans-serif;
+      font-family: "Heebo", "Segoe UI", Arial, sans-serif;
       font-size: 15px;
       line-height: 1.6;
-      color: #1a202c;
-      background: #f7f8fa;
+      color: var(--text);
+      background: var(--bg);
       direction: rtl;
       text-align: right;
+      -webkit-font-smoothing: antialiased;
     }
+
+    button, input, select { font: inherit; color: inherit; }
 
     /* ─── Page wrapper ─────────────────────────────────────────────────── */
     .page-wrapper {
-      max-width: 960px;
+      max-width: 1040px;
       margin: 0 auto;
-      padding: 32px 24px 64px;
+      padding: 28px 24px 64px;
     }
 
-    /* ─── Report header ────────────────────────────────────────────────── */
+    /* ─── Report header (the PDF's navy band) ──────────────────────────── */
     .report-header {
-      background: #0b3c5d;
-      color: #ffffff;
-      border-radius: 8px;
-      padding: 28px 32px 24px;
-      margin-bottom: 24px;
+      background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
+      color: var(--brand-ink);
+      border-radius: 14px;
+      padding: 28px 32px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-lg);
     }
 
     .report-header-top {
@@ -43,105 +122,224 @@
       justify-content: space-between;
       align-items: flex-start;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 16px;
     }
 
-    .report-title {
-      font-size: 22px;
-      font-weight: 800;
+    .report-eyebrow {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: var(--brand-ink-muted);
       margin-bottom: 4px;
     }
 
+    .report-title {
+      font-size: 26px;
+      font-weight: 800;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+    }
+
     .report-subtitle {
-      font-size: 13px;
-      opacity: 0.8;
+      font-size: 15px;
+      color: var(--brand-ink-muted);
+      margin-top: 2px;
     }
 
     .risk-badge {
-      display: inline-block;
-      padding: 6px 18px;
-      border-radius: 20px;
-      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 16px;
+      border-radius: 999px;
+      font-size: 14px;
       font-weight: 700;
-      background: rgba(255,255,255,0.15);
-      border: 1.5px solid rgba(255,255,255,0.35);
-      color: #fff;
+      background: rgb(255 255 255 / 0.14);
+      border: 1px solid rgb(255 255 255 / 0.35);
+      color: var(--brand-ink);
       white-space: nowrap;
     }
 
     .report-meta-row {
-      margin-top: 14px;
-      font-size: 13px;
-      opacity: 0.85;
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid rgb(255 255 255 / 0.18);
+      font-size: 14px;
+      color: var(--brand-ink-muted);
       display: flex;
-      gap: 24px;
+      gap: 8px 28px;
       flex-wrap: wrap;
     }
 
+    .report-meta-row span:empty { display: none; }
+
+    /* ─── Summary: total + severity tiles ──────────────────────────────── */
+    .summary-bar {
+      margin-bottom: 16px;
+    }
+
+    .summary-total {
+      display: block;
+      font-size: 15px;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    .summary-total #sum-total {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--heading);
+    }
+
+    .sev-tiles {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .sev-tile {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      padding: 12px 16px 12px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      cursor: pointer;
+      text-align: right;
+      overflow: hidden;
+      transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
+    }
+
+    /* coloured bar on the start (right) edge */
+    .sev-tile::before {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      width: 4px;
+      background: var(--tile-color);
+    }
+
+    .sev-tile:hover { background: var(--hover); }
+
+    .sev-tile[aria-pressed="true"] {
+      border-color: var(--tile-color);
+      background: var(--accent-tint);
+      box-shadow: 0 0 0 1px var(--tile-color), inset 0 0 0 1px var(--heading), var(--shadow);
+    }
+
+    .sev-tile[aria-pressed="true"] .sev-tile-label { color: var(--heading); text-decoration: underline; text-underline-offset: 3px; }
+
+    .sev-tile-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .sev-tile-count {
+      font-size: 26px;
+      font-weight: 800;
+      line-height: 1.1;
+      color: var(--heading);
+      unicode-bidi: isolate;
+    }
+
+    .sev-tile.critical { --tile-color: var(--sev-critical); }
+    .sev-tile.high     { --tile-color: var(--sev-high); }
+    .sev-tile.medium   { --tile-color: var(--sev-medium); }
+    .sev-tile.low      { --tile-color: var(--sev-low); }
+    .sev-tile.info     { --tile-color: var(--sev-info); }
+
+    .sev-tile.is-zero .sev-tile-count { color: var(--text-muted); font-weight: 600; }
+
     /* ─── Controls bar ─────────────────────────────────────────────────── */
     .controls-bar {
-      background: #fff;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-      padding: 14px 20px;
-      margin-bottom: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 14px 16px;
+      margin-bottom: 14px;
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 16px;
+      gap: 10px 14px;
     }
 
     .controls-bar label {
       font-size: 14px;
-      color: #2d3748;
+      color: var(--text);
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       cursor: pointer;
       white-space: nowrap;
+    }
+
+    .search-field {
+      position: relative;
+      flex: 1 1 240px;
+    }
+
+    .search-field svg {
+      position: absolute;
+      inset-inline-start: 11px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 16px;
+      height: 16px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .controls-bar input[type="text"],
+    .controls-bar select {
+      height: 38px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      font-size: 14px;
+      color: var(--text);
+      background: var(--surface-2);
+      outline: none;
     }
 
     .controls-bar input[type="text"] {
       direction: rtl;
       text-align: right;
-      border: 1px solid #cbd5e0;
-      border-radius: 6px;
-      padding: 7px 12px;
-      font-size: 14px;
-      color: #1a202c;
-      background: #f9fafb;
-      outline: none;
-      width: 220px;
+      width: 100%;
+      padding: 0 34px 0 12px;
     }
 
-    .controls-bar input[type="text"]:focus {
-      border-color: #3182ce;
-      background: #fff;
-    }
+    .controls-bar input[type="text"]::placeholder { color: var(--text-muted); }
 
     .controls-bar select {
       direction: rtl;
-      border: 1px solid #cbd5e0;
-      border-radius: 6px;
-      padding: 7px 10px;
-      font-size: 14px;
-      color: #1a202c;
-      background: #f9fafb;
-      outline: none;
+      padding: 0 10px;
       cursor: pointer;
     }
 
+    .controls-bar input[type="text"]:focus,
     .controls-bar select:focus {
-      border-color: #3182ce;
+      border-color: var(--accent);
+      background: var(--surface);
     }
 
     .controls-bar input[type="checkbox"] {
       width: 16px;
       height: 16px;
       cursor: pointer;
-      accent-color: #3182ce;
+      accent-color: var(--accent);
     }
 
+    .controls-actions {
+      display: flex;
+      gap: 8px;
+      margin-inline-start: auto;
+    }
 
     /* ─── BL-43: category filter chips + severity sort ─────────────────── */
     .filter-group {
@@ -150,6 +348,8 @@
       flex-wrap: wrap;
       gap: 8px;
       flex: 1 1 100%;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
     }
 
     .filter-group[hidden] { display: none; }
@@ -157,7 +357,7 @@
     .filter-group-label {
       font-size: 13px;
       font-weight: 700;
-      color: #4a5568;
+      color: var(--text-muted);
     }
 
     .chip-list {
@@ -168,162 +368,157 @@
     }
 
     .cat-chip-btn,
-    .sort-btn {
-      font: inherit;
+    .sort-btn,
+    .tool-btn {
       font-size: 13px;
       font-weight: 600;
       line-height: 1.4;
+      min-height: 32px;
       padding: 4px 12px;
-      border-radius: 14px;
-      border: 1px solid #90cdf4;
-      background: #ebf4ff;
-      color: #2b6cb0;
+      border-radius: 999px;
+      border: 1px solid var(--accent-border);
+      background: var(--accent-tint);
+      color: var(--accent);
       cursor: pointer;
       max-width: 100%;
       overflow-wrap: anywhere;
       text-align: right;
+      transition: background-color 0.15s, border-color 0.15s, color 0.15s;
     }
 
+    .cat-chip-btn:hover { border-color: var(--accent); }
+
     .cat-chip-btn[aria-pressed="true"] {
-      background: #2b6cb0;
-      border-color: #2b6cb0;
-      color: #fff;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--on-accent);
     }
 
     .cat-chip-btn .chip-count {
       /* digits are LTR; keep the count isolated from Hebrew text */
       unicode-bidi: isolate;
       margin-inline-start: 4px;
+      opacity: 0.85;
     }
 
-    .sort-btn {
-      border-color: #cbd5e0;
-      background: #f9fafb;
-      color: #1a202c;
+    .sort-btn,
+    .tool-btn {
+      min-height: 38px;
+      border-radius: var(--radius-sm);
+      border-color: var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      white-space: nowrap;
     }
+
+    .sort-btn:hover,
+    .tool-btn:hover { background: var(--hover); }
 
     .cat-chip-btn:focus-visible,
     .sort-btn:focus-visible,
+    .tool-btn:focus-visible,
+    .sev-tile:focus-visible,
+    .finding-card-header:focus-visible,
     .controls-bar input:focus-visible,
     .controls-bar select:focus-visible {
-      outline: 2px solid #1a56db;
+      outline: 2px solid var(--focus);
       outline-offset: 2px;
     }
 
+    /* the header fills the card (overflow: hidden), so its ring is drawn inside */
+    .finding-card-header:focus-visible { outline-offset: -3px; }
+
     .result-count {
       font-size: 14px;
-      color: #2d3748;
-      margin-bottom: 12px;
+      color: var(--text-muted);
+      margin-bottom: 10px;
     }
-
-    @media (max-width: 600px) {
-      .page-wrapper { padding: 16px 12px 40px; }
-      .report-header { padding: 20px 16px 16px; }
-      .controls-bar { padding: 12px; gap: 10px; }
-      .controls-bar input[type="text"] { width: 100%; }
-      .controls-bar > label:first-child { flex: 1 1 100%; }
-      .finding-card-header { flex-wrap: wrap; }
-    }
-
-    /* ─── Summary bar ──────────────────────────────────────────────────── */
-    .summary-bar {
-      background: #fff;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-      padding: 10px 20px;
-      margin-bottom: 20px;
-      font-size: 14px;
-      color: #2d3748;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .summary-bar .summary-total {
-      font-weight: 700;
-      color: #1a202c;
-    }
-
-    .summary-sep {
-      color: #a0aec0;
-    }
-
-    .summary-count {
-      font-weight: 600;
-    }
-
-    .summary-count.critical { color: #e53e3e; }
-    .summary-count.high     { color: #dd6b20; }
-    .summary-count.medium   { color: #d69e2e; }
-    .summary-count.low      { color: #38a169; }
 
     /* ─── Empty state ──────────────────────────────────────────────────── */
     .empty-state {
       text-align: center;
       padding: 48px 24px;
-      color: #718096;
+      color: var(--text-muted);
       font-size: 15px;
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius);
     }
 
     /* ─── Finding cards ────────────────────────────────────────────────── */
     .findings-list {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
     }
 
     .finding-card {
-      background: #fff;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-      overflow: visible;
+      --sev: var(--sev-info);
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
       break-inside: avoid;
       page-break-inside: avoid;
     }
 
-    .finding-card.is-excepted {
-      border-right: 4px solid #a0aec0;
+    .finding-card[data-sev="critical"] { --sev: var(--sev-critical); }
+    .finding-card[data-sev="high"]     { --sev: var(--sev-high); }
+    .finding-card[data-sev="medium"]   { --sev: var(--sev-medium); }
+    .finding-card[data-sev="low"]      { --sev: var(--sev-low); }
+
+    /* severity bar on the start (right) edge; excepted findings get a neutral dashed one */
+    .finding-card::before {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      width: 4px;
+      background: var(--sev);
+    }
+
+    .finding-card.is-excepted { opacity: 0.92; }
+    .finding-card.is-excepted::before {
+      background: repeating-linear-gradient(to bottom, var(--border-strong) 0 6px, transparent 6px 10px);
     }
 
     .finding-card-header {
       display: flex;
       align-items: center;
       gap: 12px;
-      padding: 14px 20px;
+      width: 100%;
+      padding: 14px 20px 14px 16px;
+      background: none;
+      border: 0;
       cursor: pointer;
-      user-select: none;
-      /* right = start in RTL */
-      border-right: 4px solid transparent;
-      border-radius: 8px;
-      transition: background 0.15s;
+      text-align: right;
+      transition: background-color 0.15s;
     }
 
-    .finding-card:not(.is-excepted) .finding-card-header {
-      border-right-color: var(--sev-color, #a0aec0);
-    }
-
-    .finding-card-header:hover {
-      background: #f7fafc;
-    }
+    .finding-card-header:hover { background: var(--hover); }
 
     .finding-card-header-text {
+      display: block;
       flex: 1;
       min-width: 0;
     }
 
     .finding-title {
+      display: block;
       font-size: 15px;
       font-weight: 700;
-      color: #1a202c;
-      word-break: break-word;
+      color: var(--heading);
+      overflow-wrap: anywhere;
       text-align: right;
     }
 
     .finding-id {
+      display: block;
       font-size: 12px;
-      color: #718096;
-      font-family: monospace;
+      color: var(--text-muted);
+      font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
       margin-top: 2px;
       text-align: right;
     }
@@ -331,50 +526,50 @@
     .finding-chips {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       flex-shrink: 0;
       flex-wrap: wrap;
-      justify-content: flex-start; /* left side in RTL = end side */
+      justify-content: flex-start;
     }
 
     /* Severity badge */
     .sev-badge {
       display: inline-block;
-      padding: 3px 10px;
-      border-radius: 12px;
+      padding: 2px 10px;
+      border-radius: 999px;
       font-size: 12px;
       font-weight: 700;
-      color: #fff;
       white-space: nowrap;
     }
 
-    .sev-badge.critical { background: #e53e3e; }
-    .sev-badge.high     { background: #dd6b20; }
-    .sev-badge.medium   { background: #d69e2e; }
-    .sev-badge.low      { background: #38a169; }
-    .sev-badge.info     { background: #718096; color: #fff; }
+    .sev-badge.critical { background: var(--sev-critical-bg); color: var(--sev-critical-fg); }
+    .sev-badge.high     { background: var(--sev-high-bg);     color: var(--sev-high-fg); }
+    .sev-badge.medium   { background: var(--sev-medium-bg);   color: var(--sev-medium-fg); }
+    .sev-badge.low      { background: var(--sev-low-bg);      color: var(--sev-low-fg); }
+    .sev-badge.info     { background: var(--sev-info-bg);     color: var(--sev-info-fg); }
 
     /* Exception badge */
     .exc-badge {
       display: inline-block;
-      padding: 3px 10px;
-      border-radius: 12px;
+      padding: 2px 10px;
+      border-radius: 999px;
       font-size: 12px;
       font-weight: 700;
-      background: #e2e8f0;
-      color: #4a5568;
+      background: var(--exc-bg);
+      border: 1px solid var(--exc-border);
+      color: var(--exc-fg);
       white-space: nowrap;
     }
 
     /* Category chip */
     .category-chip {
       display: inline-block;
-      padding: 3px 10px;
-      border-radius: 12px;
+      padding: 2px 10px;
+      border-radius: 999px;
       font-size: 12px;
       font-weight: 600;
-      background: #ebf4ff;
-      color: #2b6cb0;
+      background: var(--accent-tint);
+      color: var(--accent);
       white-space: nowrap;
     }
 
@@ -383,7 +578,7 @@
       flex-shrink: 0;
       width: 20px;
       height: 20px;
-      color: #a0aec0;
+      color: var(--text-muted);
       transition: transform 0.2s;
       /* placed on left (end) side in RTL flex row */
     }
@@ -395,8 +590,9 @@
     /* ─── Finding card body (collapsed by default) ─────────────────────── */
     .finding-card-body {
       display: none;
-      padding: 0 20px 20px;
-      border-top: 1px solid #e2e8f0;
+      padding: 4px 20px 20px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
     }
 
     .finding-card.expanded .finding-card-body {
@@ -410,46 +606,52 @@
     .finding-section-label {
       font-size: 13px;
       font-weight: 700;
-      color: #4a5568;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      margin-bottom: 6px;
+      color: var(--brand-2);
+      margin-bottom: 4px;
       text-align: right;
+    }
+
+    @media screen and (prefers-color-scheme: dark) {
+      .finding-section-label { color: var(--accent); }
     }
 
     .finding-section-text {
       font-size: 14px;
-      color: #2d3748;
+      color: var(--text);
       text-align: right;
+      white-space: pre-line;
+      overflow-wrap: anywhere;
     }
 
     .finding-section ul {
-      padding-right: 20px; /* start-side indentation in RTL */
-      list-style-position: inside;
+      padding-inline-start: 20px;
       font-size: 14px;
-      color: #2d3748;
+      color: var(--text);
       text-align: right;
     }
 
     .finding-section ul li {
       margin-bottom: 4px;
       text-align: right;
+      overflow-wrap: anywhere;
     }
 
+    .finding-section ul li::marker { color: var(--text-muted); }
+
     .muted {
-      color: #a0aec0;
+      color: var(--text-muted);
       font-style: italic;
     }
 
     /* Exception block inside card body */
     .exception-block {
       margin-top: 16px;
-      background: #fffbeb;
-      border: 1px solid #f6e05e;
-      border-radius: 6px;
+      background: var(--exc-bg);
+      border: 1px solid var(--exc-border);
+      border-radius: var(--radius-sm);
       padding: 10px 14px;
-      font-size: 13px;
-      color: #744210;
+      font-size: 14px;
+      color: var(--exc-fg);
       text-align: right;
     }
 
@@ -468,18 +670,39 @@
 
     .evidence-grid img {
       max-width: 100%;
-      max-height: 280px;
-      border: 1px solid #e2e8f0;
-      border-radius: 4px;
+      max-height: 320px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: #fff;
       object-fit: contain;
     }
 
     /* ─── Footer ───────────────────────────────────────────────────────── */
     .report-footer {
-      margin-top: 48px;
+      margin-top: 40px;
       text-align: center;
       font-size: 12px;
-      color: #a0aec0;
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 760px) {
+      .sev-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 600px) {
+      .page-wrapper { padding: 14px 12px 40px; }
+      .report-header { padding: 20px 18px; border-radius: 12px; }
+      .report-title { font-size: 21px; }
+      .sev-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .controls-bar { padding: 12px; gap: 10px; }
+      .search-field { flex-basis: 100%; }
+      .controls-actions { margin-inline-start: 0; flex-wrap: wrap; }
+      .finding-card-header { flex-wrap: wrap; padding: 12px 16px 12px 12px; }
+      .finding-card-body { padding: 4px 16px 16px 12px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; }
     }
   </style>
 </head>
@@ -487,10 +710,11 @@
 <div class="page-wrapper">
 
   <!-- Report header — populated by JS from window.__REPORT_DATA__ -->
-  <div class="report-header">
+  <header class="report-header">
     <div class="report-header-top">
       <div>
-        <div class="report-title" id="hdr-client">דו"ח CSPM</div>
+        <div class="report-eyebrow">דו"ח ממצאי אבטחת ענן</div>
+        <h1 class="report-title" id="hdr-client">דו"ח CSPM</h1>
         <div class="report-subtitle" id="hdr-team"></div>
       </div>
       <div id="hdr-risk" class="risk-badge" style="display:none;"></div>
@@ -500,16 +724,30 @@
       <span id="hdr-cloud"></span>
       <span id="hdr-consultant"></span>
     </div>
-  </div>
+  </header>
+
+  <main>
+  <!-- Live summary: total + severity tiles (a tile filters by its severity) -->
+  <section class="summary-bar" id="summary-bar" aria-label="סיכום ממצאים">
+    <span class="summary-total"><span id="sum-total">0</span> <span id="sum-label">ממצאים פעילים</span></span>
+    <div class="sev-tiles" role="group" aria-label="סינון לפי חומרה">
+      <button type="button" class="sev-tile critical" data-tile="critical" aria-pressed="false"><span class="sev-tile-label">Critical</span><span class="sev-tile-count" id="sum-critical">0</span></button>
+      <button type="button" class="sev-tile high" data-tile="high" aria-pressed="false"><span class="sev-tile-label">High</span><span class="sev-tile-count" id="sum-high">0</span></button>
+      <button type="button" class="sev-tile medium" data-tile="medium" aria-pressed="false"><span class="sev-tile-label">Medium</span><span class="sev-tile-count" id="sum-medium">0</span></button>
+      <button type="button" class="sev-tile low" data-tile="low" aria-pressed="false"><span class="sev-tile-label">Low</span><span class="sev-tile-count" id="sum-low">0</span></button>
+      <button type="button" class="sev-tile info" data-tile="info" aria-pressed="false"><span class="sev-tile-label">Info</span><span class="sev-tile-count" id="sum-info">0</span></button>
+    </div>
+  </section>
 
   <!-- Controls bar -->
   <div class="controls-bar" id="controls-bar">
-    <label>
-      <input type="text" id="search-input" placeholder="חיפוש..." autocomplete="off" />
+    <label class="search-field">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="text" id="search-input" placeholder="חיפוש בכותרת, בתיאור או בקטגוריה..." aria-label="חיפוש ממצאים" autocomplete="off" />
     </label>
     <label>
-      <select id="severity-select">
-        <option value="">הכל</option>
+      <select id="severity-select" aria-label="סינון לפי חומרה">
+        <option value="">כל רמות החומרה</option>
         <option value="critical">Critical</option>
         <option value="high">High</option>
         <option value="medium">Medium</option>
@@ -521,8 +759,11 @@
       <input type="checkbox" id="show-excepted-cb" />
       הצג חריגות
     </label>
-    <button type="button" class="sort-btn" id="sort-btn" data-dir="desc"
-            aria-label="מיון לפי חומרה: מחמור לקל. לחץ להיפוך הסדר">מיון חומרה: ↓ מחמור לקל</button>
+    <div class="controls-actions">
+      <button type="button" class="sort-btn" id="sort-btn" data-dir="desc"
+              aria-label="מיון לפי חומרה: מחמור לקל. לחץ להיפוך הסדר">מיון חומרה: ↓ מחמור לקל</button>
+      <button type="button" class="tool-btn" id="expand-all-btn">פתח הכל</button>
+    </div>
     <div class="filter-group" id="category-group" role="group" aria-labelledby="category-label" hidden>
       <span class="filter-group-label" id="category-label">קטגוריה:</span>
       <div class="chip-list" id="category-chips"></div>
@@ -531,27 +772,13 @@
 
   <div class="result-count" id="result-count" role="status" aria-live="polite"></div>
 
-  <!-- Live summary bar -->
-  <div class="summary-bar" id="summary-bar">
-    <span class="summary-total"><span id="sum-total">0</span> <span id="sum-label">ממצאים פעילים</span></span>
-    <span class="summary-sep">|</span>
-    <span class="summary-count critical">Critical: <span id="sum-critical">0</span></span>
-    <span class="summary-sep">|</span>
-    <span class="summary-count high">High: <span id="sum-high">0</span></span>
-    <span class="summary-sep">|</span>
-    <span class="summary-count medium">Medium: <span id="sum-medium">0</span></span>
-    <span class="summary-sep">|</span>
-    <span class="summary-count low">Low: <span id="sum-low">0</span></span>
-    <span class="summary-sep">|</span>
-    <span class="summary-count info">Info: <span id="sum-info">0</span></span>
-  </div>
-
   <!-- Findings list — rendered by JS -->
   <div class="findings-list" id="findings-list"></div>
+  </main>
 
-  <div class="report-footer" id="report-footer">
+  <footer class="report-footer" id="report-footer">
     דו"ח זה הופק מתוך מחולל דו"חות CSPM
-  </div>
+  </footer>
 
 </div>
 
@@ -582,16 +809,6 @@
     var l = String(s).toLowerCase();
     if (SEV_ORDER.indexOf(l) !== -1) return l;
     return 'medium';
-  }
-
-  /* ─── HTML escape ───────────────────────────────────────────────────── */
-  function esc(str) {
-    if (str == null) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
   }
 
   /* ─── Render header ─────────────────────────────────────────────────── */
@@ -635,6 +852,7 @@
     var sev     = normSev(f.severity);
     var isExc   = !!(f.exception && f.exception.active);
     var excReason = (f.exception && f.exception.reason) ? f.exception.reason : '';
+    var bodyId  = 'finding-body-' + idx;
 
     /* Outer card */
     var card = document.createElement('div');
@@ -647,27 +865,22 @@
     card.dataset.category = String(f.category    || '').toLowerCase();
     card._cat             = catKey(f);
 
-    /* ── Header ── */
-    var header = document.createElement('div');
+    /* ── Header: a real button (keyboard Enter / Space, aria-expanded) ── */
+    var header = document.createElement('button');
+    header.type = 'button';
     header.className = 'finding-card-header';
-    /* severity accent color on border-right via CSS variable */
-    var sevColors = {
-      critical: '#e53e3e',
-      high:     '#dd6b20',
-      medium:   '#d69e2e',
-      low:      '#38a169'
-    };
-    card.style.setProperty('--sev-color', sevColors[sev] || '#a0aec0');
+    header.setAttribute('aria-expanded', 'false');
+    header.setAttribute('aria-controls', bodyId);
 
-    /* Title + ID text block */
-    var textBlock = document.createElement('div');
+    /* Title + ID text block (spans: a button may only hold phrasing content) */
+    var textBlock = document.createElement('span');
     textBlock.className = 'finding-card-header-text';
 
-    var titleEl = document.createElement('div');
+    var titleEl = document.createElement('span');
     titleEl.className   = 'finding-title';
     titleEl.textContent = f.title || '(ללא כותרת)';
 
-    var idEl = document.createElement('div');
+    var idEl = document.createElement('span');
     idEl.className   = 'finding-id';
     idEl.textContent = f.id ? 'מזהה: ' + f.id : '';
 
@@ -675,7 +888,7 @@
     if (f.id) textBlock.appendChild(idEl);
 
     /* Chips block (severity, exception, category) */
-    var chips = document.createElement('div');
+    var chips = document.createElement('span');
     chips.className = 'finding-chips';
 
     var sevBadge = document.createElement('span');
@@ -701,6 +914,8 @@
     var chevron = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     chevron.setAttribute('viewBox', '0 0 20 20');
     chevron.setAttribute('fill', 'currentColor');
+    chevron.setAttribute('aria-hidden', 'true');
+    chevron.setAttribute('focusable', 'false');
     chevron.classList.add('chevron');
     chevron.innerHTML = '<path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/>';
 
@@ -711,6 +926,7 @@
     /* ── Body (collapsed by default) ── */
     var body = document.createElement('div');
     body.className = 'finding-card-body';
+    body.id = bodyId;
 
     /* Description */
     body.appendChild(makeSection('תיאור הממצא', f.description, 'text'));
@@ -778,10 +994,16 @@
 
     /* Expand / collapse toggle */
     header.addEventListener('click', function () {
-      card.classList.toggle('expanded');
+      setExpanded(card, !card.classList.contains('expanded'));
+      updateExpandAllButton();
     });
 
     return card;
+  }
+
+  function setExpanded(card, open) {
+    card.classList.toggle('expanded', open);
+    card.querySelector('.finding-card-header').setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
   /* Helper: build a labelled section node */
@@ -937,6 +1159,19 @@
     }
   }
 
+  /* ─── Expand / collapse all (acts on the cards currently shown) ────── */
+  function visibleCards() {
+    return cardEls.filter(function (c) { return c.style.display !== 'none'; });
+  }
+
+  function updateExpandAllButton() {
+    var btn = document.getElementById('expand-all-btn');
+    var vis = visibleCards();
+    var allOpen = vis.length > 0 && vis.every(function (c) { return c.classList.contains('expanded'); });
+    btn.textContent = allOpen ? 'סגור הכל' : 'פתח הכל';
+    btn.disabled = vis.length === 0;
+  }
+
   /* ─── Filter & summary logic ────────────────────────────────────────── */
   function applyFilters() {
     var searchVal    = document.getElementById('search-input').value.toLowerCase();
@@ -946,6 +1181,7 @@
     var catTotal     = 0;
     var shown        = 0;
 
+    /* severity tile counts: active findings under every filter EXCEPT the severity one (so a tile shows what it would select) */
     var counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
     var visibleTotal = 0;
 
@@ -954,34 +1190,32 @@
       var sev    = card.dataset.sev;
 
       /* Exception visibility rule */
-      if (isExc && !showExcepted) {
-        card.style.display = 'none';
-        return;
-      }
-
-      /* Severity filter */
-      if (sevVal && sev !== sevVal) {
-        card.style.display = 'none';
-        return;
-      }
+      var passExc = !isExc || showExcepted;
 
       /* Text search: title, description, category — AND with severity */
+      var passSearch = true;
       if (searchVal) {
         var titleMatch = card.dataset.title.indexOf(searchVal) !== -1;
         var descMatch  = card.dataset.desc.indexOf(searchVal)  !== -1;
         var catMatch   = card.dataset.category.indexOf(searchVal) !== -1;
-        if (!titleMatch && !descMatch && !catMatch) {
-          card.style.display = 'none';
-          return;
-        }
+        passSearch = titleMatch || descMatch || catMatch;
       }
 
-      /* Category facet counts ignore the category filter itself */
-      catCounts[card._cat] = (catCounts[card._cat] || 0) + 1;
-      catTotal++;
-
       /* Category filter (multi-select, OR within categories) */
-      if (selectedCats.length && selectedCats.indexOf(card._cat) === -1) {
+      var passCat = !selectedCats.length || selectedCats.indexOf(card._cat) !== -1;
+
+      /* Severity filter */
+      var passSev = !sevVal || sev === sevVal;
+
+      if (passExc && passSearch && passCat && !isExc && counts[sev] !== undefined) counts[sev]++;
+
+      /* Category facet counts ignore the category filter itself */
+      if (passExc && passSev && passSearch) {
+        catCounts[card._cat] = (catCounts[card._cat] || 0) + 1;
+        catTotal++;
+      }
+
+      if (!(passExc && passSev && passSearch && passCat)) {
         card.style.display = 'none';
         return;
       }
@@ -989,21 +1223,17 @@
       /* Card is visible */
       card.style.display = '';
       shown++;
-
-      /* Accumulate counts for non-excepted visible findings only */
-      if (!isExc) {
-        visibleTotal++;
-        if (counts[sev] !== undefined) counts[sev]++;
-      }
+      if (!isExc) visibleTotal++;
     });
 
-    /* Update summary bar */
+    /* Update summary */
     document.getElementById('sum-total').textContent    = visibleTotal;
-    document.getElementById('sum-critical').textContent = counts.critical;
-    document.getElementById('sum-high').textContent     = counts.high;
-    document.getElementById('sum-medium').textContent   = counts.medium;
-    document.getElementById('sum-low').textContent      = counts.low;
-    document.getElementById('sum-info').textContent     = counts.info;
+    SEV_ORDER.forEach(function (s) {
+      document.getElementById('sum-' + s).textContent = counts[s];
+      var tile = document.querySelector('.sev-tile[data-tile="' + s + '"]');
+      tile.setAttribute('aria-pressed', sevVal === s ? 'true' : 'false');
+      tile.classList.toggle('is-zero', counts[s] === 0);
+    });
     document.getElementById('sum-label').textContent = showExcepted ? 'ממצאים' : 'ממצאים פעילים';
 
     updateCategoryChips(catCounts, catTotal);
@@ -1025,6 +1255,8 @@
     } else if (existing) {
       existing.remove();
     }
+
+    updateExpandAllButton();
   }
 
   /* ─── Wire up controls ──────────────────────────────────────────────── */
@@ -1043,6 +1275,23 @@
       updateSortButton();
       sortCards();
       applyFilters();
+    });
+
+    /* A tile selects its severity (same as the select); clicking the selected tile clears it */
+    Array.prototype.forEach.call(document.querySelectorAll('.sev-tile'), function (tile) {
+      tile.addEventListener('click', function () {
+        var select = document.getElementById('severity-select');
+        var s = tile.getAttribute('data-tile');
+        select.value = select.value === s ? '' : s;
+        applyFilters();
+      });
+    });
+
+    document.getElementById('expand-all-btn').addEventListener('click', function () {
+      var vis = visibleCards();
+      var open = !vis.every(function (c) { return c.classList.contains('expanded'); });
+      vis.forEach(function (c) { setExpanded(c, open); });
+      updateExpandAllButton();
     });
   }
 

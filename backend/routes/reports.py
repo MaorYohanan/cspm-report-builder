@@ -17,10 +17,12 @@ import uuid
 import zipfile
 from pathlib import Path
 
+import base64
 import datetime
 import json as _json
 
 from flask import Blueprint, Response, jsonify, render_template, request, send_file
+from markupsafe import Markup
 
 from backend.services.pdf_service import PDFService
 from backend.services.xlsx_service import build_findings_xlsx
@@ -138,6 +140,44 @@ def api_render_pdf():
     )
 
 
+# Heebo (OFL) embedded into the interactive export so the offline file looks the same on every computer.
+# Same unicode ranges as frontend/src/styles/fonts.css; the woff2 files are the copies in static/fonts/.
+_EXPORT_FONTS = (
+    ("heebo-hebrew-wght-normal.woff2", "U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F"),
+    ("heebo-latin-wght-normal.woff2",
+     "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, "
+     "U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"),
+)
+
+
+_font_css_cache: Markup | None = None
+
+
+def _export_font_css() -> Markup:
+    """@font-face rules with the Heebo files inlined as data: URLs (a missing file is skipped: system fonts then).
+    Cached only when every file was read, so a missing file is retried on the next export."""
+    global _font_css_cache
+    if _font_css_cache is not None:
+        return _font_css_cache
+    fonts_dir = Path(__file__).resolve().parents[2] / "static" / "fonts"
+    rules = []
+    for name, unicode_range in _EXPORT_FONTS:
+        try:
+            data = base64.b64encode((fonts_dir / name).read_bytes()).decode("ascii")
+        except OSError:
+            _log.warning("Export font missing: %s (the interactive export falls back to system fonts)", name)
+            continue
+        rules.append(
+            '@font-face{font-family:"Heebo";font-style:normal;font-weight:100 900;font-display:swap;'
+            f'src:url(data:font/woff2;base64,{data}) format("woff2");unicode-range:{unicode_range};}}'
+        )
+    # Safe: built only from server-side constants and base64 text.
+    css = Markup("".join(rules))
+    if len(rules) == len(_EXPORT_FONTS):
+        _font_css_cache = css
+    return css
+
+
 @reports_bp.route("/api/export/html", methods=["POST"])
 @require_role("editor")
 def api_export_html():
@@ -182,6 +222,7 @@ def api_export_html():
         html = render_template(
             "interactive_export_template.html",
             report_data=snapshot,
+            font_css=_export_font_css(),
         )
         return Response(
             html,
