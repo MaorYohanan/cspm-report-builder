@@ -82,6 +82,7 @@ def test_google_starts_oauth_redirect(c):
     loc = r.headers["Location"]
     assert loc.startswith("https://accounts.google.com/o/oauth2/v2/auth")
     assert "redirect_uri=http%3A%2F%2Flocalhost%2Fauth%2Fcallback" in loc
+    assert "prompt=select_account" in loc  # always show Google's account picker
 
 
 def test_google_redirects_home_when_oauth_off(c, monkeypatch):

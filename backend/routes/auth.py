@@ -66,11 +66,14 @@ def login():
 
 @auth_bp.route("/auth/google")
 def google():
-    """Start the Google OAuth redirect (the callback URL is unchanged)."""
+    """Start the Google OAuth redirect (the callback URL is unchanged).
+
+    prompt=select_account: Google always shows its account picker, so a user refused for signing in with the wrong
+    account can pick another one instead of being signed in silently with the same account again."""
     if not os.environ.get("GOOGLE_CLIENT_ID"):
         return redirect("/")
     redirect_uri = url_for("auth.callback", _external=True)
-    return oauth.google.authorize_redirect(redirect_uri)
+    return oauth.google.authorize_redirect(redirect_uri, prompt="select_account")
 
 
 @auth_bp.route("/auth/callback")
