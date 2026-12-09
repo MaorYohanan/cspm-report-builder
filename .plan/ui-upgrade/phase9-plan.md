@@ -1,7 +1,7 @@
 # Phase 9: optional restyles (each part only with the user's explicit approval)
 
 Parts: (1) login + access-denied pages; (2) interactive HTML export; (3) PDF refresh (PDF rules apply: `qa` before/after, flag-gated, own commit, one-revert).
-Status: part 1 built, commit ef63271, awaiting the user review (2026-12-09); parts 2 and 3 not approved yet.
+Status: part 1 (ef63271, 69e8f85) and part 2 built, awaiting the user review; part 3 not approved yet.
 
 ## Part 1: login and access-denied pages
 
