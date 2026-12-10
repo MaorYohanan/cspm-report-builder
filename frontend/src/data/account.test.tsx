@@ -18,7 +18,7 @@ describe('useAccount().changePassword', () => {
     const { result } = renderHook(() => useAccount(), { wrapper: hookWrapper('mock').wrapper });
     const change = result.current.changePassword;
     expect(await rejection(change({ current: MOCK_WRONG_PASSWORD, next: 'a-long-enough-pass' }))).toMatchObject({ status: 400, code: 'password_current_wrong', field: 'currentPassword' });
-    expect(await rejection(change({ current: 'old-password-1', next: 'eleven-char' }))).toMatchObject({ code: 'password_too_short', field: 'newPassword' });
+    expect(await rejection(change({ current: 'old-password-1', next: 'nine-char' }))).toMatchObject({ code: 'password_too_short', field: 'newPassword' });
     expect(await rejection(change({ current: 'old-password-1', next: 'dana.cohen@acme.example' }))).toMatchObject({ code: 'password_is_email', field: 'newPassword' });
     expect(await rejection(change({ current: 'old-password-1', next: 'I-am-DANA.COHEN-ok' }))).toMatchObject({ code: 'password_contains_email' });
     expect(await rejection(change({ current: 'same-password-12', next: 'same-password-12' }))).toMatchObject({ code: 'password_same', field: 'newPassword' });

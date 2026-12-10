@@ -76,7 +76,8 @@ def _actions():
 
 def test_policy():
     assert pw.policy_error("short", "") == "password_too_short"
-    assert pw.policy_error("elevenchars", "") == "password_too_short"  # minimum is 12
+    assert pw.policy_error("ninechars", "") == "password_too_short"  # minimum is 10
+    assert pw.policy_error("tenchars!!", "") is None
     assert pw.policy_error("my-name-is-johnny-1", "johnny@example.com") == "password_contains_email"
     assert pw.policy_error("x" * 129, "") == "password_too_long"
     assert pw.policy_error("me@example.com", "Me@Example.com") == "password_is_email"

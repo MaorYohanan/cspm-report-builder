@@ -3,7 +3,7 @@
  * of the password dialogs and for the mock data hooks. The server stays the judge: its codes are mapped to the same messages, and the
  * minimum it reports in a 400 (`min_length`) wins over this constant (`minLengthOf`).
  */
-export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
 
 export type PasswordPolicyCode = 'password_too_short' | 'password_too_long' | 'password_is_email' | 'password_contains_email';

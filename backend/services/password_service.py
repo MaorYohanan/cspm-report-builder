@@ -19,7 +19,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from backend.database import db
 from backend.models import User
 
-MIN_LENGTH = 12
+MIN_LENGTH = 10
 MAX_LENGTH = 128
 MAX_FAILED_LOGINS = 5
 LOCK_MINUTES = 15

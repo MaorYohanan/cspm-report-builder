@@ -14,7 +14,7 @@ import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { checkPasswordForm, passwordErrorsFromApi } from './model';
 
 const T = (key: MessageKey, params?: Params) => translate('en', key, params);
-const LIMITS = { min: 12, max: 128 };
+const LIMITS = { min: 10, max: 128 };
 let api: FetchMock | undefined;
 
 beforeAll(() => {
@@ -45,9 +45,9 @@ const validation = (code: string, field?: string, extra: Record<string, unknown>
   new ApiError({ status: 400, kind: 'validation', message: 'שגיאה בעברית', code, ...(field ? { field } : {}), body: { error: 'שגיאה בעברית', code, ...extra } });
 
 describe('password form model', () => {
-  it('client checks: current (when asked), the server policy with min 12, then the confirmation', () => {
+  it('client checks: current (when asked), the server policy with min 10, then the confirmation', () => {
     expect(checkPasswordForm({ next: 'a-long-enough-pass', confirm: 'a-long-enough-pass' })).toEqual({});
-    expect(checkPasswordForm({ next: 'elevenchars', confirm: 'elevenchars' }).newPassword).toEqual({ key: 'scr.api.err.code.password_too_short', params: LIMITS });
+    expect(checkPasswordForm({ next: 'ninechars', confirm: 'ninechars' }).newPassword).toEqual({ key: 'scr.api.err.code.password_too_short', params: LIMITS });
     expect(checkPasswordForm({ next: 'a-long-enough-pass', confirm: 'a-long-enough-pasS' }).confirm).toEqual({ key: 'scr.password.mismatch' });
     expect(checkPasswordForm({ next: ' Bob@Example.com ', confirm: 'x', email: 'bob@example.com' }).newPassword?.key).toBe('scr.api.err.code.password_is_email');
     expect(checkPasswordForm({ next: 'roberta@example.com', confirm: 'x', email: 'roberta@example.com' }).newPassword?.key).toBe('scr.api.err.code.password_is_email');
@@ -79,14 +79,14 @@ describe('SetPasswordDialog (admin)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('password boxes: type=password, ltr, autocomplete new-password; the hint says at least 12; "Show passwords" reveals both', async () => {
+  it('password boxes: type=password, ltr, autocomplete new-password; the hint says at least 10; "Show passwords" reveals both', async () => {
     const { user, dialog } = open();
     for (const key of ['scr.password.set.new', 'scr.password.set.confirm'] as const) {
       expect(box(key)).toHaveAttribute('type', 'password');
       expect(box(key)).toHaveAttribute('dir', 'ltr');
       expect(box(key)).toHaveAttribute('autocomplete', 'new-password');
     }
-    expect(within(dialog).getByText(T('scr.password.hint', { min: 12 }))).toBeInTheDocument();
+    expect(within(dialog).getByText(T('scr.password.hint', { min: 10 }))).toBeInTheDocument();
     expect(within(dialog).getByText(T('scr.password.set.body'))).toBeInTheDocument();
     await user.click(within(dialog).getByRole('checkbox', { name: T('scr.password.show') }));
     expect(box('scr.password.set.new')).toHaveAttribute('type', 'text');
@@ -119,7 +119,7 @@ describe('SetPasswordDialog (admin)', () => {
   it('server codes: the policy under the password field (min from the server), anything else in a banner; the dialog stays open', async () => {
     const onSubmit = vi
       .fn<(id: string, password: string) => Promise<void>>()
-      .mockRejectedValueOnce(validation('password_contains_email', 'newPassword', { min_length: 12 }))
+      .mockRejectedValueOnce(validation('password_contains_email', 'newPassword', { min_length: 10 }))
       .mockRejectedValueOnce(new ApiError({ status: 404, kind: 'notFound', message: 'Not found' }));
     const { user, onClose, dialog } = open(onSubmit);
     await user.type(box('scr.password.set.new'), 'temp-password-2026');
