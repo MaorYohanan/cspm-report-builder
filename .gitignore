@@ -50,6 +50,8 @@ docker-compose.override.yml
 !README.md
 !PRODUCTION_DEPLOY.md
 !.plan/**
+# the .plan/ re-include above must not bring compiled Python back
+.plan/**/__pycache__/
 
 # Claude Code configuration and workflows
 .claude/
