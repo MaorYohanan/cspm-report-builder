@@ -1,4 +1,12 @@
-# UI Upgrade: handoff (REFRESHED 2026-12-06 after Phase 8: read this block first, the rest below is history from 2026-12-01/02)
+# UI Upgrade: handoff (REFRESHED 2026-12-10: read this block first)
+
+## STATE (2026-12-10): UI upgrade DONE and signed off, pushed, NOT merged
+- Phases 0-9 signed off by the user; tag `ui-upgrade-v1`. `feature/ui-upgrade` PUSHED to origin (the user's fork) with that tag; `main` untouched. Merge to main only when the user says so (merge = local; push only on an explicit "push").
+- Phase 9: part 1 sign-in/access-denied restyle + Google account picker; part 2 interactive HTML export restyle; part 3 PDF refresh built, reviewed and REJECTED by the user (PDF unchanged; see `phase9-plan.md`, memory feedback-keep-current-pdf-look).
+- Extra (2026-12-10): local password sign-in, always required (`.plan/local-password-login.md`); first admin via `scripts/set_password.py`; user confirmed it works in Docker.
+- Open: the unrelated real-data replay test `test_replay_govextra_draft_is_fully_covered` fails on the user's current DB (CSPM-002 not covered by a smart template); the `ck_memory_source definition not recognised` start-up warning on the user's DB (not investigated).
+
+# (history) UI Upgrade: handoff 2026-12-06 after Phase 8
 
 ## NEXT SESSION (written 2026-12-09): start Phase 9
 State: every item of the 2026-12-07 user rounds is done and confirmed working by the user in Docker (items a-m incl. h = versions per environment; products table column shift; "new check" subscription + environment dialog; Exception-tab date crash; EAPM Role/Policy line incl. GCP wording "assigned the `X` role"; supply chain bulk import fixed + limited to the subscription; popups above dialogs/drawers). All committed locally on `feature/ui-upgrade`, NEVER pushed (push only on an explicit "push").
