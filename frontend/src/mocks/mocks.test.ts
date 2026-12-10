@@ -257,11 +257,11 @@ describe('fixture integrity: ids and enums', () => {
     expect(MEMORY_ENTRIES.some((m) => m.ruleKey !== null && /^[a-z]+\|.+$/.test(m.ruleKey))).toBe(true);
   });
 
-  it('users carry only what the API returns, and audit events use the 23 real actions', () => {
+  it('users carry only what the API returns, and audit events use the 28 real actions', () => {
     expect(new Set(USERS.map((u) => u.role))).toEqual(new Set(ROLES));
     expect(ROLE_INFO.map((r) => r.id)).toEqual([...ROLES]);
     for (const u of USERS) expect(Object.keys(u).sort(), u.id).toEqual(['createdAt', 'email', 'id', 'role']);
-    expect(AUDIT_ACTIONS).toHaveLength(23);
+    expect(AUDIT_ACTIONS).toHaveLength(28);
     const emails = new Set(USERS.map((u) => u.email));
     for (const e of AUDIT_EVENTS) {
       expect(AUDIT_ACTIONS, e.id).toContain(e.action);
@@ -270,7 +270,7 @@ describe('fixture integrity: ids and enums', () => {
       expect(Object.keys(e).sort(), e.id).toEqual(['action', 'actor', 'at', 'details', 'entity', 'id', 'ip', 'productId', 'userAgent']);
       // The actor is an e-mail of a known user, or a non-person actor; system events have no IP or user agent.
       if (e.actor === 'system') expect([e.ip, e.userAgent], e.id).toEqual([null, null]);
-      else if (e.actor !== 'app-token') expect(emails.has(e.actor), `${e.id} actor ${e.actor}`).toBe(true);
+      else if (e.actor !== 'app-token' && e.actor !== 'anonymous') expect(emails.has(e.actor), `${e.id} actor ${e.actor}`).toBe(true); // anonymous = failed sign-in
       // a deleted product (product.delete) is no longer in the registry
       if (e.productId && e.action !== 'product.delete') expect(PRODUCT_BY_ID.has(e.productId)).toBe(true);
     }

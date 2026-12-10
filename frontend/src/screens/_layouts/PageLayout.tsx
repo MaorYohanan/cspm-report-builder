@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useDataMode } from '../../api/dataMode';
 import { viewAsOptions } from '../../api/viewAs';
@@ -16,6 +16,7 @@ import { AppShellLayout, Icon, LinkButton, PageHeader, SectionTabs, useKeepParam
 import { cx } from '../../kit/shared/cx';
 import { ROLE_INFO, loc } from '../../mocks';
 import { findScreenByPath, type ScreenArea } from '../registry';
+import { ChangePasswordDialog } from '../_shared-password';
 import { useReportFacts, useReportFindingCount } from '../_lib/useReportFacts';
 import { useProductParam } from '../_lib/useProductParam';
 import { useScreenState } from '../_lib/useScreenState';
@@ -114,6 +115,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
   const facts = useReportFacts();
   const [sidebar, setSidebar] = useStoredString('cspm2_sidebar', 'open');
   const navItems = useNavItems(hrefFor);
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const screen = findScreenByPath(pathname);
   const showDemoChip = useShowDemoChip(screen?.id);
@@ -198,6 +200,10 @@ export function PageLayout({ title, description, meta, actions, width = 'default
       ]
     : [];
   const profileSections = [...viewAsSection, ...demoSections];
+  // Local password sign-in: "Change password" under the same condition as Sign out (live: signed in; mock: a demo). A live session that does not
+  // say `has_password` (an older server) asks for the current password; the server ignores it for a Google-only account anyway.
+  const signedInLive = dataMode === 'live' && session.oauthEnabled && session.status === 'signedIn';
+  const canChangePassword = dataMode !== 'live' || signedInLive;
 
   return (
     <AppShellLayout
@@ -214,8 +220,9 @@ export function PageLayout({ title, description, meta, actions, width = 'default
         name: dataMode === 'live' ? (session.email ?? t(session.status === 'error' ? 'scr.session.offline.name' : 'kit.layout.profile.guest')) : 'דנה כהן',
         ...(roleInfo ? { role: session.viewingAs ? t('scr.nav.viewAs.line', { role: loc(roleInfo.label, lang) }) : loc(roleInfo.label, lang) } : {}),
         onShowShortcuts: chrome.onShowShortcuts,
+        ...(canChangePassword ? { onChangePassword: () => setChangingPassword(true) } : {}),
         ...(dataMode === 'live'
-          ? session.oauthEnabled && session.status === 'signedIn'
+          ? signedInLive
             ? { onLogout: () => window.location.assign('/auth/logout') }
             : {}
           : { onLogout: () => navigate('/mock/auth/login') }),
@@ -256,6 +263,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
           </div>
         )}
       </div>
+      <ChangePasswordDialog open={changingPassword && canChangePassword} onClose={() => setChangingPassword(false)} hasPassword={dataMode === 'live' ? session.hasPassword !== false : true} email={dataMode === 'live' ? session.email : null} />
     </AppShellLayout>
   );
 }

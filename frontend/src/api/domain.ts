@@ -28,6 +28,8 @@ export interface Session {
   email: string | null;
   /** With OAuth off every route is open, which the UI treats as admin. `null` while loading / anonymous. */
   role: SessionRole | null;
+  /** Signed in only, when the server says (`has_password`): the user has a local password. false = Google-only (no current password is asked to set one). */
+  hasPassword?: boolean;
 }
 
 /* ------------------------------------------------------------------ capabilities (/api/health) */
@@ -299,6 +301,10 @@ export interface UserLive {
   email: string;
   role: SessionRole;
   createdAt: string;
+  /** Local password state (`has_password` / `must_change_password` / `locked`). Left out when the server does not send it (an older server): no badge is claimed. */
+  hasPassword?: boolean;
+  mustChangePassword?: boolean;
+  locked?: boolean;
 }
 
 /* ------------------------------------------------------------------ organisation templates (admin) */

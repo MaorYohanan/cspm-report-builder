@@ -66,6 +66,37 @@ export const classifyUserError: Classifier = byCode({
   last_admin: null,
 });
 
+/* ------------------------------------------------------------------ passwords (auth.py: admin set + own change) */
+/**
+ * POST /api/users/<id>/password and POST /api/me/password. Form fields: `newPassword` (the policy and "same as now") and `currentPassword`.
+ * `account_locked` (423 from /api/me/password after 5 wrong current passwords: locked 15 minutes), `no_user` (sign-in off) and `invalid_body`
+ * belong to no field.
+ */
+export const PASSWORD_ERROR_CODES = [
+  'password_too_short',
+  'password_too_long',
+  'password_is_email',
+  'password_contains_email',
+  'password_same',
+  'password_current_wrong',
+  'account_locked',
+  'no_user',
+  'invalid_body',
+] as const;
+export type PasswordErrorCode = (typeof PASSWORD_ERROR_CODES)[number];
+
+export const classifyPasswordError: Classifier = byCode({
+  password_too_short: 'newPassword',
+  password_too_long: 'newPassword',
+  password_is_email: 'newPassword',
+  password_contains_email: 'newPassword',
+  password_same: 'newPassword',
+  password_current_wrong: 'currentPassword',
+  account_locked: null,
+  no_user: null,
+  invalid_body: null,
+});
+
 /* ------------------------------------------------------------------ organisation templates (auth.py) */
 export const TEMPLATE_ERROR_CODES = ['template_name_empty', 'template_title_empty', 'template_invalid_category', 'template_invalid_severity', 'template_name_taken', 'too_long'] as const;
 export type TemplateErrorCode = (typeof TEMPLATE_ERROR_CODES)[number];

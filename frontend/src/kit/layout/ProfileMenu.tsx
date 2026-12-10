@@ -30,6 +30,8 @@ export interface ProfileMenuProps {
   collapsed?: boolean;
   /** Adds the "Keyboard shortcuts" item when provided. */
   onShowShortcuts?: () => void;
+  /** Adds the "Change password" item when provided (local password sign-in). */
+  onChangePassword?: () => void;
   /** Adds the "Sign out" item when provided. */
   onLogout?: () => void;
   /** Extra link sections at the end of the menu (the mock phase uses one for demo-only tools: role preview, screens index). */
@@ -48,7 +50,7 @@ function initialsOf(name: string): string {
  * Profile entry at the bottom of the sidebar. Opens a menu with theme, density, language (they change the real
  * preferences store) plus optional shortcuts-help and sign-out items. Radix gives roving focus, typeahead and Escape.
  */
-export function ProfileMenu({ name, role, collapsed, onShowShortcuts, onLogout, sections }: ProfileMenuProps) {
+export function ProfileMenu({ name, role, collapsed, onShowShortcuts, onChangePassword, onLogout, sections }: ProfileMenuProps) {
   const { t } = useI18n();
   const theme = normalizeThemePref(usePrefs((s) => s.theme)) ?? 'light';
   const density = usePrefs((s) => s.density);
@@ -99,12 +101,20 @@ export function ProfileMenu({ name, role, collapsed, onShowShortcuts, onLogout, 
           <DropdownMenu.RadioGroup value={lang} onValueChange={(v) => setLang(v as Lang)}>
             {LANGS.map((id) => radio(id, t(`lang.${id}`)))}
           </DropdownMenu.RadioGroup>
-          {(onShowShortcuts || onLogout) && <DropdownMenu.Separator className="my-1 h-px bg-hairline" />}
+          {(onShowShortcuts || onChangePassword || onLogout) && <DropdownMenu.Separator className="my-1 h-px bg-hairline" />}
           {onShowShortcuts && (
             <DropdownMenu.Item className={ITEM} onSelect={onShowShortcuts}>
               <span className="flex items-center gap-2">
                 <Icon name="keyboard" width={16} height={16} className="text-muted" />
                 {t('kit.layout.profile.shortcuts')}
+              </span>
+            </DropdownMenu.Item>
+          )}
+          {onChangePassword && (
+            <DropdownMenu.Item className={ITEM} onSelect={onChangePassword} data-testid="profile-change-password">
+              <span className="flex items-center gap-2">
+                <Icon name="lock" width={16} height={16} className="text-muted" />
+                {t('kit.layout.profile.changePassword')}
               </span>
             </DropdownMenu.Item>
           )}

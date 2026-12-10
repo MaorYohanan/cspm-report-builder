@@ -86,6 +86,22 @@ describe('session and capabilities (/api/me, /api/health)', () => {
     expect(adaptMe(401, fixtureBody<MeResponse>('me.oauth-anonymous'))).toEqual({ status: 'anonymous', oauthEnabled: true, email: null, role: null });
   });
 
+  it('local password sign-in: `has_password` becomes hasPassword (signed in only); absent on an older server = left out', () => {
+    const base = { oauth_enabled: true, authenticated: true, email: 'x@example.com', role: 'viewer' } as const;
+    expect(adaptMe(200, { ...base, auth: { password: true, google: false }, has_password: false })).toEqual({ status: 'signedIn', oauthEnabled: true, email: 'x@example.com', role: 'viewer', hasPassword: false });
+    expect(adaptMe(200, { ...base, has_password: true }).hasPassword).toBe(true);
+    expect('hasPassword' in adaptMe(200, base)).toBe(false);
+    expect(adaptMe(401, { oauth_enabled: true, authenticated: false, auth: { password: true, google: true } })).toEqual({ status: 'anonymous', oauthEnabled: true, email: null, role: null });
+  });
+
+  it('local password sign-in: `has_password` becomes hasPassword (signed in only); absent on an older server = left out', () => {
+    const base = { oauth_enabled: true, authenticated: true, email: 'x@example.com', role: 'viewer' } as const;
+    expect(adaptMe(200, { ...base, auth: { password: true, google: false }, has_password: false })).toEqual({ status: 'signedIn', oauthEnabled: true, email: 'x@example.com', role: 'viewer', hasPassword: false });
+    expect(adaptMe(200, { ...base, has_password: true }).hasPassword).toBe(true);
+    expect('hasPassword' in adaptMe(200, base)).toBe(false);
+    expect(adaptMe(401, { oauth_enabled: true, authenticated: false, auth: { password: true, google: true } })).toEqual({ status: 'anonymous', oauthEnabled: true, email: null, role: null });
+  });
+
   it('an unknown role degrades to viewer (never to admin); an empty body is an error session', () => {
     expect(adaptMe(200, { oauth_enabled: true, authenticated: true, email: 'x@y.z', role: 'root' as never }).role).toBe('viewer');
     expect(adaptMe(200, null).status).toBe('error');
@@ -353,6 +369,36 @@ describe('users', () => {
       { id: '4', email: 'viewer@example.com', role: 'viewer', createdAt: '2026-01-04T08:00:00Z' },
     ]);
     expect(Object.keys(users[0]!).sort()).toEqual(['createdAt', 'email', 'id', 'role']); // nothing else exists in the API
+  });
+
+  it('the local password flags (has_password / must_change_password / locked) are kept when the server sends them, never invented', () => {
+    const row = { id: 7, email: 'p@example.com', role: 'editor' as const, created_at: '2026-01-01T08:00:00' };
+    expect(adaptUsers([{ ...row, has_password: true, must_change_password: true, locked: false }])[0]).toEqual({
+      id: '7',
+      email: 'p@example.com',
+      role: 'editor',
+      createdAt: '2026-01-01T08:00:00Z',
+      hasPassword: true,
+      mustChangePassword: true,
+      locked: false,
+    });
+    expect(adaptUsers([{ ...row, has_password: false, must_change_password: false, locked: true }])[0]).toMatchObject({ hasPassword: false, mustChangePassword: false, locked: true });
+    expect(Object.keys(adaptUsers([row])[0]!).sort()).toEqual(['createdAt', 'email', 'id', 'role']);
+  });
+
+  it('the local password flags (has_password / must_change_password / locked) are kept when the server sends them, never invented', () => {
+    const row = { id: 7, email: 'p@example.com', role: 'editor' as const, created_at: '2026-01-01T08:00:00' };
+    expect(adaptUsers([{ ...row, has_password: true, must_change_password: true, locked: false }])[0]).toEqual({
+      id: '7',
+      email: 'p@example.com',
+      role: 'editor',
+      createdAt: '2026-01-01T08:00:00Z',
+      hasPassword: true,
+      mustChangePassword: true,
+      locked: false,
+    });
+    expect(adaptUsers([{ ...row, has_password: false, must_change_password: false, locked: true }])[0]).toMatchObject({ hasPassword: false, mustChangePassword: false, locked: true });
+    expect(Object.keys(adaptUsers([row])[0]!).sort()).toEqual(['createdAt', 'email', 'id', 'role']);
   });
 
   it('an unknown role degrades to viewer (the least privilege) and a missing created_at to ""', () => {

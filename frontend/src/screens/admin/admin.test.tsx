@@ -196,7 +196,7 @@ describe('AuditLog', () => {
     expect(screen.queryByRole('button', { name: /All actors|All actions|All products|All entities/ })).toBeNull();
     expect(screen.queryByText(/^Outcome$|^Role$|Denied/)).toBeNull();
     // a datalist suggests the 23 real action keys (a static vocabulary, not a facet of the data)
-    expect(document.querySelectorAll('#audit-action-keys option')).toHaveLength(23);
+    expect(document.querySelectorAll('#audit-action-keys option')).toHaveLength(28);
     expect(document.querySelectorAll('#audit-entity-types option')).toHaveLength(7);
   });
 
@@ -395,7 +395,7 @@ describe('Backup', () => {
     expect(screen.getByText(/up to 50 MB compressed \(500 MB once extracted, 100 files at most\)/)).toBeInTheDocument();
     expect(screen.getByText(/A backup ZIP file, up to 50 MB/)).toBeInTheDocument();
     expect(screen.getByText(/audit log is not overwritten/)).toBeInTheDocument();
-    expect(screen.getByText(/The users table is replaced too: anyone whose email is not in the backup is signed out on their next request/)).toBeInTheDocument();
+    expect(screen.getByText(/The users table is replaced too \(passwords included\): anyone whose email is not in the backup is signed out on their next request/)).toBeInTheDocument();
     expect(screen.getByText(/Your own account is protected/)).toBeInTheDocument();
     expect(screen.queryByText(/possibly you|locked out/)).toBeNull();
     expect(screen.queryByText(/Every signed-in user is signed out|up to 500 MB/)).toBeNull();

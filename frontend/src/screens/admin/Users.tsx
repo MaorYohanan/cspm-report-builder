@@ -18,6 +18,7 @@ import { usePagedSorted, useRetry } from '../governance/_parts/common/hooks';
 import { useScreenState } from '../_lib';
 import { AdminGate } from './_parts/AdminGate';
 import { RoleHelp } from './_parts/RoleHelp';
+import { SetPasswordDialog } from './_parts/SetPasswordDialog';
 import { emailProblem, guardUserChange, type GuardResult } from './_parts/users';
 
 const ROLE_RANK: Record<Role, number> = { admin: 0, editor: 1, viewer: 2 };
@@ -59,6 +60,7 @@ function UsersScreen() {
   const [email, setEmail] = useState('');
   const [newRole, setNewRole] = useState<Role>('editor');
   const [showError, setShowError] = useState(false);
+  const [passwordFor, setPasswordFor] = useState<UserLive | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
 
   const q = query.trim().toLowerCase();
@@ -172,9 +174,10 @@ function UsersScreen() {
       sortable: true,
       className: 'w-[38%] min-w-64',
       cell: (u) => (
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <PersonCell name={u.email} />
           {u.id === meId && <Badge tone="accent">{t('scr.admin-users.you')}</Badge>}
+          <PasswordBadges user={u} />
         </div>
       ),
     },
@@ -216,17 +219,24 @@ function UsersScreen() {
       header: t('scr.ga.details'),
       srOnlyHeader: true,
       align: 'end',
-      className: 'w-16',
+      className: 'w-24',
       cell: (u) => {
         const guard = guardUserChange(users, meId, u.id, 'delete');
         return (
-          <Tooltip content={guard === 'ok' ? t('scr.ga.delete') : guardMessage(guard, 'delete')}>
-            <span className="inline-flex">
-              <IconButton size="sm" aria-label={t('scr.admin-users.deleteLabel', { name: u.email })} aria-disabled={guard !== 'ok' || pending.has(u.id) || undefined} onClick={() => void remove(u)}>
-                <GIcon name="trash" size={16} />
+          <div className="inline-flex items-center gap-1">
+            <Tooltip content={t('scr.password.set.tooltip')}>
+              <IconButton size="sm" aria-label={t('scr.password.set.action', { name: u.email })} aria-disabled={pending.has(u.id) || undefined} onClick={() => !pending.has(u.id) && setPasswordFor(u)}>
+                <GIcon name="key" size={16} />
               </IconButton>
-            </span>
-          </Tooltip>
+            </Tooltip>
+            <Tooltip content={guard === 'ok' ? t('scr.ga.delete') : guardMessage(guard, 'delete')}>
+              <span className="inline-flex">
+                <IconButton size="sm" aria-label={t('scr.admin-users.deleteLabel', { name: u.email })} aria-disabled={guard !== 'ok' || pending.has(u.id) || undefined} onClick={() => void remove(u)}>
+                  <GIcon name="trash" size={16} />
+                </IconButton>
+              </span>
+            </Tooltip>
+          </div>
         );
       },
     },
@@ -298,6 +308,26 @@ function UsersScreen() {
           )}
         </div>
       </StateGate>
+      <SetPasswordDialog user={passwordFor} onClose={() => setPasswordFor(null)} onSubmit={actions.setPassword} />
     </PageLayout>
+  );
+}
+
+/**
+ * Local password state of a row: "no password" (Google-only, or not set yet), "temporary password" (set by an admin, the user must choose their
+ * own), "locked" (too many failed sign-ins). Nothing when the server does not send the flags (an older server).
+ */
+function PasswordBadges({ user }: { user: UserLive }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {user.hasPassword === false && <Badge tone="neutral">{t('scr.password.badge.none')}</Badge>}
+      {user.hasPassword === true && user.mustChangePassword === true && <Badge tone="warning">{t('scr.password.badge.temporary')}</Badge>}
+      {user.locked === true && (
+        <Badge tone="danger" icon="lock">
+          {t('scr.password.badge.locked')}
+        </Badge>
+      )}
+    </>
   );
 }

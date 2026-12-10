@@ -126,7 +126,7 @@ export function adaptMe(status: number, body: MeResponse | null): Session {
   if (!body.oauth_enabled) return { status: 'open', oauthEnabled: false, email: null, role: 'admin' };
   if (!body.authenticated || !body.email) return { status: 'anonymous', oauthEnabled: true, email: null, role: null };
   const role = body.role === 'admin' || body.role === 'editor' || body.role === 'viewer' ? body.role : 'viewer';
-  return { status: 'signedIn', oauthEnabled: true, email: body.email, role };
+  return { status: 'signedIn', oauthEnabled: true, email: body.email, role, ...(typeof body.has_password === 'boolean' ? { hasPassword: body.has_password } : {}) };
 }
 
 export function adaptHealth(h: HealthResponse): Capabilities {
@@ -439,7 +439,16 @@ export function ruleInputToRaw(input: FilterRuleInput): ExcludeRuleRequest {
 /* ------------------------------------------------------------------ users */
 const asRole = (r: string): SessionRole => (r === 'admin' || r === 'editor' || r === 'viewer' ? r : 'viewer');
 
-export const adaptUser = (u: UserRaw): UserLive => ({ id: String(u.id), email: u.email, role: asRole(u.role), createdAt: utcInstant(u.created_at) ?? '' });
+export const adaptUser = (u: UserRaw): UserLive => ({
+  id: String(u.id),
+  email: u.email,
+  role: asRole(u.role),
+  createdAt: utcInstant(u.created_at) ?? '',
+  // The password flags exist only on a server with local password sign-in: never invent them.
+  ...(typeof u.has_password === 'boolean' ? { hasPassword: u.has_password } : {}),
+  ...(typeof u.must_change_password === 'boolean' ? { mustChangePassword: u.must_change_password } : {}),
+  ...(typeof u.locked === 'boolean' ? { locked: u.locked } : {}),
+});
 export const adaptUsers = (rows: readonly UserRaw[]): UserLive[] => rows.map(adaptUser);
 
 /* ------------------------------------------------------------------ organisation templates (admin) */

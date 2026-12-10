@@ -40,6 +40,11 @@ export const AUDIT_ACTIONS = [
   'template.update',
   'template.toggle',
   'template.delete',
+  'auth.login',
+  'auth.login_failed',
+  'auth.locked',
+  'user.password_set',
+  'user.password_change',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -74,6 +79,11 @@ export const AUDIT_ENTITY_BY_ACTION: Readonly<Record<AuditAction, AuditEntityTyp
   'template.update': 'template',
   'template.toggle': 'template',
   'template.delete': 'template',
+  'auth.login': 'user',
+  'auth.login_failed': 'user',
+  'auth.locked': 'user',
+  'user.password_set': 'user',
+  'user.password_change': 'user',
 };
 
 /** Hebrew label (legacy audit-log.js) and English label (legacy i18n.js) of every LEGACY action; the newer actions are labelled in the catalogues only. */

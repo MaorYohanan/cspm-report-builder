@@ -6,11 +6,13 @@
 import { apiDownload, apiFetch, apiGet, type DownloadedFile } from '../client';
 import { ApiError } from '../errors';
 import { parseVersionKey } from '../../lib/versioning';
-import { classifyRestoreError, classifyRuleError, classifyTemplateError, classifyUserError, refined } from '../serverErrors';
+import { classifyRestoreError, classifyRuleError, classifyTemplateError, classifyPasswordError, classifyUserError, refined } from '../serverErrors';
 import type {
   AuditLogQuery,
   AuditLogResponse,
   CreateTemplateRequest,
+  ChangeMyPasswordRequest,
+  ChangeMyPasswordResponse,
   CreateUserRequest,
   DeleteFileResponse,
   DeleteMemoryRequest,
@@ -57,6 +59,8 @@ import type {
   SummarizeRemediationResponse,
   TemplateRaw,
   UpdateTemplateRequest,
+  SetUserPasswordRequest,
+  SetUserPasswordResponse,
   UpdateUserRequest,
   UploadStateResponse,
   UpsertMemoryRequest,
@@ -213,6 +217,12 @@ export const listUsers = (signal?: AbortSignal): Promise<UserRaw[]> => apiGet<Us
 export const createUser = (body: CreateUserRequest): Promise<UserWriteResponse> => refined(apiFetch<UserWriteResponse>('/api/users', { method: 'POST', body }), classifyUserError);
 export const updateUser = (id: number | string, body: UpdateUserRequest): Promise<UserWriteResponse> => refined(apiFetch<UserWriteResponse>(userUrl(id), { method: 'PATCH', body }), classifyUserError);
 export const deleteUser = (id: number | string): Promise<DeleteUserResponse> => refined(apiFetch<DeleteUserResponse>(userUrl(id), { method: 'DELETE' }), classifyUserError);
+/** Admin: a TEMPORARY password for a user (also unlocks the account). Failures carry the field `newPassword`. */
+export const setUserPassword = (id: number | string, body: SetUserPasswordRequest): Promise<SetUserPasswordResponse> =>
+  refined(apiFetch<SetUserPasswordResponse>(`${userUrl(id)}/password`, { method: 'POST', body }), classifyPasswordError);
+/** Any signed-in user: change (or, Google-only, add) the own password. Failures carry the field `currentPassword` | `newPassword`. */
+export const changeMyPassword = (body: ChangeMyPasswordRequest): Promise<ChangeMyPasswordResponse> =>
+  refined(apiFetch<ChangeMyPasswordResponse>('/api/me/password', { method: 'POST', body }), classifyPasswordError);
 
 /* ------------------------------------------------------------------ organisation templates (admin; the active list is `listActiveTemplates`) */
 const templateUrl = (id: number | string): string => `/api/admin/templates/${seg(String(id))}`;

@@ -101,6 +101,42 @@ describe('useUsers', () => {
     expect(await rejection(result.current.actions.remove('1'))).toMatchObject({ status: 400, code: 'self_delete' });
     expect(await rejection(result.current.actions.remove('4'))).toMatchObject({ kind: 'forbidden' });
   });
+
+  it('mock setPassword: the policy of the server (min 12, not the e-mail, not its name part) with the same codes; success = temporary + unlocked', async () => {
+    api = installFetchMock([]);
+    const { result } = renderHook(() => useUsers(), { wrapper: hookWrapper('mock').wrapper });
+    const locked = result.current.data!.find((u) => u.locked)!;
+    expect(locked).toBeDefined();
+    expect(result.current.data!.some((u) => u.hasPassword === false)).toBe(true);
+    expect(await rejection(result.current.actions.setPassword(locked.id, 'short-pass1'))).toMatchObject({ status: 400, code: 'password_too_short', field: 'newPassword' });
+    expect(await rejection(result.current.actions.setPassword(locked.id, 'x'.repeat(129)))).toMatchObject({ code: 'password_too_long', field: 'newPassword' });
+    expect(await rejection(result.current.actions.setPassword(locked.id, ` ${locked.email.toUpperCase()} `))).toMatchObject({ code: 'password_is_email' });
+    expect(await rejection(result.current.actions.setPassword(locked.id, `my-${locked.email.split('@')[0]!}-2026`))).toMatchObject({ code: 'password_contains_email' });
+    expect(await rejection(result.current.actions.setPassword('u-404', 'a-long-enough-pass'))).toMatchObject({ status: 404 });
+    await act(() => result.current.actions.setPassword(locked.id, 'a-long-enough-pass'));
+    expect(result.current.data!.find((u) => u.id === locked.id)).toMatchObject({ hasPassword: true, mustChangePassword: true, locked: false });
+    expect(api.calls).toEqual([]);
+  });
+
+  it('live setPassword: POST /api/users/<id>/password {password}; the list re-reads; policy codes carry the field `newPassword`; 404 typed', async () => {
+    api = installFetchMock([
+      { method: 'POST', url: '/api/users/2/password', body: { id: 2, has_password: true, must_change_password: true, locked: false }, times: 1 },
+      { method: 'POST', url: '/api/users/2/password', status: 400, body: { error: 'too short', code: 'password_too_short', min_length: 12 }, times: 1 },
+      { method: 'POST', url: '/api/users/2/password', status: 400, body: { error: 'contains', code: 'password_contains_email', min_length: 12 }, times: 1 },
+      { method: 'POST', url: '/api/users/9/password', status: 404, body: { error: 'Not found' } },
+      LIST,
+      ME_OFF,
+    ]);
+    const { result } = renderHook(() => useUsers(), { wrapper: hookWrapper('live').wrapper });
+    await ready(result);
+    const reads = api.callsTo('GET', '/api/users').length;
+    await act(() => result.current.actions.setPassword('2', 'a-long-enough-pass'));
+    expect(api.callsTo('POST', '/api/users/2/password')[0]!.body).toEqual({ password: 'a-long-enough-pass' });
+    await waitFor(() => expect(api.callsTo('GET', '/api/users').length).toBeGreaterThan(reads));
+    expect(await rejection(result.current.actions.setPassword('2', 'short'))).toMatchObject({ status: 400, kind: 'validation', code: 'password_too_short', field: 'newPassword', body: expect.objectContaining({ min_length: 12 }) });
+    expect(await rejection(result.current.actions.setPassword('2', 'has-editor-a-in-it'))).toMatchObject({ code: 'password_contains_email', field: 'newPassword' });
+    expect(await rejection(result.current.actions.setPassword('9', 'a-long-enough-pass'))).toMatchObject({ status: 404, kind: 'notFound' });
+  });
 });
 
 /* ================================================================== organisation templates */

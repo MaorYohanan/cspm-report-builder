@@ -14,16 +14,22 @@ export type ApiScanFrequency = 'monthly' | 'quarterly' | 'annual';
 
 /* ------------------------------------------------------------------ session + health */
 /**
- * GET /api/me (auth.py:100). Open path (no 401 gate in `enforce_auth`).
- *  OAuth off: 200 `{oauth_enabled:false, authenticated:true}` (no email, no role: every gate is a no-op).
- *  OAuth on, signed in: 200 `{oauth_enabled:true, authenticated:true, email, role}`.
- *  OAuth on, no session: 401 `{oauth_enabled:true, authenticated:false}`.
+ * GET /api/me (auth.py me()). Open path (no 401 gate in `enforce_auth`). `oauth_enabled` keeps its old name but means "sign-in is on"
+ * (local password and/or Google).
+ *  Sign-in off (tests only): 200 `{oauth_enabled:false, authenticated:true}` (no email, no role: every gate is a no-op).
+ *  Signed in: 200 `{oauth_enabled:true, authenticated:true, email, role, auth:{password, google}, has_password}`.
+ *  No session: 401 `{oauth_enabled:true, authenticated:false, auth:{...}}`.
+ * `auth` and `has_password` are absent on an older server (and in the older recorded fixtures).
  */
 export interface MeResponse {
   oauth_enabled: boolean;
   authenticated: boolean;
   email?: string;
   role?: ApiRole;
+  /** The sign-in methods the server offers (password is always on when sign-in is on). */
+  auth?: { password: boolean; google: boolean };
+  /** The signed-in user has a local password (false = a Google-only account: changing the password needs no current one). */
+  has_password?: boolean;
 }
 
 /** GET /api/health (app.py:435). `ai_models` / `ai_default_model` only when `ai_enabled`. */
@@ -460,6 +466,10 @@ export interface UserRaw {
   email: string;
   role: ApiRole;
   created_at: string | null;
+  /** Local password sign-in: the user has a password / it is a temporary one (set by an admin) / too many failed sign-ins lock it for a while. Absent on an older server. */
+  has_password?: boolean;
+  must_change_password?: boolean;
+  locked?: boolean;
 }
 
 /** POST /api/users body: the e-mail is lower-cased and trimmed, must contain "@" (no length check; the column is 254). 409 `{error: "User already exists"}`, 400 "Invalid email" / "Role must be one of: ...". */
@@ -476,6 +486,31 @@ export interface UserWriteResponse {
 /** PATCH /api/users/<id>: ONLY `role`. 400 `self_role_change` when it is the signed-in user and the new role is not admin, 400 `last_admin` when it would leave no admin; 404 `{error: "Not found"}`. Every 400 / 409 carries a `code` (BL-63). */
 export interface UpdateUserRequest {
   role: ApiRole;
+}
+/**
+ * POST /api/users/<id>/password (admin): a TEMPORARY password (the user must choose their own at the next sign-in); it also unlocks the account.
+ * 400 `{error, code, min_length}` with code `password_too_short` | `password_too_long` | `password_is_email` | `password_contains_email`; 404 `{error: "Not found"}`. Audited (`user.password_set`).
+ */
+export interface SetUserPasswordRequest {
+  password: string;
+}
+export interface SetUserPasswordResponse {
+  id: number;
+  has_password: true;
+  must_change_password: true;
+  locked: false;
+}
+/**
+ * POST /api/me/password (any signed-in role): change, or for a Google-only account add, the own password. `current_password` is ignored when the
+ * user has no password yet. 400 codes: `password_current_wrong`, `password_too_short`, `password_too_long`, `password_is_email`, `password_contains_email`,
+ * `password_same`, `no_user` (sign-in off); 423 `account_locked` after 5 wrong current passwords (15 minutes). Audited (`user.password_change`).
+ */
+export interface ChangeMyPasswordRequest {
+  current_password: string;
+  new_password: string;
+}
+export interface ChangeMyPasswordResponse {
+  ok: true;
 }
 /** DELETE /api/users/<id> -> 200. 400 `self_delete`, 400 `last_admin` (the only admin cannot be deleted). Writes a `user.delete` audit event (create: `user.create`). */
 export interface DeleteUserResponse {

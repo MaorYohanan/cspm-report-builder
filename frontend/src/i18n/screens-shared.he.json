@@ -115,5 +115,13 @@
   "scr.api.err.wiz.upstream": "Wiz לא ענה או דחה את הבקשה. בדוק את החיבור ונסה שוב.",
   "scr.api.err.wiz.internal": "השרת לא הצליח להשלים את הבקשה מול Wiz. נסה שוב בעוד רגע.",
   "scr.api.err.wiz.invalid": "הבקשה ל-Wiz נדחתה: בדוק את ה-Subscription ואת סוג הממצא שנבחר.",
-  "scr.api.err.wiz.notFound": "לא נמצא ב-Wiz ממצא שמתאים לערך הזה."
+  "scr.api.err.wiz.notFound": "לא נמצא ב-Wiz ממצא שמתאים לערך הזה.",
+  "scr.api.err.code.password_too_short": "הסיסמה צריכה להכיל לפחות {min} תווים.",
+  "scr.api.err.code.password_too_long": "הסיסמה ארוכה מדי (עד {max} תווים).",
+  "scr.api.err.code.password_is_email": "הסיסמה לא יכולה להיות כתובת האימייל.",
+  "scr.api.err.code.password_contains_email": "הסיסמה לא יכולה לכלול את שם המשתמש מהאימייל",
+  "scr.api.err.code.password_same": "הסיסמה החדשה זהה לנוכחית.",
+  "scr.api.err.code.password_current_wrong": "הסיסמה הנוכחית שגויה.",
+  "scr.api.err.code.account_locked": "יותר מדי ניסיונות שגויים, נסו שוב בעוד 15 דקות",
+  "scr.api.err.code.no_user": "הכניסה למערכת כבויה בשרת, ולכן אין חשבון שאפשר להגדיר לו סיסמה."
 }

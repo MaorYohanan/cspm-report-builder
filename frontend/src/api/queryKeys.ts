@@ -115,4 +115,7 @@ export const invalidate = {
   /** A restore replaces EVERY table: nothing cached is trustworthy (the session too: the user table was replaced). */
   restored: (qc: QueryClient): Promise<unknown> => qc.invalidateQueries(),
   session: (qc: QueryClient): Promise<unknown> => qc.invalidateQueries({ queryKey: qk.session }),
+  /** The own password was changed / added: `has_password` of /api/me, and the audit log (`user.password_change`); an admin's user list shows the flag too. */
+  myPasswordChanged: (qc: QueryClient): Promise<unknown> =>
+    Promise.all([qc.invalidateQueries({ queryKey: qk.session }), qc.invalidateQueries({ queryKey: qk.users }), qc.invalidateQueries({ queryKey: qk.auditAll })]),
 };
