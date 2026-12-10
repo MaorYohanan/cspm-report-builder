@@ -143,12 +143,26 @@ if not os.environ.get("DATABASE_URL"):
         # Backfill columns added after initial schema creation (existing SQLite DBs).
         from sqlalchemy import text as _text
         with db.engine.connect() as _c:
+            # Local password sign-in: a consistent backup before the users columns are added the first time.
+            try:
+                _user_cols = {r[1] for r in _c.execute(_text("PRAGMA table_info(users)"))}
+                if _user_cols and "password_hash" not in _user_cols and _db_path.exists():
+                    from backend.services.sqlite_schema import backup_sqlite_file as _backup
+                    _dest = _backup(str(_db_path), str(BASE_DIR / "instance" / "backups"), "pre-passwords")
+                    _log.warning("Adding password columns to users: backup written to %s", _dest)
+            except Exception as _exc:
+                _log.warning("Pre-password backup skipped: %s", _exc)
             for _stmt in [
                 "ALTER TABLE products ADD COLUMN scan_frequency VARCHAR(20) NOT NULL DEFAULT 'quarterly'",
                 "ALTER TABLE findings ADD COLUMN exception_kind VARCHAR(20)",
                 "ALTER TABLE product_memory_entries ADD COLUMN rule_key VARCHAR(300)",
                 "ALTER TABLE audit_events ADD COLUMN source_ip VARCHAR(64)",
                 "ALTER TABLE audit_events ADD COLUMN user_agent VARCHAR(300)",
+                # Local password sign-in (2026-12-10): nullable / defaulted columns, no table rebuild.
+                "ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)",
+                "ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT 0",
+                "ALTER TABLE users ADD COLUMN failed_logins INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE users ADD COLUMN locked_until DATETIME",
                 "CREATE INDEX IF NOT EXISTS ix_memory_product_rule_key ON product_memory_entries (product_id, rule_key)",
                 "CREATE INDEX IF NOT EXISTS ix_report_snapshots_status ON report_snapshots (status)",
                 "CREATE INDEX IF NOT EXISTS ix_report_snapshots_published_at ON report_snapshots (published_at)",
@@ -244,13 +258,15 @@ if _google_client_id:
 else:
     _log.info("Google OAuth disabled — APP_TOKEN auth only")
 
-# Refuse to start in production (DATABASE_URL set) with no auth layer configured.
-# In local dev (SQLite, no DATABASE_URL) this check is skipped intentionally.
-if os.environ.get("DATABASE_URL") and not _google_client_id and not os.environ.get("APP_TOKEN"):
-    raise RuntimeError(
-        "Production start-up blocked: neither GOOGLE_CLIENT_ID nor APP_TOKEN is set. "
-        "Every endpoint would be fully public. Set at least one to continue."
-    )
+# Sign-in is always required (local password and/or Google). AUTH_DISABLED=1 restores the old open mode for the
+# test suite and local check scripts only, and is refused in production (DATABASE_URL set).
+from backend.services.auth_service import auth_enabled as _auth_enabled
+if not _auth_enabled():
+    if os.environ.get("DATABASE_URL"):
+        raise RuntimeError(
+            "Production start-up blocked: AUTH_DISABLED is set. It turns sign-in off and is for tests / local scripts only."
+        )
+    _log.warning("AUTH_DISABLED is set: sign-in is OFF and every user is treated as admin (tests / local scripts only)")
 
 # Initialize files blueprint with directory paths
 from backend.routes import files
@@ -318,7 +334,7 @@ def check_auth() -> bool:
         return True
     header = request.headers.get("Authorization", "")
     if header.startswith("Bearer "):
-        return hmac.compare_digest(header[7:], APP_TOKEN)
+        return hmac.compare_digest(header[7:].encode(), APP_TOKEN.encode())
     # Fallback for browser-initiated GET downloads (<a href> can't set headers).
     # Only honoured on GET so the token is not exposed on mutating endpoints.
     # Accepted risk: token appears in server access logs and browser history.
@@ -326,7 +342,7 @@ def check_auth() -> bool:
     if request.method == "GET":
         token = request.args.get("token", "")
         if token:
-            if hmac.compare_digest(token, APP_TOKEN):
+            if hmac.compare_digest(token.encode(), APP_TOKEN.encode()):
                 _log.warning("APP_TOKEN supplied via URL query param on %s (accepted risk: visible in logs)", request.path)
                 return True
             return False
@@ -346,8 +362,8 @@ def enforce_auth():
     if path in _OPEN_PATHS or any(path.startswith(p) for p in _OPEN_PREFIXES):
         return None
 
-    if _google_client_id:
-        # OAuth mode: accept session or APP_TOKEN bearer (bearer only if token is configured)
+    if _auth_enabled():
+        # Sign-in mode: accept a session or the APP_TOKEN bearer (bearer only if a token is configured)
         if session.get("user_email"):
             pass  # session OK
         elif APP_TOKEN and check_auth():
@@ -358,7 +374,7 @@ def enforce_auth():
                 return jsonify({"error": "Unauthorized"}), 401
             return redirect("/auth/login")
     else:
-        # No OAuth: classic APP_TOKEN gate
+        # AUTH_DISABLED (tests / local scripts): classic APP_TOKEN gate
         if APP_TOKEN and not check_auth():
             return Response("Unauthorized", 401, {"WWW-Authenticate": "Bearer"})
 
@@ -537,4 +553,6 @@ except Exception:
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8080))
-    app.run(host="0.0.0.0", port=port, debug=os.environ.get("FLASK_DEBUG", "0") == "1")
+    # AUTH_DISABLED (tests / local check scripts) = no sign-in: never reachable from the network, only this machine.
+    _host = "127.0.0.1" if not _auth_enabled() else "0.0.0.0"
+    app.run(host=_host, port=port, debug=os.environ.get("FLASK_DEBUG", "0") == "1")

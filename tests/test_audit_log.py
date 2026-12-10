@@ -122,9 +122,11 @@ def test_single_head_is_audit_revision():
 
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
-    # f18c3e6a0b74 (report_snapshots.environment, 2026-12-07) sits on top of the audit revision: the chain stays linear.
+    # f18c3e6a0b74 (report_snapshots.environment, 2026-12-07) sits on top of the audit revision, a19d4f7b2c85 (users local
+    # password, 2026-12-10) on top of that: the chain stays linear.
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["f18c3e6a0b74"]
+    assert script.get_heads() == ["a19d4f7b2c85"]
+    assert script.get_revision("a19d4f7b2c85").down_revision == "f18c3e6a0b74"
     assert script.get_revision("f18c3e6a0b74").down_revision == "e17b2d5f9a63"
 
 
@@ -408,7 +410,7 @@ def test_no_mutating_verbs(client, method):
     assert _db.session.query(AuditEvent).count() == 1
 
 
-@patch("backend.services.auth_service._OAUTH_ENABLED", True)
+@patch("backend.services.auth_service._AUTH_ENABLED", True)
 def test_list_requires_admin(client):
     assert client.get(URL).status_code == 401
     _db.session.add_all([User(email="v@x.com", role="viewer"), User(email="e@x.com", role="editor"),
@@ -422,7 +424,7 @@ def test_list_requires_admin(client):
     assert client.get(URL).status_code == 200
 
 
-@patch("backend.services.auth_service._OAUTH_ENABLED", True)
+@patch("backend.services.auth_service._AUTH_ENABLED", True)
 def test_actor_recorded_from_session_in_oauth_mode(client):
     _db.session.add(User(email="a@x.com", role="admin"))
     _db.session.commit()
@@ -687,7 +689,7 @@ def test_ip_migration_up_down_idempotent(tmp_path):
 # BL-64: user create / delete and finding-template writes are audited
 # ---------------------------------------------------------------------------
 
-@patch("backend.services.auth_service._OAUTH_ENABLED", True)
+@patch("backend.services.auth_service._AUTH_ENABLED", True)
 def test_user_create_and_delete_logged_with_actor(client):
     _db.session.add(User(email="a@x.com", role="admin"))
     _db.session.commit()
@@ -707,7 +709,7 @@ def test_user_create_and_delete_logged_with_actor(client):
     assert json.loads(ev[0].details) == {"email": "new@x.com", "role": "editor"}
 
 
-@patch("backend.services.auth_service._OAUTH_ENABLED", True)
+@patch("backend.services.auth_service._AUTH_ENABLED", True)
 def test_failed_user_writes_are_not_logged(client):
     me = User(email="a@x.com", role="admin")
     _db.session.add(me)
@@ -732,7 +734,7 @@ def test_last_admin_refusals_are_not_logged(client):
 _TPL = {"name": "t1", "category": "CSPM", "severity": "high", "title": "T", "description": "secret-ish body text"}
 
 
-@patch("backend.services.auth_service._OAUTH_ENABLED", True)
+@patch("backend.services.auth_service._AUTH_ENABLED", True)
 def test_template_create_update_toggle_delete_logged(client):
     _db.session.add(User(email="a@x.com", role="admin"))
     _db.session.commit()

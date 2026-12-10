@@ -73,11 +73,11 @@ def test_render_pdf_viewer_forbidden(client):
     """
     # Activate OAuth enforcement by pretending GOOGLE_CLIENT_ID is set.
     with patch.dict(os.environ, {"GOOGLE_CLIENT_ID": "fake-client-id"}):
-        # Reload the cached _OAUTH_ENABLED flag inside auth_service so the
+        # Reload the cached _AUTH_ENABLED flag inside auth_service so the
         # patch takes effect for this request.
         import backend.services.auth_service as auth_mod
-        original = auth_mod._OAUTH_ENABLED
-        auth_mod._OAUTH_ENABLED = True
+        original = auth_mod._AUTH_ENABLED
+        auth_mod._AUTH_ENABLED = True
         try:
             with client.session_transaction() as sess:
                 sess["user_email"] = "viewer@example.com"
@@ -88,7 +88,7 @@ def test_render_pdf_viewer_forbidden(client):
                 json={"html": "<html></html>", "meta": {}},
             )
         finally:
-            auth_mod._OAUTH_ENABLED = original
+            auth_mod._AUTH_ENABLED = original
 
     assert rv.status_code == 403, (
         f"Expected 403 Forbidden for viewer role, got {rv.status_code}: {rv.get_data(as_text=True)}"

@@ -142,7 +142,7 @@ def sample_data(app):
 class TestBackup:
     """Tests for GET /api/admin/backup endpoint."""
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_backup_success(self, client, sample_data):
         """Test successful backup creation."""
         response = client.get("/api/admin/backup")
@@ -188,13 +188,13 @@ class TestBackup:
             # JSON column should be encoded as string
             assert isinstance(products[0]["subscription_ids"], str)
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", True)
+    @patch("backend.services.auth_service._AUTH_ENABLED", True)
     def test_backup_requires_auth(self, client):
         """Test that backup requires admin authentication."""
         response = client.get("/api/admin/backup")
         assert response.status_code == 401
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_backup_empty_database(self, client):
         """Test backup with no data."""
         response = client.get("/api/admin/backup")
@@ -234,7 +234,7 @@ class TestRestore:
         zip_buffer.seek(0)
         return zip_buffer
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_success(self, client, app):
         """Test successful restore operation."""
         # Create backup data
@@ -290,7 +290,7 @@ class TestRestore:
             assert product.id == "restored-product"
             assert product.subscription_ids == ["sub-1"]  # JSON decoded
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_replaces_existing_data(self, client, app, sample_data):
         """Test that restore wipes existing data and replaces it."""
         # Verify existing data
@@ -335,7 +335,7 @@ class TestRestore:
             products = _db.session.execute(_db.select(Product)).scalars().all()
             assert len(products) == 0
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", True)
+    @patch("backend.services.auth_service._AUTH_ENABLED", True)
     def test_restore_requires_auth(self, client):
         """Test that restore requires admin authentication."""
         zip_buffer = io.BytesIO(b"fake zip")
@@ -346,14 +346,14 @@ class TestRestore:
         )
         assert response.status_code == 401
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_no_file_uploaded(self, client):
         """Test restore without uploading a file."""
         response = client.post("/api/admin/restore")
         assert response.status_code == 400
         assert "לא הועלה קובץ גיבוי" in response.json["error"]
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_invalid_extension(self, client):
         """Test restore with non-ZIP file."""
         file_data = io.BytesIO(b"not a zip")
@@ -365,7 +365,7 @@ class TestRestore:
         assert response.status_code == 400
         assert "ZIP" in response.json["error"]
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_corrupted_zip(self, client):
         """Test restore with corrupted ZIP file."""
         file_data = io.BytesIO(b"PK\x03\x04corrupted")
@@ -377,7 +377,7 @@ class TestRestore:
         assert response.status_code == 400
         assert "פגום" in response.json["error"]
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_missing_metadata(self, client):
         """Test restore with missing backup_info.json."""
         zip_buffer = io.BytesIO()
@@ -393,7 +393,7 @@ class TestRestore:
         assert response.status_code == 400
         assert "חסרים קבצים נדרשים" in response.json["error"]
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_malformed_metadata(self, client):
         """Test restore with invalid JSON in metadata."""
         zip_buffer = io.BytesIO()
@@ -416,7 +416,7 @@ class TestRestore:
         assert response.status_code == 400
         assert "פגום" in response.json["error"]
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_incomplete_metadata(self, client):
         """Test restore with metadata missing required fields."""
         zip_buffer = io.BytesIO()
@@ -440,7 +440,7 @@ class TestRestore:
         assert response.status_code == 400
         assert "לא שלם" in response.json["error"]
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_missing_data_file(self, client):
         """Test restore with missing data JSON file."""
         backup_data = {
@@ -462,7 +462,7 @@ class TestRestore:
         assert response.status_code == 400
         assert "חסרים קבצים נדרשים" in response.json["error"]
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_malformed_json_data(self, client):
         """Test restore with invalid JSON in data file."""
         zip_buffer = io.BytesIO()
@@ -498,7 +498,7 @@ class TestRestore:
         assert response.status_code == 400
         assert "פגום" in response.json["error"]
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_path_traversal_attempt(self, client):
         """Test that path traversal attempts are rejected."""
         zip_buffer = io.BytesIO()
@@ -527,7 +527,7 @@ class TestRestore:
         assert response.status_code == 400
         assert "לא חוקי" in response.json["error"]
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_too_many_files(self, client):
         """Test that ZIP with too many files is rejected."""
         zip_buffer = io.BytesIO()
@@ -545,7 +545,7 @@ class TestRestore:
         assert response.status_code == 400
         assert "יותר מדי קבצים" in response.json["error"]
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_sequence_reset(self, client, app):
         """Test that sequence reset works after restore (Issue 1 fix).
 
@@ -593,7 +593,7 @@ class TestRestore:
             assert len(all_users) == 2
             assert {u.id for u in all_users} == {5, 6}
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_oversized_zip_rejected(self, client):
         """Test that ZIP with uncompressed size > 500MB is rejected (Issue validation)."""
         zip_buffer = io.BytesIO()
@@ -629,7 +629,7 @@ class TestRestore:
         assert response.status_code == 400
         assert "גדול מדי" in response.json["error"]
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_restore_row_count_verification_failure(self, client, app, sample_data):
         """Test that row count mismatch triggers rollback (Issue 2 fix).
 
@@ -701,7 +701,7 @@ class TestRestore:
 class TestTempMemoryRoundTrip:
     """BL-12: temp_excepted ProductMemoryEntry (incl. consumed_at) survives backup -> restore."""
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_temp_excepted_and_consumed_at_round_trip(self, client, app, sample_data):
         consumed = datetime(2026, 11, 3, 10, 30, 0)
         with app.app_context():
@@ -774,7 +774,7 @@ def _audit_actions():
 class TestRestoreErrorCodes:
     """Every failure of POST /api/admin/restore carries a `code`; the Hebrew `error` text is unchanged."""
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_rejections_carry_codes_and_keep_hebrew_error(self, client):
         r = client.post("/api/admin/restore", data={}, content_type="multipart/form-data")
         assert (r.status_code, r.json["code"]) == (400, "restore_no_file")
@@ -796,19 +796,19 @@ class TestRestoreErrorCodes:
         assert (r.status_code, r.json["code"]) == (400, "restore_invalid")
         assert r.json["error"].startswith("חסרים קבצים נדרשים")
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_row_count_mismatch_is_restore_failed(self, client):
         r = _post_restore(client, _backup_zip([_user_row(1, "a@x.com", "admin")], {"users": 5}))
         assert (r.status_code, r.json["code"]) == (500, "restore_failed")
         assert r.json["error"] == "שחזור נכשל - אימות מספר שורות נכשל"
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_unexpected_error_is_restore_failed(self, client):
         with patch("backend.routes.admin._invalidate_all_sessions", side_effect=RuntimeError("boom")):
             r = _post_restore(client, _backup_zip([_user_row(1, "a@x.com", "admin")]))
         assert (r.status_code, r.json["code"]) == (500, "restore_failed")
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_sequence_reset_failure_is_restore_partial_and_data_is_restored(self, client, app):
         with patch("backend.routes.admin._reset_sequences", side_effect=RuntimeError("seq")):
             r = _post_restore(client, _backup_zip([_user_row(1, "kept@x.com", "admin")]))
@@ -831,7 +831,7 @@ class TestRestoreKeepsSigningAdmin:
             s["user_email"] = email
             s["user_role"] = "admin"
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", True)
+    @patch("backend.services.auth_service._AUTH_ENABLED", True)
     def test_missing_admin_is_reinserted_as_admin_and_audited(self, client, app):
         _db.session.add(User(email="me@x.com", role="admin"))
         _db.session.commit()
@@ -847,7 +847,7 @@ class TestRestoreKeepsSigningAdmin:
         actions = _audit_actions()
         assert "system.restore" in actions and "user.restore_admin" in actions
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", True)
+    @patch("backend.services.auth_service._AUTH_ENABLED", True)
     def test_non_admin_in_backup_is_promoted(self, client):
         _db.session.add(User(email="me@x.com", role="admin"))
         _db.session.commit()
@@ -857,7 +857,7 @@ class TestRestoreKeepsSigningAdmin:
         assert _db.session.execute(_db.select(User)).scalar_one().role == "admin"
         assert "user.restore_admin" in _audit_actions()
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", True)
+    @patch("backend.services.auth_service._AUTH_ENABLED", True)
     def test_already_admin_in_backup_changes_nothing(self, client):
         _db.session.add(User(email="me@x.com", role="admin"))
         _db.session.commit()
@@ -866,7 +866,7 @@ class TestRestoreKeepsSigningAdmin:
         assert r.json == {"status": "success"}
         assert "user.restore_admin" not in _audit_actions()
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", False)
+    @patch("backend.services.auth_service._AUTH_ENABLED", False)
     def test_oauth_off_changes_nothing(self, client):
         self._sign_in(client)  # a stale session value must be ignored without OAuth
         r = _post_restore(client, _backup_zip([_user_row(1, "other@x.com", "viewer")]))
@@ -874,7 +874,7 @@ class TestRestoreKeepsSigningAdmin:
         assert [u.email for u in _db.session.execute(_db.select(User)).scalars()] == ["other@x.com"]
         assert "user.restore_admin" not in _audit_actions()
 
-    @patch("backend.services.auth_service._OAUTH_ENABLED", True)
+    @patch("backend.services.auth_service._AUTH_ENABLED", True)
     def test_rejected_restore_changes_nothing(self, client):
         _db.session.add(User(email="me@x.com", role="admin"))
         _db.session.commit()

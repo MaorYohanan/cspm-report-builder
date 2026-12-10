@@ -179,7 +179,8 @@ python -m backend.migration.migrate_json_to_db
 | `FLASK_DEBUG` | No | Set to `1` for human-readable logs in dev (default: JSON). |
 | `GUNICORN_WORKERS` | No | Number of Gunicorn worker processes (default 1). |
 | `GUNICORN_THREADS` | No | Threads per worker (default 4). |
-| `GOOGLE_CLIENT_ID` | No | Google OAuth client ID. If set, enables OAuth login gate. |
+| `GOOGLE_CLIENT_ID` | No | Google OAuth client ID. If set, the sign-in page also offers "Sign in with Google" (sign-in itself is always required, see Local password sign-in). |
+| `AUTH_DISABLED` | No | `1` = sign-in OFF, everyone is treated as admin. **For the test suite and local check scripts only**; the app refuses to start with it when `DATABASE_URL` is set. Never set it in a deployment. |
 | `GOOGLE_CLIENT_SECRET` | No | Google OAuth client secret. |
 | `ALLOWED_DOMAIN` | No | Restrict OAuth login to this email domain (e.g. `company.com`). Empty = any Google account. |
 | `INITIAL_ADMIN_EMAIL` | No | When the Users table is empty, only this email may claim the bootstrap Admin slot. Other emails are rejected until this person logs in first and adds them via the UI. Has no effect once the table has any users. |
@@ -241,6 +242,19 @@ The `audit_events` table is created by Alembic revision `d16a1c4e8b52` (`python 
 Source IP: the audit log records the client IP. Behind a reverse proxy or load balancer it is only accurate when `TRUSTED_PROXY` is set (the first `X-Forwarded-For` entry is then used, the same rule as the rate limiter); otherwise the proxy's address is stored and a client-supplied `X-Forwarded-For` is ignored. With `TRUSTED_PROXY` the first `X-Forwarded-For` entry is client-controllable unless the proxy overwrites (not appends to) the header, so configure the proxy to overwrite it; the stored value is validated as an IP address (invalid values fall back to the socket address, else NULL). Behind Docker or WSL locally the IP will be the gateway address, not the real client.
 
 Note: the log is append-only at the ORM level only (SQLAlchemy mapper listeners block update/delete). There is no database trigger and no `REVOKE`, so anyone with direct database access can still change or delete rows. In production, add DB-level protection, for example revoke `UPDATE`/`DELETE` on `audit_events` from the application's database role, or add a trigger that rejects them.
+
+### Local password sign-in (2026-12-10)
+
+Sign-in is always required: local email + password, plus Google when `GOOGLE_CLIENT_ID` is set. Alembic revision `a19d4f7b2c85` adds to `users`: `password_hash` (nullable, werkzeug scrypt), `must_change_password` (bool, default false), `failed_logins` (int, default 0), `locked_until` (nullable). Run `python -m alembic upgrade head` before deploying this version. Raw SQL equivalent:
+
+```sql
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255) NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_logins INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP NULL;
+```
+
+First admin (no user has a password yet, Google not configured): `python scripts/set_password.py you@company.com` inside the container (`docker exec -it <container> ...` / a Cloud Run job); it asks for the password twice and creates the user as admin when the users table is empty. Later users: an admin sets a temporary password in Admin > Users; the user must choose their own at the first sign-in. Passwords: 12-128 characters. 5 failed tries (sign-in or a wrong current password) lock an account for 15 minutes (an admin password reset unlocks it); a password change or reset ends the user's other sessions. A per-IP throttle (20 failures / 15 min, per process, address from `TRUSTED_PROXY` like the rate limiter) is advisory: it never refuses a correct password. Setting a password needs a signed-in admin (the `APP_TOKEN` bearer is refused). Backups (Admin > Backup) contain the password hashes: store them as securely as the database.
 
 ---
 

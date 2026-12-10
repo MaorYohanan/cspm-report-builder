@@ -22,10 +22,38 @@
     <div class="auth-card">
       <div class="auth-head">
         <h1 class="auth-title">כניסה למערכת</h1>
-        <p class="auth-lead">התחברו עם חשבון Google של הארגון כדי להמשיך.</p>
+        <p class="auth-lead">התחברו עם האימייל והסיסמה שלכם{% if google %} או עם חשבון Google של הארגון{% endif %}.</p>
       </div>
 
-      <a href="/auth/google" class="auth-btn auth-btn--primary auth-btn--block">
+      {% if error %}
+      <p class="auth-message" role="alert" id="login-error">{{ error }}</p>
+      {% endif %}
+
+      {% if setup_needed %}
+      <div class="auth-setup" role="note">
+        <strong>עדיין לא הוגדרה סיסמה לאף משתמש.</strong>
+        <span>מנהל המערכת מגדיר את הסיסמה הראשונה משורת הפקודה:</span>
+        <code dir="ltr">docker exec -it cspm-report-builder python scripts/set_password.py you@example.com</code>
+      </div>
+      {% endif %}
+
+      <form class="auth-form" method="post" action="/auth/password-login" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="auth-field">
+          <label for="email">אימייל</label>
+          <input id="email" name="email" type="email" dir="ltr" autocomplete="username" required autofocus
+                 {% if error %}aria-describedby="login-error"{% endif %}>
+        </div>
+        <div class="auth-field">
+          <label for="password">סיסמה</label>
+          <input id="password" name="password" type="password" dir="ltr" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="auth-btn auth-btn--primary auth-btn--block">כניסה</button>
+      </form>
+
+      {% if google %}
+      <div class="auth-or"><span>או</span></div>
+      <a href="/auth/google" class="auth-btn auth-btn--secondary auth-btn--block">
         <span class="auth-google" aria-hidden="true">
           <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" focusable="false">
             <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
@@ -36,10 +64,11 @@
         </span>
         כניסה עם Google
       </a>
+      {% endif %}
 
       <p class="auth-note">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6zM9 12l2.2 2.2L15.5 10"/></svg>
-        <span>הגישה למשתמשים שהוגדרו על ידי מנהל המערכת בלבד. אין לכם גישה? פנו למנהל המערכת.</span>
+        <span>הגישה למשתמשים שהוגדרו על ידי מנהל המערכת בלבד. שכחתם סיסמה או אין לכם גישה? פנו למנהל המערכת.</span>
       </p>
 
       <p class="auth-footer">השימוש במערכת כפוף למדיניות אבטחת המידע של הארגון.</p>

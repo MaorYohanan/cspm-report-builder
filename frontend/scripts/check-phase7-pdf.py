@@ -82,7 +82,7 @@ class TempApp:
             elif src.is_file():
                 shutil.copy2(src, self.tmp / name)
         env = {k: v for k, v in os.environ.items() if not re.match(r"^(DATABASE_URL|APP_TOKEN|GOOGLE_|WIZI_|GEMINI_|RATE_LIMIT)", k)}
-        env.update({"PORT": str(self.port), "FLASK_DEBUG": "0", "PYTHONUTF8": "1", "RATE_LIMIT_MAX": "0"})
+        env.update({"PORT": str(self.port), "FLASK_DEBUG": "0", "PYTHONUTF8": "1", "RATE_LIMIT_MAX": "0", "AUTH_DISABLED": "1"})
         self.log = open(self.tmp / "server.log", "ab")
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
         self.proc = subprocess.Popen([sys.executable, "app.py"], cwd=str(self.tmp), env=env, stdout=self.log, stderr=self.log, creationflags=flags)

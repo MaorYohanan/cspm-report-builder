@@ -22,13 +22,13 @@ def api(app):
 
 @pytest.fixture
 def oauth_on(monkeypatch):
-    monkeypatch.setattr(auth_service, "_OAUTH_ENABLED", True)
+    monkeypatch.setattr(auth_service, "_AUTH_ENABLED", True)
     monkeypatch.setattr(auth_service, "_APP_TOKEN", "")
 
 
 @pytest.fixture
 def oauth_off(monkeypatch):
-    monkeypatch.setattr(auth_service, "_OAUTH_ENABLED", False)
+    monkeypatch.setattr(auth_service, "_AUTH_ENABLED", False)
 
 
 def _user(email: str, role: str) -> int:
@@ -106,7 +106,7 @@ def test_admin_can_be_demoted_or_deleted_while_another_admin_remains(api, oauth_
 
 
 def test_last_admin_guard_applies_to_the_app_token_bearer_with_oauth_on(api, monkeypatch):
-    monkeypatch.setattr(auth_service, "_OAUTH_ENABLED", True)
+    monkeypatch.setattr(auth_service, "_AUTH_ENABLED", True)
     monkeypatch.setattr(auth_service, "_APP_TOKEN", "tok")
     admin = _user("a@x.com", "admin")
     h = {"Authorization": "Bearer tok"}

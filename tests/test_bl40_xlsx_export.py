@@ -195,8 +195,8 @@ def test_size_cap_413(client):
 def test_viewer_forbidden(client):
     import backend.services.auth_service as auth_mod
     with patch.dict(os.environ, {"GOOGLE_CLIENT_ID": "fake"}):
-        orig = auth_mod._OAUTH_ENABLED
-        auth_mod._OAUTH_ENABLED = True
+        orig = auth_mod._AUTH_ENABLED
+        auth_mod._AUTH_ENABLED = True
         try:
             with client.session_transaction() as s:
                 s["user_email"] = "viewer@example.com"
@@ -207,4 +207,4 @@ def test_viewer_forbidden(client):
                 s.clear()
             assert _post(client, [_f("a", "low")]).status_code in (401, 302, 403)
         finally:
-            auth_mod._OAUTH_ENABLED = orig
+            auth_mod._AUTH_ENABLED = orig

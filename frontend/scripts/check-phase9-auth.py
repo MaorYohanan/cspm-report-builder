@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 os.environ["GOOGLE_CLIENT_ID"] = "check-client"
+os.environ.pop("AUTH_DISABLED", None)  # these pages exist only with sign-in on
 
 from authlib.integrations.flask_client import OAuth  # noqa: E402
 from flask import Flask  # noqa: E402
@@ -25,6 +26,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 from werkzeug.serving import make_server  # noqa: E402
 
 import backend.routes.auth as auth_routes  # noqa: E402
+from backend.database import db  # noqa: E402
 
 PORT = 8765
 BASE = f"http://127.0.0.1:{PORT}"
@@ -40,7 +42,11 @@ CSP = (
 def build_app() -> Flask:
     app = Flask(__name__, root_path=str(ROOT), template_folder=str(ROOT / "templates"),
                 static_folder=str(ROOT / "static"), static_url_path="/static")
-    app.config.update(SECRET_KEY="check")
+    app.config.update(SECRET_KEY="check", SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", SQLALCHEMY_TRACK_MODIFICATIONS=False)
+    db.init_app(app)
+    with app.app_context():
+        import backend.models  # noqa: F401
+        db.create_all()
     oauth = OAuth(app)
     oauth.register(name="google", client_id="check-client", client_secret="x",
                    authorize_url="https://accounts.google.com/o/oauth2/v2/auth",
@@ -72,7 +78,8 @@ CONTRAST_JS = """
 """
 
 PAGES = {
-    "login": ("/auth/login", ["h1", ".auth-lead", ".auth-btn--primary", ".auth-note span", ".auth-footer"]),
+    "login": ("/auth/login", ["h1", ".auth-lead", ".auth-field label", ".auth-btn--primary", ".auth-btn--secondary", ".auth-note span", ".auth-footer"]),
+    "login-error": ("/auth/login?error=invalid", ["h1", ".auth-message"]),
     "denied-unauthorized": ("/auth/error?reason=unauthorized", ["h1", ".auth-lead", ".auth-message", ".auth-btn--primary", ".auth-btn--secondary", ".auth-footer"]),
     "denied-forbidden": ("/auth/error?reason=forbidden", ["h1", ".auth-lead", ".auth-btn--primary", ".auth-footer"]),
     "denied-domain": ("/auth/error?reason=domain", ["h1", ".auth-message"]),
@@ -130,14 +137,18 @@ def main() -> int:
             ctx = browser.new_context()
             page = ctx.new_page()
             page.goto(BASE + "/auth/login")
-            check(page.get_attribute(".auth-btn--primary", "href") == "/auth/google", "login: button -> /auth/google")
+            check(page.get_attribute(".auth-btn--secondary", "href") == "/auth/google", "login: Google button -> /auth/google")
+            check(page.get_attribute("form.auth-form", "action") == "/auth/password-login", "login: form posts to /auth/password-login")
             page.goto(BASE + "/auth/error?reason=forbidden")
             check(page.get_attribute(".auth-btn--primary", "href") == "/", "forbidden: button -> /")
-            # keyboard: first Tab lands on the primary action, with a visible focus outline
+            # keyboard: the email field has focus on load; Tab order email -> password -> sign-in button (visible ring)
             page.goto(BASE + "/auth/login")
+            check(page.evaluate("document.activeElement.id") == "email", "login: email field focused on load")
+            page.keyboard.press("Tab")
+            check(page.evaluate("document.activeElement.id") == "password", "login: Tab -> password")
             page.keyboard.press("Tab")
             focused = page.evaluate("document.activeElement.className")
-            check("auth-btn--primary" in focused, f"login: first Tab focuses the button ({focused})")
+            check("auth-btn--primary" in focused, f"login: Tab -> sign-in button ({focused})")
             check(page.evaluate("getComputedStyle(document.activeElement).outlineStyle") == "solid", "login: focus outline visible")
             ctx.close()
             browser.close()

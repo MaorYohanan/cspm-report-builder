@@ -1,8 +1,12 @@
-"""Google OAuth authentication and user management endpoints."""
+"""Sign-in (local password and Google OAuth), current-user info and user management endpoints."""
 from __future__ import annotations
 
+import hmac
 import logging
 import os
+import re
+import secrets
+import time
 from datetime import UTC, datetime
 
 from flask import (
@@ -19,8 +23,10 @@ from flask import (
 from backend.database import db
 from backend.models import FindingTemplate, User
 from backend.oauth import oauth
+from backend.services import password_service as pw
 from backend.services.audit_service import record_event
-from backend.services.auth_service import get_or_create_user, require_role
+from backend.services.auth_service import auth_enabled, get_or_create_user, google_enabled, require_role
+from backend.services.client_ip import get_client_ip
 
 _log = logging.getLogger(__name__)
 auth_bp = Blueprint("auth", __name__)
@@ -50,18 +56,187 @@ def _admin_count() -> int:
 
 
 # ---------------------------------------------------------------------------
-# OAuth flow
+# Sign-in: local password + Google OAuth
 # ---------------------------------------------------------------------------
+
+# Messages of /auth/login?error=<code>. One message for a wrong password, an unknown email and a locked account,
+# so the page never tells whether an account exists.
+_LOGIN_ERRORS = {
+    "invalid": f"האימייל או הסיסמה שגויים. אחרי {pw.MAX_FAILED_LOGINS} ניסיונות כושלים החשבון ננעל ל-{pw.LOCK_MINUTES} דקות.",
+    "throttled": "יותר מדי ניסיונות כושלים מהמחשב הזה. נסו שוב בעוד 15 דקות.",
+    "expired": "תוקף הטופס פג. נסו שוב.",
+    "missing": "יש למלא אימייל וסיסמה.",
+}
+_POLICY_MESSAGES = {
+    "password_too_short": f"הסיסמה צריכה להכיל לפחות {pw.MIN_LENGTH} תווים.",
+    "password_too_long": f"הסיסמה ארוכה מדי (עד {pw.MAX_LENGTH} תווים).",
+    "password_is_email": "הסיסמה לא יכולה להיות כתובת האימייל.",
+    "password_contains_email": "הסיסמה לא יכולה לכלול את שם המשתמש מהאימייל.",
+    "password_mismatch": "שתי הסיסמאות החדשות אינן זהות.",
+    "password_current_wrong": "הסיסמה הנוכחית שגויה.",
+    "account_locked": f"יותר מדי ניסיונות שגויים. נסו שוב בעוד {pw.LOCK_MINUTES} דקות.",
+    "password_same": "הסיסמה החדשה זהה לנוכחית.",
+    "expired": "תוקף הטופס פג. נסו שוב.",
+}
+# A temporary-password session may only be used briefly to pick the new password.
+_PENDING_MAX_SECONDS = 10 * 60
+_EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,189}$")
+
+
+def _audit_email(value: str) -> str:
+    """Only something shaped like an email goes into the audit log (users sometimes paste the password there)."""
+    return value if _EMAIL_RE.match(value or "") else "<not-an-email>"
+
+
+def _csrf_token() -> str:
+    token = session.get("_csrf")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf"] = token
+    return token
+
+
+def _csrf_ok() -> bool:
+    sent = request.form.get("csrf_token", "")
+    expected = session.get("_csrf", "")
+    # bytes: compare_digest raises on non-ASCII str input
+    return bool(sent and expected and hmac.compare_digest(sent.encode(), expected.encode()))
+
+
+def _no_store(resp):
+    resp.headers["Cache-Control"] = "no-store"  # Back after signing in must not show a stale form
+    return resp
+
+
+def _sign_in(user: User, method: str):
+    session.clear()  # nothing from before the sign-in survives (no fixation, no pending state)
+    session.permanent = True
+    session["user_email"] = user.email
+    session["user_role"] = user.role
+    session["user_id"] = user.id
+    session["pwfp"] = pw.fingerprint(user)  # a later password change / reset ends this session (require_role)
+    record_event("auth.login", "user", user.id, details={"method": method})
+    return redirect("/")
+
+
+def _any_password_set() -> bool:
+    return (db.session.execute(
+        db.select(db.func.count()).select_from(User).where(User.password_hash.is_not(None))
+    ).scalar() or 0) > 0
 
 
 @auth_bp.route("/auth/login")
 def login():
-    """Sign-in page with a single "Sign in with Google" action (starts at /auth/google)."""
-    if not os.environ.get("GOOGLE_CLIENT_ID") or session.get("user_email"):
+    """Sign-in page: email + password form, plus the Google button when Google is configured."""
+    if not auth_enabled() or session.get("user_email"):
         return redirect("/")
-    resp = make_response(render_template("login.html"))
-    resp.headers["Cache-Control"] = "no-store"  # Back after signing in must not show a stale sign-in page
-    return resp
+    error = _LOGIN_ERRORS.get(request.args.get("error", ""))
+    # The first-admin hint (container name, CLI) only for a local SQLite install, never on a deployment.
+    setup_needed = not os.environ.get("DATABASE_URL") and not google_enabled() and not _any_password_set()
+    return _no_store(make_response(render_template(
+        "login.html", google=google_enabled(), csrf_token=_csrf_token(), error=error, setup_needed=setup_needed,
+    )))
+
+
+@auth_bp.route("/auth/password-login", methods=["POST"])
+def password_login():
+    if not auth_enabled():
+        return redirect("/")
+    if not _csrf_ok():
+        return redirect(url_for("auth.login", error="expired"))
+    ip = get_client_ip()
+    email = (request.form.get("email") or "").strip().lower()[:254]
+    password = request.form.get("password") or ""
+    if not email or not password:
+        return redirect(url_for("auth.login", error="missing"))
+    blocked = pw.ip_blocked(ip)
+    user, outcome = pw.authenticate(email, password)
+    if outcome != "ok" or user is None:
+        pw.record_ip_failure(ip)
+        if blocked:
+            # Advisory throttle: no audit rows for a flooding address (a correct password still works).
+            return redirect(url_for("auth.login", error="throttled"))
+        record_event("auth.login_failed", "user", user.id if user else None,
+                     details={"email": _audit_email(email), "reason": outcome, "method": "password"})
+        if outcome == "locked_now" and user is not None:
+            record_event("auth.locked", "user", user.id, details={"email": user.email, "minutes": pw.LOCK_MINUTES})
+        return redirect(url_for("auth.login", error="invalid"))
+    if user.must_change_password:
+        # Temporary password: NOT signed in until the user picks their own password. The pending state is bound to
+        # this exact temporary hash and expires quickly, so a copied cookie cannot be replayed later.
+        session.clear()
+        session["pw_change_user_id"] = user.id
+        session["pw_change_fp"] = pw.fingerprint(user)
+        session["pw_change_at"] = int(time.time())
+        return redirect(url_for("auth.change_password"))
+    return _sign_in(user, "password")
+
+
+def _pending_user() -> User | None:
+    """The user of a still-valid temporary-password session, else None (and the pending keys are dropped)."""
+    user = db.session.get(User, session.get("pw_change_user_id"))
+    fresh = time.time() - int(session.get("pw_change_at") or 0) <= _PENDING_MAX_SECONDS
+    fp_ok = user is not None and hmac.compare_digest(
+        str(session.get("pw_change_fp") or "").encode(), pw.fingerprint(user).encode())
+    if user is not None and user.must_change_password and fresh and fp_ok:
+        return user
+    for key in ("pw_change_user_id", "pw_change_fp", "pw_change_at"):
+        session.pop(key, None)
+    return None
+
+
+def _change_password_user() -> tuple[User | None, bool]:
+    """(user, pending): pending = came in with a temporary password and is not signed in yet."""
+    if session.get("pw_change_user_id") and not session.get("user_email"):
+        return _pending_user(), True
+    email = session.get("user_email")
+    if email:
+        user = db.session.execute(db.select(User).where(User.email == email)).scalar_one_or_none()
+        if user is not None and "pwfp" in session and session["pwfp"] != pw.fingerprint(user):
+            session.clear()  # password changed elsewhere: this session ended
+            return None, False
+        return user, False
+    return None, False
+
+
+@auth_bp.route("/auth/change-password", methods=["GET", "POST"])
+def change_password():
+    """Choose a new password: forced after a temporary one (pending), or by a signed-in user."""
+    if not auth_enabled():
+        return redirect("/")
+    user, pending = _change_password_user()
+    if user is None:
+        return redirect(url_for("auth.login"))
+    needs_current = not pending and bool(user.password_hash)
+    error_code = None
+    if request.method == "POST":
+        if not _csrf_ok():
+            error_code = "expired"
+        else:
+            current = request.form.get("current_password") or ""
+            new = request.form.get("new_password") or ""
+            confirm = request.form.get("confirm_password") or ""
+            check = pw.check_current(user, current) if needs_current else "ok"
+            if check == "locked":
+                error_code = "account_locked"
+            elif check == "wrong":
+                error_code = "password_current_wrong"
+            elif new != confirm:
+                error_code = "password_mismatch"
+            else:
+                error_code = pw.policy_error(new, user.email)
+                if not error_code and user.password_hash and pw.verify_password(user, new):
+                    error_code = "password_same"
+            if not error_code:
+                pw.set_password(user, new, temporary=False)
+                db.session.commit()
+                resp = _sign_in(user, "password")  # fresh session bound to the new hash (pending or not)
+                record_event("user.password_change", "user", user.id, details={"email": user.email, "forced": pending})
+                return resp
+    return _no_store(make_response(render_template(
+        "change_password.html", csrf_token=_csrf_token(), forced=pending, needs_current=needs_current,
+        email=user.email, error=_POLICY_MESSAGES.get(error_code or ""), min_length=pw.MIN_LENGTH,
+    ), 400 if error_code else 200))
 
 
 @auth_bp.route("/auth/google")
@@ -70,8 +245,8 @@ def google():
 
     prompt=select_account: Google always shows its account picker, so a user refused for signing in with the wrong
     account can pick another one instead of being signed in silently with the same account again."""
-    if not os.environ.get("GOOGLE_CLIENT_ID"):
-        return redirect("/")
+    if not google_enabled():
+        return redirect(url_for("auth.login") if auth_enabled() else "/")
     redirect_uri = url_for("auth.callback", _external=True)
     return oauth.google.authorize_redirect(redirect_uri, prompt="select_account")
 
@@ -99,11 +274,7 @@ def callback():
     if user is None:
         return redirect(url_for("auth.error", reason="unauthorized"))
 
-    session.permanent = True
-    session["user_email"] = user.email
-    session["user_role"] = user.role
-    session["user_id"] = user.id
-    return redirect("/")
+    return _sign_in(user, "google")
 
 
 @auth_bp.route("/auth/logout")
@@ -133,14 +304,52 @@ def error():
 
 @auth_bp.route("/api/me")
 def me():
+    """`oauth_enabled` keeps its old name for the frontend but means "sign-in is on" (password and/or Google)."""
     email = session.get("user_email")
     role = session.get("user_role")
-    oauth_enabled = bool(os.environ.get("GOOGLE_CLIENT_ID"))
-    if not oauth_enabled:
+    if not auth_enabled():
         return jsonify({"oauth_enabled": False, "authenticated": True})
+    methods = {"password": True, "google": google_enabled()}
     if not email:
-        return jsonify({"oauth_enabled": True, "authenticated": False}), 401
-    return jsonify({"oauth_enabled": True, "authenticated": True, "email": email, "role": role})
+        return jsonify({"oauth_enabled": True, "authenticated": False, "auth": methods}), 401
+    user = db.session.execute(db.select(User).where(User.email == email)).scalar_one_or_none()
+    if user is None or ("pwfp" in session and session["pwfp"] != pw.fingerprint(user)):
+        session.clear()  # deleted user, or the password was changed / reset since this session started
+        return jsonify({"oauth_enabled": True, "authenticated": False, "auth": methods}), 401
+    return jsonify({"oauth_enabled": True, "authenticated": True, "email": email, "role": role, "auth": methods,
+                    "has_password": bool(user.password_hash)})
+
+
+@auth_bp.route("/api/me/password", methods=["POST"])
+@require_role("viewer")
+def change_my_password():
+    """Profile menu: change (or, for a Google-only account, add) the signed-in user's password."""
+    email = session.get("user_email")
+    user = db.session.execute(db.select(User).where(User.email == email)).scalar_one_or_none() if email else None
+    if user is None:
+        return _error("Sign-in is disabled or the session has no user", "no_user", 400)
+    data = request.get_json(silent=True) or {}
+    current = data.get("current_password") or ""
+    new = data.get("new_password") or ""
+    if not isinstance(current, str) or not isinstance(new, str):
+        return _error("Invalid body", "invalid_body", 400)
+    if user.password_hash:
+        # same counter + lock as sign-in: a stolen session cannot guess the real password
+        check = pw.check_current(user, current)
+        if check == "locked":
+            return _error(_POLICY_MESSAGES["account_locked"], "account_locked", 423)
+        if check == "wrong":
+            return _error(_POLICY_MESSAGES["password_current_wrong"], "password_current_wrong", 400)
+    reason = pw.policy_error(new, user.email)
+    if reason:
+        return _error(_POLICY_MESSAGES[reason], reason, 400, min_length=pw.MIN_LENGTH)
+    if user.password_hash and pw.verify_password(user, new):
+        return _error(_POLICY_MESSAGES["password_same"], "password_same", 400)
+    pw.set_password(user, new, temporary=False)
+    db.session.commit()
+    session["pwfp"] = pw.fingerprint(user)  # keep THIS session; every other session of the user ends
+    record_event("user.password_change", "user", user.id, details={"email": user.email, "forced": False})
+    return jsonify({"ok": True})
 
 
 # ---------------------------------------------------------------------------
@@ -166,9 +375,34 @@ def list_users():
     users = db.session.execute(db.select(User).order_by(User.created_at)).scalars().all()
     return jsonify([
         {"id": u.id, "email": u.email, "role": u.role,
-         "created_at": u.created_at.isoformat() if u.created_at else None}
+         "created_at": u.created_at.isoformat() if u.created_at else None,
+         "has_password": bool(u.password_hash), "must_change_password": bool(u.must_change_password),
+         "locked": pw.is_locked(u)}
         for u in users
     ])
+
+
+@auth_bp.route("/api/users/<int:user_id>/password", methods=["POST"])
+@require_role("admin")
+def set_user_password(user_id: int):
+    """Admin sets a TEMPORARY password: the user must choose their own at the next sign-in. Also unlocks the account.
+
+    Needs a real signed-in admin: the APP_TOKEN bearer (scripts / CI) may not set passwords, or a leaked token could
+    turn into an interactive admin session."""
+    if not session.get("user_email"):
+        return _error("Setting a password needs a signed-in admin (not the API token)", "session_required", 403)
+    user = db.session.get(User, user_id)
+    if not user:
+        return jsonify({"error": "Not found"}), 404
+    data = request.get_json(silent=True) or {}
+    new = data.get("password")
+    reason = pw.policy_error(new, user.email) if isinstance(new, str) else "password_too_short"
+    if reason:
+        return _error(_POLICY_MESSAGES[reason], reason, 400, min_length=pw.MIN_LENGTH)
+    pw.set_password(user, new, temporary=True)
+    db.session.commit()
+    record_event("user.password_set", "user", user.id, details={"email": user.email, "temporary": True})
+    return jsonify({"id": user.id, "has_password": True, "must_change_password": True, "locked": False})
 
 
 @auth_bp.route("/api/users", methods=["POST"])

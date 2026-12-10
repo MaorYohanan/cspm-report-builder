@@ -2,7 +2,8 @@
 
 /auth/login renders the sign-in page (OAuth on, no session); /auth/google starts the Google redirect;
 /auth/error renders the restyled access-denied page per reason. The page assets are served unauthenticated.
-Uses a minimal Flask app with only the auth blueprint and a private OAuth instance (no network, no app.py import).
+Uses a minimal Flask app with only the auth blueprint, an in-memory DB and a private OAuth instance (no network, no
+app.py import). Sign-in enforcement is switched on here (the suite default is AUTH_DISABLED=1, see conftest).
 """
 from __future__ import annotations
 
@@ -13,6 +14,9 @@ from authlib.integrations.flask_client import OAuth
 from flask import Flask
 
 import backend.routes.auth as auth_routes
+from backend.database import db
+from backend.services import auth_service
+from backend.services import password_service as pw
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -26,7 +30,9 @@ def auth_app(monkeypatch):
         static_folder=str(ROOT / "static"),
         static_url_path="/static",
     )
-    app.config.update(TESTING=True, SECRET_KEY="test", SERVER_NAME="localhost")
+    app.config.update(TESTING=True, SECRET_KEY="test", SERVER_NAME="localhost",
+                      SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", SQLALCHEMY_TRACK_MODIFICATIONS=False)
+    db.init_app(app)
     oauth = OAuth(app)
     oauth.register(
         name="google",
@@ -37,9 +43,16 @@ def auth_app(monkeypatch):
         client_kwargs={"scope": "openid email profile"},
     )
     monkeypatch.setattr(auth_routes, "oauth", oauth)
+    monkeypatch.setattr(auth_service, "_AUTH_ENABLED", True)
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client")
+    pw.reset_ip_failures()
     app.register_blueprint(auth_routes.auth_bp)
-    return app
+    with app.app_context():
+        import backend.models  # noqa: F401
+        db.create_all()
+        yield app
+        db.session.remove()
+        db.drop_all()
 
 
 @pytest.fixture
@@ -69,8 +82,17 @@ def test_login_redirects_home_when_signed_in(c):
     assert r.headers["Location"].endswith("/")
 
 
-def test_login_redirects_home_when_oauth_off(c, monkeypatch):
+def test_login_page_without_google_has_only_the_password_form(c, monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID")
+    r = c.get("/auth/login")
+    assert r.status_code == 200
+    html = r.get_data(as_text=True)
+    assert 'action="/auth/password-login"' in html
+    assert 'href="/auth/google"' not in html
+
+
+def test_login_redirects_home_when_auth_disabled(c, monkeypatch):
+    monkeypatch.setattr(auth_service, "_AUTH_ENABLED", False)
     r = c.get("/auth/login")
     assert r.status_code == 302
     assert r.headers["Location"].endswith("/")
@@ -85,11 +107,11 @@ def test_google_starts_oauth_redirect(c):
     assert "prompt=select_account" in loc  # always show Google's account picker
 
 
-def test_google_redirects_home_when_oauth_off(c, monkeypatch):
+def test_google_off_goes_back_to_the_sign_in_page(c, monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID")
     r = c.get("/auth/google")
     assert r.status_code == 302
-    assert r.headers["Location"].endswith("/")
+    assert r.headers["Location"].endswith("/auth/login")
 
 
 @pytest.mark.parametrize("reason", ["domain", "unauthorized", "invalid", "unknown", "bogus"])

@@ -270,3 +270,58 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .auth-btn { transition: none; }
 }
+
+/* ── Forms (password sign-in, change password) ── */
+.auth-form { display: flex; flex-direction: column; gap: 16px; }
+
+.auth-field { display: flex; flex-direction: column; gap: 6px; }
+.auth-field label { font-size: 14px; font-weight: 600; color: var(--text-heading); }
+
+.auth-field input {
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* 16px: no zoom-on-focus on phones */
+}
+.auth-field input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-color: var(--accent); }
+
+.auth-hint { font-size: 13px; color: var(--text-muted); }
+.auth-email { font-weight: 600; color: var(--text-heading); }
+
+.auth-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.auth-or::before,
+.auth-or::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+
+.auth-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  padding: 12px 14px;
+  font-size: 14px;
+  color: var(--text);
+}
+.auth-setup strong { color: var(--text-heading); }
+.auth-setup code {
+  display: block;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  text-align: left;
+  color: var(--text-heading);
+}
+
+.auth-link { color: var(--accent); font-weight: 500; text-underline-offset: 2px; border-radius: 3px; }
+.auth-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

@@ -52,6 +52,7 @@ const clearCalls = (name) => fs.writeFileSync(logFile(name), '');
 
 async function start(name, extra = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|APP_TOKEN|GOOGLE_|WIZI_|GEMINI_|FAKE_WIZ_|RATE_LIMIT)/.test(k)));
+  env.AUTH_DISABLED = '1'; // sign-in is always on in the app; these checks run in the old open mode (the viewer runs clear it)
   Object.assign(env, { PORT: String(PORTS[name]), FLASK_DEBUG: '0', PYTHONUTF8: '1', RATE_LIMIT_MAX: '0', FAKE_WIZ_CTL: ctlFile(name), FAKE_WIZ_LOG: logFile(name) }, extra);
   setCtl(name, {});
   clearCalls(name);
@@ -847,7 +848,7 @@ try {
   await scenario('S11 viewer is read-only', async () => {
     const cookieFile = path.join(tmp, 'viewer-cookie.txt');
     await start('viewer', {
-      FAKE_WIZ_AI: '1', GOOGLE_CLIENT_ID: 'fake-oauth-client', GOOGLE_CLIENT_SECRET: 'fake-oauth-secret', SECRET_KEY: 'phase6-check-secret',
+      FAKE_WIZ_AI: '1', AUTH_DISABLED: '', GOOGLE_CLIENT_ID: 'fake-oauth-client', GOOGLE_CLIENT_SECRET: 'fake-oauth-secret', SECRET_KEY: 'phase6-check-secret',
       SECURE_COOKIES: '0', FAKE_WIZ_VIEWER_EMAIL: 'viewer@example.com', FAKE_WIZ_COOKIE_FILE: cookieFile,
     });
     await ctx.addCookies([{ name: 'session', value: fs.readFileSync(cookieFile, 'utf8').trim(), url: base('viewer') }]);

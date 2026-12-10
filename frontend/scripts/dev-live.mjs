@@ -54,6 +54,7 @@ try {
   console.log(copied ? 'database: using a temporary COPY of instance/app.db (your real file is untouched)' : 'database: no instance/app.db found, starting with an empty one');
 
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|APP_TOKEN|GOOGLE_|WIZI_|GEMINI_)/.test(k)));
+  env.AUTH_DISABLED = '1'; // sign-in is always on in the app; these checks run in the old open mode (the viewer runs clear it)
   Object.assign(env, { PORT: String(FLASK_PORT), FLASK_DEBUG: '0', PYTHONUTF8: '1' });
   flask = spawn('python', ['app.py'], { cwd: tmp, env, stdio: 'ignore' });
   flask.on('exit', (c) => { if (!stopping) { console.error(`backend exited early (code ${c})`); void stop(1); } });

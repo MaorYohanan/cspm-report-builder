@@ -1,7 +1,12 @@
 """Shared pytest fixtures for the regression test suite."""
 from __future__ import annotations
 
+import os
 import shutil
+
+# Sign-in is always on in the app; the suite runs in the old open mode unless a test switches enforcement on
+# (monkeypatch backend.services.auth_service._AUTH_ENABLED = True). Must be set before backend modules are imported.
+os.environ.setdefault("AUTH_DISABLED", "1")
 
 import pytest
 from flask import Flask

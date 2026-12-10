@@ -15,6 +15,11 @@ class User(db.Model):
     email = db.Column(db.String(254), unique=True, nullable=False, index=True)
     role = db.Column(db.String(20), nullable=False)  # admin, editor, viewer
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    # Local password sign-in (2026-12-10). NULL hash = no password (Google-only or not set yet).
+    password_hash = db.Column(db.String(255), nullable=True)
+    must_change_password = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    failed_logins = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    locked_until = db.Column(db.DateTime, nullable=True)
 
 
 class Product(db.Model):

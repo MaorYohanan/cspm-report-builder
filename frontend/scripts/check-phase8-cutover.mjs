@@ -71,6 +71,7 @@ try {
   if (await portOpen(PORT)) throw new Error(`port ${PORT} is already in use: refusing to start`);
 
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|APP_TOKEN|GOOGLE_|WIZI_|GEMINI_|FAKE_WIZ_|RATE_LIMIT)/.test(k)));
+  env.AUTH_DISABLED = '1'; // sign-in is always on in the app; these checks run in the old open mode (the viewer runs clear it)
   Object.assign(env, {
     PORT: String(PORT), FLASK_DEBUG: '0', PYTHONUTF8: '1', RATE_LIMIT_MAX: '0',
     FAKE_WIZ_CTL: path.join(tmp, 'ctl.json'), FAKE_WIZ_LOG: path.join(tmp, 'calls.jsonl'),

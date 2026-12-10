@@ -25,7 +25,7 @@ def tpl_client(app, monkeypatch):
     app.config["SECRET_KEY"] = "test"
     if "auth" not in app.blueprints:
         app.register_blueprint(auth_bp)
-    monkeypatch.setattr(auth_service, "_OAUTH_ENABLED", True)
+    monkeypatch.setattr(auth_service, "_AUTH_ENABLED", True)
     monkeypatch.setattr(auth_service, "_APP_TOKEN", "")
     db.session.add_all([
         _tpl("active-one", True), _tpl("inactive-one", False),

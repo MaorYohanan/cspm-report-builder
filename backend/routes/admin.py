@@ -235,23 +235,31 @@ def _restore_error(message: str, code: str, status: int):
     return jsonify({"error": message, "code": code}), status
 
 
-def _keep_restoring_admin(actor_email: str | None) -> str | None:
+def _keep_restoring_admin(actor_email: str | None, actor_password_hash: str | None = None) -> str | None:
     """BL-65: a restore replaces the users table, so the admin who restores must not lose access.
 
     Only with OAuth on and a signed-in session user: when that user is missing from the restored
     users table, re-insert them as admin; when present but not admin, promote them. Runs inside the
     restore transaction (flushed, committed together with the data). Returns "inserted" / "promoted"
-    / None (nothing to do). With OAuth off nothing changes.
+    / None (nothing to do). With sign-in disabled nothing changes.
+
+    Local passwords: the restorer's own password hash (read before the restore) is carried over when the restored row
+    has none (an older backup, or one taken before the password was set), so they can still sign in afterwards.
     """
-    if not auth_service._OAUTH_ENABLED or not actor_email:
+    if not auth_service._AUTH_ENABLED or not actor_email:
         return None
     user = db.session.execute(db.select(User).where(User.email == actor_email)).scalar_one_or_none()
     if user is None:
         # An explicit id (max + 1): on PostgreSQL the sequence is only reset after the commit.
         next_id = (db.session.execute(db.select(db.func.max(User.id))).scalar() or 0) + 1
-        db.session.add(User(id=next_id, email=actor_email, role="admin", created_at=datetime.now(timezone.utc)))
+        db.session.add(User(id=next_id, email=actor_email, role="admin", created_at=datetime.now(timezone.utc),
+                            password_hash=actor_password_hash))
         db.session.flush()
         return "inserted"
+    if actor_password_hash and not user.password_hash:
+        user.password_hash = actor_password_hash
+        user.must_change_password = False
+        db.session.flush()
     if user.role != "admin":
         user.role = "admin"
         db.session.flush()
@@ -377,7 +385,11 @@ def restore():
         return _restore_error("פורמט קובץ לא חוקי - נדרש קובץ ZIP", "restore_not_zip", 400)
 
     # BL-65: who is restoring (only meaningful with OAuth on); read before the session is touched
-    actor_email = session.get("user_email") if auth_service._OAUTH_ENABLED else None
+    actor_email = session.get("user_email") if auth_service._AUTH_ENABLED else None
+    actor_password_hash = None
+    if actor_email:
+        _actor = db.session.execute(db.select(User).where(User.email == actor_email)).scalar_one_or_none()
+        actor_password_hash = _actor.password_hash if _actor else None
 
     try:
         # Read uploaded file into memory
@@ -452,7 +464,7 @@ def restore():
                 return _restore_error("שחזור נכשל - אימות מספר שורות נכשל", "restore_failed", 500)
 
             # BL-65: keep the restoring admin signed in (same transaction as the data)
-            kept_admin = _keep_restoring_admin(actor_email)
+            kept_admin = _keep_restoring_admin(actor_email, actor_password_hash)
 
             # Commit all changes
             db.session.commit()

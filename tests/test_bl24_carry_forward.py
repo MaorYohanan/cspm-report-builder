@@ -523,7 +523,7 @@ def _login(client, email, role):
         s["user_email"] = email
 
 
-@patch("backend.services.auth_service._OAUTH_ENABLED", True)
+@patch("backend.services.auth_service._AUTH_ENABLED", True)
 def test_drop_rejected_for_viewer_and_allowed_for_editor(client):
     _api_product(client)
     with client.application.app_context():
@@ -548,7 +548,7 @@ def test_drop_rejected_for_viewer_and_allowed_for_editor(client):
         assert ProductMemoryEntry.query.filter_by(product_id="api-p").count() == 0
 
 
-@patch("backend.services.auth_service._OAUTH_ENABLED", True)
+@patch("backend.services.auth_service._AUTH_ENABLED", True)
 def test_drop_requires_login(client):
     _api_product(client)
     r = client.delete("/api/products/api-p/memory/entry", json={"subscription": "s", "title": "t"})
@@ -640,8 +640,10 @@ def test_migration_chain_has_single_head_after_b23():
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     script = ScriptDirectory.from_config(cfg)
     # BL-16 added d16a1c4e8b52 (+ e17b2d5f9a63 source_ip/user_agent) on top of c24b7e9f1a30; the chain must stay linear (single head).
-    # item h (2026-12-07) added f18c3e6a0b74 (report_snapshots.environment) on top of e17b2d5f9a63.
-    assert script.get_heads() == ["f18c3e6a0b74"]
+    # item h (2026-12-07) added f18c3e6a0b74 (report_snapshots.environment) on top of e17b2d5f9a63;
+    # local password sign-in (2026-12-10) added a19d4f7b2c85 (users password columns) on top of that.
+    assert script.get_heads() == ["a19d4f7b2c85"]
+    assert script.get_revision("a19d4f7b2c85").down_revision == "f18c3e6a0b74"
     assert script.get_revision("f18c3e6a0b74").down_revision == "e17b2d5f9a63"
     assert script.get_revision("e17b2d5f9a63").down_revision == "d16a1c4e8b52"
     assert script.get_revision("d16a1c4e8b52").down_revision == "c24b7e9f1a30"
