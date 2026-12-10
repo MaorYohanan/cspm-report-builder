@@ -379,3 +379,12 @@ def test_malformed_stored_hash_is_a_failure_not_a_crash(c):
 def test_setup_hint_never_on_a_deployment(c, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://example/db")
     assert "scripts/set_password.py" not in c.get("/auth/login").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("bad", ["yo\udcd7@example.com", "יוחנן@example.com", "a b@example.com"])
+def test_cli_refuses_an_unreadable_email(monkeypatch, capsys, bad):
+    """A letter typed with another keyboard layout reaches argv as a lone surrogate: clear message, no traceback."""
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    from scripts import set_password
+    assert set_password.main([bad]) == 2
+    assert "English letters only" in capsys.readouterr().err

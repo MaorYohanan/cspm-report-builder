@@ -256,7 +256,7 @@ if _google_client_id:
         _log.critical("GOOGLE_CLIENT_ID is set but GOOGLE_CLIENT_SECRET is empty — OAuth login will fail.")
     _log.info("Google OAuth enabled (domain=%s)", os.environ.get("ALLOWED_DOMAIN", "any"))
 else:
-    _log.info("Google OAuth disabled — APP_TOKEN auth only")
+    _log.info("Google sign-in disabled (no GOOGLE_CLIENT_ID): local password sign-in only")
 
 # Sign-in is always required (local password and/or Google). AUTH_DISABLED=1 restores the old open mode for the
 # test suite and local check scripts only, and is refused in production (DATABASE_URL set).

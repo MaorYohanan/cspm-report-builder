@@ -31,6 +31,17 @@ def main(argv: list[str] | None = None) -> int:
         # without a terminal getpass would echo the password; `docker exec` needs -it
         print("error: run this in a terminal (docker exec -it ...), the password must not be echoed", file=sys.stderr)
         return 2
+    # A character the terminal could not pass as UTF-8 arrives as a lone surrogate (e.g. a letter typed with another
+    # keyboard layout); refuse it with a clear message instead of a database traceback.
+    try:
+        email.encode("utf-8")
+        readable = True
+    except UnicodeEncodeError:
+        readable = False
+    if not readable or not email.isascii() or not email.isprintable() or " " in email:
+        print("error: the email contains characters that could not be read. Type it again in English letters only "
+              "(check the keyboard language), e.g. you@example.com", file=sys.stderr)
+        return 2
     if "@" not in email:
         print("error: not an email address", file=sys.stderr)
         return 2
