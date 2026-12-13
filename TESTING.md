@@ -25,9 +25,10 @@ tests/
 - Verifies the filter shape returned by `build_bulk_filter` for each of the 11 query types
 - Catches silent breakage when Wiz filter field names change or new query types are added
 
-**`test_ssc_query.py`**
-- Validates the software supply chain (`softwareSupplyChainFinding`) query filter shape
-- Catches regressions specific to the SSC query type
+**`test_ssc_query.py` (NOT a unit test)**
+- A manual probe script: at import time it authenticates against the REAL Wiz tenant (credentials from `.env`) and runs live supply-chain queries
+- `tests/conftest.py` lists it in `collect_ignore` and blanks `WIZI_CLIENT_ID` / `WIZI_CLIENT_SECRET` / `GEMINI_API_KEY`, so `pytest` never runs it; run it by hand only when you want to probe Wiz (`python tests/test_ssc_query.py`)
+- The suite also points the app at a temporary SQLite file (`CSPM_SQLITE_PATH`), so no test run can open or migrate `instance/app.db`
 
 ## Running Tests
 
