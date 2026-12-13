@@ -166,16 +166,20 @@ python -m backend.migration.migrate_json_to_db
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `DATABASE_URL` | Yes (prod) | PostgreSQL connection string. Leave empty for SQLite dev. |
-| `SECRET_KEY` | Yes (prod) | Flask session signing key. Generate: `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `SECRET_KEY` | Yes (prod) | Flask session signing key. Generate: `python -c "import secrets; print(secrets.token_hex(32))"`. With `DATABASE_URL` set the app **refuses to start** if it is missing, shorter than 32 characters or a placeholder. |
 | `GEMINI_API_KEY` | No | Enables AI executive summary features. |
 | `WIZI_CLIENT_ID` | No | Wiz service account client ID. |
 | `WIZI_CLIENT_SECRET` | No | Wiz service account secret. |
 | `WIZI_AUTH_URL` | No | Wiz OAuth token URL. |
 | `WIZI_API_URL` | No | Wiz GraphQL API URL. |
-| `APP_TOKEN` | Recommended | Bearer token protecting all API endpoints. **In OAuth mode this token bypasses all role checks and grants implicit admin access on every route — treat it as a root credential, store it in Secret Manager, and rotate it if ever exposed.** Every use is logged at WARNING level for audit. |
+| `APP_TOKEN` | No | Bearer token for CI/scripts. Acts as at most an **editor**: it is refused on every admin route and on `/api/users*` and `/api/admin/*` (backup, restore, audit log). Accepted only in the `Authorization: Bearer` header (no `?token=`); 10 wrong tokens per minute per IP → 429. Store it in Secret Manager and rotate it if exposed. |
 | `RATE_LIMIT_MAX` | No | Max POST/DELETE/PATCH requests per window per IP (default 30). |
 | `RATE_LIMIT_WINDOW` | No | Rate limit window in seconds (default 60). |
-| `CLEANUP_DAYS` | No | Delete output files older than N days (default 30). |
+| `CLEANUP_DAYS` | No | Delete output files older than N days (default 30; `0` = no age rule). The same value applies at startup and after every PDF render; the file-count (200) and size caps still apply. |
+| `OUTPUT_MAX_TOTAL_MB` | No | Cap on the total size of the PDF copies in `output/` (default 1024). After each render the oldest files are deleted until the total fits; the file just written is never deleted. |
+| `STATES_MAX_TOTAL_MB` | No | Cap on the total size of uploaded state files (default 500). `POST /api/upload-state` answers 507 when an upload would exceed it. |
+| `PDF_HARDENED` | No | PDF renderer hardening (default on): the report HTML is served to the page by a route handler from a fixed fake origin (never from disk) with a real `Content-Security-Policy` response header (no scripts, no network, images and fonts only as `data:`; markup cannot switch it off). Every request except `data:` is aborted, WebSockets are never connected, dangerous tags are stripped, and renders are capped at 2 concurrent (a caller waits at most 5 s for a slot, then gets HTTP 503) and 90 s. `0` restores the previous renderer path exactly. |
+| `PDF_CHROMIUM_SANDBOX` | No | Launch Chromium with its sandbox (default `1`). If the host cannot provide one (typical in containers without user namespaces) the launch falls back to no sandbox and logs a warning; set `0` to skip the attempt. Without the sandbox the hardening above (CSP header, request filter, WebSocket block) is the only barrier around the renderer process. |
 | `FLASK_DEBUG` | No | Set to `1` for human-readable logs in dev (default: JSON). |
 | `GUNICORN_WORKERS` | No | Number of Gunicorn worker processes (default 1). |
 | `GUNICORN_THREADS` | No | Threads per worker (default 4). |
@@ -183,7 +187,9 @@ python -m backend.migration.migrate_json_to_db
 | `AUTH_DISABLED` | No | `1` = sign-in OFF, everyone is treated as admin. **For the test suite and local check scripts only**; the app refuses to start with it when `DATABASE_URL` is set. Never set it in a deployment. |
 | `GOOGLE_CLIENT_SECRET` | No | Google OAuth client secret. |
 | `ALLOWED_DOMAIN` | No | Restrict OAuth login to this email domain (e.g. `company.com`). Empty = any Google account. |
-| `INITIAL_ADMIN_EMAIL` | No | When the Users table is empty, only this email may claim the bootstrap Admin slot. Other emails are rejected until this person logs in first and adds them via the UI. Has no effect once the table has any users. |
+| `INITIAL_ADMIN_EMAIL` | For Google bootstrap | When the Users table is empty, only this email may become the first Admin through Google sign-in. **If it is not set, Google sign-in never creates an admin** — use `scripts/set_password.py` instead. Has no effect once the table has any users. |
+| `TRUSTED_PROXY` | No | Number of reverse-proxy hops in front of the app (e.g. `1` for Cloud Run or one load balancer; `true` = 1; `0`/empty = off). When set, the app applies Werkzeug `ProxyFix` so the client IP (rate limiter, login throttle, audit log) and `https` scheme come from the hop the proxy appended — a client-supplied `X-Forwarded-For` entry cannot spoof it. |
+| `WIZ_GRAPHQL_PROXY` | No | `1` enables the raw `/api/wizi/graphql` debug proxy (admin only, read-only queries, no introspection, every call audited). Off (404) by default; never enable it in production. |
 | `GCS_BUCKET_NAME` | No | Reserved — not yet used (evidence stored as base64 in DB). |
 
 ---
@@ -239,7 +245,7 @@ ALTER TABLE products ADD COLUMN scan_frequency VARCHAR(20) NOT NULL DEFAULT 'qua
 
 The `audit_events` table is created by Alembic revision `d16a1c4e8b52` (`python -m alembic upgrade head`); revision `e17b2d5f9a63` adds the nullable `source_ip` and `user_agent` columns.
 
-Source IP: the audit log records the client IP. Behind a reverse proxy or load balancer it is only accurate when `TRUSTED_PROXY` is set (the first `X-Forwarded-For` entry is then used, the same rule as the rate limiter); otherwise the proxy's address is stored and a client-supplied `X-Forwarded-For` is ignored. With `TRUSTED_PROXY` the first `X-Forwarded-For` entry is client-controllable unless the proxy overwrites (not appends to) the header, so configure the proxy to overwrite it; the stored value is validated as an IP address (invalid values fall back to the socket address, else NULL). Behind Docker or WSL locally the IP will be the gateway address, not the real client.
+Source IP: the audit log records the client IP. Behind a reverse proxy or load balancer it is only accurate when `TRUSTED_PROXY` is set to the number of proxy hops (`ProxyFix` then takes the address the trusted proxy appended, so a client-supplied entry is ignored); otherwise the proxy's address is stored. The stored value is validated as an IP address (invalid values fall back to the socket address, else NULL). Behind Docker or WSL locally the IP will be the gateway address, not the real client.
 
 Note: the log is append-only at the ORM level only (SQLAlchemy mapper listeners block update/delete). There is no database trigger and no `REVOKE`, so anyone with direct database access can still change or delete rows. In production, add DB-level protection, for example revoke `UPDATE`/`DELETE` on `audit_events` from the application's database role, or add a trigger that rejects them.
 
@@ -254,7 +260,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_logins INTEGER NOT NULL DEFAUL
 ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP NULL;
 ```
 
-First admin (no user has a password yet, Google not configured): `python scripts/set_password.py you@company.com` inside the container (`docker exec -it <container> ...` / a Cloud Run job); it asks for the password twice and creates the user as admin when the users table is empty. Later users: an admin sets a temporary password in Admin > Users; the user must choose their own at the first sign-in. Passwords: 10-128 characters. 5 failed tries (sign-in or a wrong current password) lock an account for 15 minutes (an admin password reset unlocks it); a password change or reset ends the user's other sessions. A per-IP throttle (20 failures / 15 min, per process, address from `TRUSTED_PROXY` like the rate limiter) is advisory: it never refuses a correct password. Setting a password needs a signed-in admin (the `APP_TOKEN` bearer is refused). Backups (Admin > Backup) contain the password hashes: store them as securely as the database.
+First admin (no user has a password yet, Google not configured): `python scripts/set_password.py you@company.com` inside the container (`docker exec -it <container> ...` / a Cloud Run job); it asks for the password twice and creates the user as admin when the users table is empty. Later users: an admin sets a temporary password in Admin > Users; the user must choose their own at the first sign-in. Passwords: 10-128 characters. 5 failed tries (sign-in or a wrong current password) lock an account for 15 minutes (an admin password reset unlocks it); a password change or reset ends the user's other sessions. Hard throttles (per process): 10 failures per IP + email pair, or 100 failures per IP, in 15 minutes → the sign-in is refused without checking the password; refused attempts are not counted, so they never extend the window (address from `TRUSTED_PROXY` like the rate limiter). Every failure is audited (`auth.login_failed`; floods are summarised as one `auth.login_flood` per window). New passwords may not be on the built-in common-password list. Sessions end 12 hours after sign-in regardless of activity. Setting a password needs a signed-in admin (the `APP_TOKEN` bearer is refused). Backups (Admin > Backup) contain the password hashes: store them as securely as the database.
 
 ---
 
@@ -277,3 +283,17 @@ Database schema changes that added columns are generally safe to leave in place 
 
 ## Docker build behind a TLS-inspecting proxy (e.g. Netskope)
 If `pip install` / `playwright install` fail with `SSL: CERTIFICATE_VERIFY_FAILED ... self-signed certificate in certificate chain`, the network re-signs HTTPS traffic with a corporate root CA the build container does not trust. Put the root (and intermediate) CA as PEM `.crt` files in `./certs/` (git-ignored; export them from the Windows certificate store). The Dockerfile copies `certs/` into every stage (including the Node `frontend-builder` stage), runs `update-ca-certificates` and points pip, Python requests and Node (npm, Playwright) at the system bundle. With no `.crt` files in `certs/` it changes nothing, so CI / cloud builds are unaffected.
+
+---
+
+## Container and supply chain (security audit 2026-12-13)
+
+- **Build context is an allow-list** (`.dockerignore`): only app code, templates, static, migrations, the frontend sources and `certs/*.crt` enter the build. The local DB (`instance/`), uploads, output, logs, `.env`, docs and tests never reach an image.
+- **Python dependencies**: exact pins in `requirements.txt`, test-only packages in `requirements-dev.txt`. The image installs `requirements.lock` with `--require-hashes`. Regenerate the lock inside the target platform after changing a pin:
+  `docker run --rm -v "$PWD:/w" -w /w python:3.11-slim sh -c "pip install pip-tools && pip-compile --generate-hashes -o requirements.lock requirements.txt"`
+- **Base images are pinned by digest** in the `Dockerfile`; Dependabot proposes digest bumps weekly.
+- **Corporate CA**: `--build-arg INCLUDE_CORP_CA=0` builds an image without anything from `certs/` (use for CI and production; the local default `1` keeps the Netskope CA for builds behind the proxy).
+- **Compose**: `docker-compose.yml` is production-shaped (port bound to `127.0.0.1`, named volumes, `cap_drop: ALL`, `no-new-privileges`, memory/pid limits). The local live-edit bind-mounts live in the gitignored `docker-compose.override.yml` (template: `docker-compose.override.example.yml`), which `docker compose up` merges automatically. Production/CI: `docker compose -f docker-compose.yml up -d`.
+- **Chromium sandbox**: Docker's default seccomp profile blocks Chromium's sandbox, so compose sets `PDF_CHROMIUM_SANDBOX=0`; the renderer is still isolated by `PDF_HARDENED` (no network including WebSockets, no file access, scripts blocked by a CSP response header and tag stripping). On Cloud Run (gVisor) try `PDF_CHROMIUM_SANDBOX=1` first — the renderer falls back with a warning if the sandbox is unavailable.
+- **CI** (`.github/workflows/security.yml`): pytest, pip-audit, bandit (`.bandit.yaml`), frontend checks, npm audit, gitleaks (`.gitleaks.toml`), Trivy image scan. `.pre-commit-config.yaml` adds gitleaks and an author-email allow-list locally (`pre-commit install` to enable).
+
