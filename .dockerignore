@@ -1,52 +1,43 @@
-# Python cache and compiled files
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
+# Allow-list: nothing enters the build context unless it is named below.
+# (A deny-list leaked instance/, data/, *.db and app.log into the image build context.)
+*
 
-# Virtual environments
-.venv/
-venv/
-ENV/
-env/
+# Python app
+!app.py
+!gunicorn.conf.py
+!alembic.ini
+!requirements.txt
+!requirements.lock
+!backend/
+!migrations/
+!templates/
+!assets/
+!static/
 
-# Node modules and the host's build of the new UI (the image builds its own in the frontend-builder stage)
-node_modules/
-**/node_modules/
+# First-admin helper documented in PRODUCTION_DEPLOY.md (python scripts/set_password.py)
+!scripts/
+scripts/*
+!scripts/set_password.py
+
+# New React UI: sources for the frontend-builder stage (the image builds its own dist/)
+!frontend/
+frontend/node_modules/
 frontend/dist/
 
-# Git files
-.git/
-.gitignore
+# Corporate TLS-inspection CA (optional; only *.crt) + the keep file so COPY certs/ never fails
+!certs/
+certs/*
+!certs/*.crt
+!certs/.gitkeep
 
-# Claude artifacts
-.claude/
-
-# Test and coverage files
-coverage/
-tests/
-*.test.js
-*.spec.js
-
-# Documentation (except README)
-*.md
-!README.md
-
-# Environment files
-.env
-.env.*
-
-# Output and uploads
-output/
-uploads/
-
-# Backup files
-*.bak
-*.swp
-*.swo
-*~
-
-# IDE files
-.vscode/
-.idea/
-*.iml
+# Never inside any allowed directory
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/*.log
+**/.env
+**/.env.*
+**/node_modules/

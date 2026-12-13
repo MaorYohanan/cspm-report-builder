@@ -4,10 +4,16 @@
 #   - cspm-report: Flask web application for building cloud security posture reports
 #                  with Wiz integration, AI writing assistant, and Hebrew PDF export
 #
+# This file is the production-shaped BASE: loopback-only port, no source bind-mounts, hardened container.
+# Local development lives in docker-compose.override.yml (git-ignored; `docker compose up` merges it automatically):
+# it bind-mounts the source tree and the data folders. Copy docker-compose.override.example.yml to start one.
+# Production / CI (ignore the override):  docker compose -f docker-compose.yml up -d
+#
 # Usage:
-#   Development: docker-compose up
-#   Production:  docker-compose up -d
-#   Rebuild:     docker-compose up --build
+#   Development: docker compose up
+#   Production:  docker compose -f docker-compose.yml up -d     (put a TLS reverse proxy in front, see PRODUCTION_DEPLOY.md)
+#   Rebuild:     docker compose up --build
+#   Build arg:   INCLUDE_CORP_CA=0 docker compose build          (do not ship ./certs into the image)
 #
 # Environment variables can be set in a .env file (see .env.example)
 
@@ -15,33 +21,40 @@ services:
   # Main Flask application server
   # Provides web interface for report generation with Wiz/Wizi integration
   cspm-report:
-    build: .
+    build:
+      context: .
+      args:
+        # 1 (default) trusts the corporate TLS-inspection CA in ./certs; set INCLUDE_CORP_CA=0 for production builds
+        INCLUDE_CORP_CA: ${INCLUDE_CORP_CA:-1}
     container_name: cspm-report-builder
 
-    # Network configuration
+    # Network configuration: loopback only. Expose it through a TLS reverse proxy; to publish on the LAN deliberately,
+    # change this to "8080:8080" in your override file.
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
 
-    # Volume mounts for development and data persistence
+    # Persistent data (named volumes). docker-compose.override.yml replaces them with bind mounts for local development.
     volumes:
-      # Persistent data directories
-      - ./output:/app/output           # Generated PDF reports
-      - ./uploads:/app/uploads         # Uploaded Excel files and saved states
-      - ./instance:/app/instance       # SQLite database (users, products, snapshots)
+      - cspm-output:/app/output        # Generated PDF reports
+      - cspm-uploads:/app/uploads      # Uploaded Excel files and saved states
+      - cspm-instance:/app/instance    # SQLite database (users, products, snapshots)
 
-      # Development hot-reload (mount source files)
-      # Comment out these lines in production for better security
-      - ./static:/app/static
-      - ./assets:/app/assets
-      - ./app.py:/app/app.py
-      - ./templates:/app/templates
-      - ./backend:/app/backend          # Backend routes and services
+    # Container hardening
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 3g   # scrypt hashing (~128 MiB x up to 4 threads) + up to 2 concurrent Chromium PDF renders; do not go below 2g
+    pids_limit: 512
 
     # Environment variables
     # Override these in a .env file or via docker-compose override
     environment:
       # Flask configuration
       - PORT=8080
+      # Chromium's own sandbox needs user namespaces, which Docker's default seccomp profile blocks and cap_drop ALL cannot
+      # restore; the container itself (non-root user, no capabilities, no-new-privileges) is the isolation boundary.
+      - PDF_CHROMIUM_SANDBOX=0
       - FLASK_DEBUG=${FLASK_DEBUG:-0}
 
       # Security and access control
@@ -87,13 +100,8 @@ services:
     # unless-stopped: restart on failure, but not when manually stopped
     restart: unless-stopped
 
-    # Resource limits (optional, uncomment to enable)
-    # Prevents container from consuming excessive resources
-    # deploy:
-    #   resources:
-    #     limits:
-    #       cpus: '2.0'
-    #       memory: 2G
-    #     reservations:
-    #       cpus: '0.5'
-    #       memory: 512M
+
+volumes:
+  cspm-output:
+  cspm-uploads:
+  cspm-instance:

@@ -1,0 +1,17 @@
+# Local development override (git-ignored). `docker compose up` merges this over docker-compose.yml automatically.
+# It restores the dev workflow: data folders and source code are bind-mounted from the working tree
+# (edit a file, refresh the browser; the frontend/dist build still comes from `docker compose up --build`).
+services:
+  cspm-report:
+    volumes:
+      # Persistent data directories (bind mounts replace the base file's named volumes)
+      - ./output:/app/output           # Generated PDF reports
+      - ./uploads:/app/uploads         # Uploaded Excel files and saved states
+      - ./instance:/app/instance       # SQLite database (users, products, snapshots)
+
+      # Development hot-reload (mount source files)
+      - ./static:/app/static
+      - ./assets:/app/assets
+      - ./app.py:/app/app.py
+      - ./templates:/app/templates
+      - ./backend:/app/backend          # Backend routes and services
