@@ -21,4 +21,6 @@ commits = [
 regexes = [
   '''(?i)your[_-]?(api[_-]?key|secret|token)[_-]?here''',
   '''(?i)changeme''',
+  # Deliberately weak passwords used by tests/test_security_auth_hardening.py to prove the common-password denylist rejects them.
+  '''^(Password123!|qwerty123456)$''',
 ]
