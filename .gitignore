@@ -49,9 +49,8 @@ docker-compose.override.yml
 *.md
 !README.md
 !PRODUCTION_DEPLOY.md
-!.plan/**
-# the .plan/ re-include above must not bring compiled Python back
-.plan/**/__pycache__/
+# Planning notes and design evidence live only on the maintainer's disk
+.plan/
 
 # Claude Code configuration and workflows
 .claude/
