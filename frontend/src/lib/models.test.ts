@@ -245,9 +245,9 @@ describe('product memory model (backend mapping)', () => {
 });
 
 describe('audit vocabulary', () => {
-  it('is the 16 legacy actions (the legacy screen labels exactly these) plus the 7 user / template actions of BL-64 / BL-65, with their entity types', () => {
+  it('is the 16 legacy actions (the legacy screen labels exactly these) plus the 7 user / template actions of BL-64 / BL-65, the password / sign-in events and the 5 security-audit events (login flood, sign-out, refused Google sign-in, Wiz proxy, Wiz ignore), with their entity types', () => {
     expect(LEGACY_AUDIT_ACTIONS).toHaveLength(16);
-    expect(AUDIT_ACTIONS).toHaveLength(28);
+    expect(AUDIT_ACTIONS).toHaveLength(33);
     expect(LEGACY_AUDIT_ENTITY_TYPES).toHaveLength(6);
     const legacy = oracle('audit-log.legacy.js.txt');
     for (const a of LEGACY_AUDIT_ACTIONS) expect(legacy, a).toContain(`'${a}':`);

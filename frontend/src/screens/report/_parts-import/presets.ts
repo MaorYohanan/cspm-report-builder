@@ -1,3 +1,4 @@
+import { scopedKey } from '../../../lib/userScope';
 import { WIZ_LIMITS, WIZ_PRESETS_KEY, WIZ_QUERY_TYPE_BY_ID, type WizPreset } from '../../../lib/wiz/registry';
 import type { WizQueryTypeId } from '../../../lib/wiz/types';
 
@@ -34,7 +35,7 @@ function normalise(raw: unknown): WizPreset | null {
  */
 export function readPresets(seed: readonly WizPreset[] = []): WizPreset[] {
   try {
-    const raw = window.localStorage.getItem(WIZ_PRESETS_KEY);
+    const raw = window.localStorage.getItem(scopedKey(WIZ_PRESETS_KEY));
     if (raw === null) return [...seed];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -47,7 +48,7 @@ export function readPresets(seed: readonly WizPreset[] = []): WizPreset[] {
 /** Persists the whole list (the legacy page reads it back by index). Returns false when the browser refused (quota, private mode). */
 export function writePresets(list: readonly WizPreset[]): boolean {
   try {
-    window.localStorage.setItem(WIZ_PRESETS_KEY, JSON.stringify(list));
+    window.localStorage.setItem(scopedKey(WIZ_PRESETS_KEY), JSON.stringify(list));
     return true;
   } catch {
     return false;

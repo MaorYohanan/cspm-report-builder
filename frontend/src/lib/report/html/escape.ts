@@ -18,6 +18,21 @@ export function escapeHtml(str: unknown): string {
     .replace(/>/g, '&gt;');
 }
 
+/**
+ * HTML escaping of an ATTRIBUTE value (security audit FE-2): `&`, `<`, `>`, `"` and `'`. `escapeHtml` leaves quotes alone (legacy byte contract),
+ * so it must never be used for a value that lands inside a quoted attribute; this one is safe in both quote styles. For every value the builder puts
+ * in an attribute today (validated data URLs, `\w-` anchor ids) the result equals the input, so the output bytes do not change.
+ */
+export function escapeAttr(str: unknown): string {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /** Only image data URLs (png, jpg, jpeg, gif, webp, svg) with a base64 payload are allowed into the report. */
 export function isValidDataUrl(url: unknown): boolean {
   if (!url || typeof url !== 'string') return false;

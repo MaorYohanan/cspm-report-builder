@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import legacyExportRaw from '../../test/legacy-oracle/export.legacy.js.txt?raw';
-import { CSV_BOM, CSV_HEADERS, buildCsv, csvEscape, csvRow, type CsvFinding } from './csv';
+import { CSV_BOM, CSV_HEADERS, buildCsv, csvEscape, csvRow, neutraliseFormula, type CsvFinding } from './csv';
 
 /** The checkout may have CRLF line endings (git autocrlf); the cut markers use LF. */
 const legacyExport = legacyExportRaw.replace(/\r\n/g, '\n');
@@ -220,5 +220,24 @@ describe('byte equality with the REAL legacy handler (cut out of export.js)', ()
   it('the Blob text starts with a BOM that survives UTF-8 encoding (EF BB BF)', async () => {
     const bytes = new TextEncoder().encode(buildCsv([base() as CsvFinding]));
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  });
+});
+
+describe('formula injection (security audit FE-5): the one deliberate difference from the legacy file', () => {
+  it('a data cell starting with = + - @ TAB or CR gets a leading single quote', () => {
+    for (const c of ['=HYPERLINK("http://x","y")', '+1+1', '-2+3', '@SUM(A1)', '\t=1', '\r=1']) expect(neutraliseFormula(c), JSON.stringify(c)).toBe(`'${c}`);
+  });
+  it('other cells are untouched (also a formula character in the middle)', () => {
+    for (const c of ['', 'plain', 'a=b', 'x-y', 'כותרת', "'already", ' =leading space']) expect(neutraliseFormula(c)).toBe(c);
+  });
+  it('buildCsv neutralises title, owner and every other data cell, quoting still applies, headers are untouched', () => {
+    const csv = buildCsv([{ title: '=cmd|\' /C calc\'!A0', owner: '@evil', description: '-1,2', technical: ['+x', 'y'], severity: 'high' }]).slice(CSV_BOM.length);
+    const [head, row] = csv.split('\r\n');
+    expect(head).toBe(CSV_HEADERS.join(','));
+    expect(row).toContain("'=cmd|' /C calc'!A0");
+    expect(row).toContain("'@evil");
+    expect(row).toContain('"\'-1,2"');
+    expect(row).toContain("'+x; y");
+    expect(row!.split(',').some((cell) => /^[=+\-@]/.test(cell))).toBe(false);
   });
 });

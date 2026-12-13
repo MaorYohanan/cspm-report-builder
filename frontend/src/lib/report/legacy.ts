@@ -4,21 +4,24 @@
  * no React, no DOM, nothing from `src/mocks/`. The new UI keeps this wire format byte-compatible so the legacy app at `/` can
  * keep reading what the new UI writes (and the other way round) until the cut-over.
  */
+import { scopedKey } from '../userScope';
 
 /** The only schema version we write and understand. An autosave with a HIGHER number is never overwritten (persistence.ts). */
 export const SNAPSHOT_VERSION = 1;
 
 /** localStorage keys. The first two are shared with the legacy app; the `cspm2_` ones are ours (a rollback loses only those). */
 export const STORAGE_KEYS = {
-  autosave: 'cspm_report_autosave',
-  defaults: 'cspm_report_defaults',
-  ctx: 'cspm2_report_ctx',
-  backupPrev: 'cspm2_report_backup_prev',
-  corrupt: 'cspm2_report_autosave_corrupt',
+  // The first five are PER USER (security audit FE-6): `<name>::<hash of the signed-in e-mail>` once the user is known, the plain name before / without
+  // sign-in (see lib/userScope.ts). Getters, so every reader and writer resolves the key at call time.
+  get autosave(): string { return scopedKey('cspm_report_autosave'); },
+  get defaults(): string { return scopedKey('cspm_report_defaults'); },
+  get ctx(): string { return scopedKey('cspm2_report_ctx'); },
+  get backupPrev(): string { return scopedKey('cspm2_report_backup_prev'); },
+  get corrupt(): string { return scopedKey('cspm2_report_autosave_corrupt'); },
   exportGolden5: 'export-golden5-enabled',
   exportSeveritySort: 'export-severity-sort-enabled',
   exportPdfLang: 'export-pdf-lang',
-} as const;
+};
 
 /** The five severities and nine categories the app knows (`mocks/types.ts` lists the same; a test asserts they agree). Other strings are carried, never rejected. */
 export const FINDING_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;

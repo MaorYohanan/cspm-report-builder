@@ -8,6 +8,10 @@
  *  - rows are sorted by severity weight, critical first (unknown or blank severity last), stable inside a severity;
  *  - EVERY finding is included, acknowledged ones too: the last column says `acknowledge` / `exclude` (BL-23: CSV is an internal file, unlike the PDF);
  *  - `BOM + lines joined with CRLF`, no trailing newline.
+ *
+ * ONE deliberate difference from the legacy file (security audit FE-5, 2026-12-13): spreadsheet formula injection. A DATA cell that starts with `=`, `+`, `-`,
+ * `@`, TAB or CR is prefixed with a single quote (`'`) so Excel / Sheets show it as text instead of evaluating it (OWASP "CSV Injection"). Header cells and
+ * every other cell are byte-identical to the legacy output.
  */
 
 export const CSV_HEADERS = ['כותרת', 'חומרה', 'קטגוריה', 'תיאור', 'השפעה', 'פרטים טכניים', 'מדיניות', 'המלצות', 'עדיפות', 'בעלים', 'מוחרג', 'סיבת חריג', 'סוג החרגה'] as const;
@@ -42,6 +46,13 @@ export function csvEscape(val: unknown): string {
   return s;
 }
 
+const FORMULA_START = /^[=+\-@\t\r]/;
+
+/** Security audit FE-5: a cell a spreadsheet would read as a formula gets a leading single quote. */
+export function neutraliseFormula(s: string): string {
+  return FORMULA_START.test(s) ? `'${s}` : s;
+}
+
 /** A list field as the legacy row writes it: an array is joined with `; `, anything else is its own text (or empty). */
 const listCell = (v: unknown): unknown => (Array.isArray(v) ? (v as unknown[]).join('; ') : v || '');
 
@@ -73,6 +84,6 @@ export const CSV_BOM = String.fromCharCode(0xfeff);
 export function buildCsv(findings: ReadonlyArray<CsvFinding>): string {
   const lines: string[] = [CSV_HEADERS.map(csvEscape).join(',')];
   const sorted = findings.slice().sort((a, b) => weightOf(b.severity) - weightOf(a.severity));
-  for (const f of sorted) lines.push(csvRow(f).map(csvEscape).join(','));
+  for (const f of sorted) lines.push(csvRow(f).map((cell) => csvEscape(neutraliseFormula(cell))).join(','));
   return CSV_BOM + lines.join('\r\n');
 }

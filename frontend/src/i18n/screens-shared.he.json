@@ -121,6 +121,8 @@
   "scr.api.err.code.password_is_email": "הסיסמה לא יכולה להיות כתובת האימייל.",
   "scr.api.err.code.password_contains_email": "הסיסמה לא יכולה לכלול את שם המשתמש מהאימייל",
   "scr.api.err.code.password_same": "הסיסמה החדשה זהה לנוכחית.",
+  "scr.api.err.code.password_common": "הסיסמה נפוצה מדי. בחרו סיסמה פחות צפויה.",
+  "scr.api.err.code.throttled": "יותר מדי ניסיונות. המתינו כמה דקות ונסו שוב.",
   "scr.api.err.code.password_current_wrong": "הסיסמה הנוכחית שגויה.",
   "scr.api.err.code.account_locked": "יותר מדי ניסיונות שגויים, נסו שוב בעוד 15 דקות",
   "scr.api.err.code.no_user": "הכניסה למערכת כבויה בשרת, ולכן אין חשבון שאפשר להגדיר לו סיסמה."

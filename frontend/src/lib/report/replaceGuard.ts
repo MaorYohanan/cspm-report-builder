@@ -3,6 +3,7 @@ import type { DocFormDraft, DocMeta } from './doc';
 import { META_TEXT_KEYS } from './legacy';
 import { formDraftHasContent } from './normalize';
 import type { StorageLike } from './persistence';
+import { scopedKey } from '../userScope';
 
 /**
  * The REPLACE GUARD (Phase 5 B): when does loading a version, a saved state or a JSON file need a confirmation?
@@ -56,10 +57,12 @@ export function replaceReason(input: ReplaceGuardInput): ReplaceReason | null {
 
 /** localStorage key of the baseline: `{v:1, hash}`. Not part of the legacy snapshot and not read by the legacy app. */
 export const BASELINE_KEY = 'cspm2_report_baseline';
+/** The key in use now: per user once the signed-in user is known (lib/userScope.ts, security audit FE-6). */
+const baselineKey = (): string => scopedKey(BASELINE_KEY);
 
 export function readBaseline(storage: StorageLike): string | null {
   try {
-    const raw = storage.getItem(BASELINE_KEY);
+    const raw = storage.getItem(baselineKey());
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { v?: unknown; hash?: unknown } | null;
     return parsed && parsed.v === 1 && typeof parsed.hash === 'string' && parsed.hash ? parsed.hash : null;
@@ -71,7 +74,7 @@ export function readBaseline(storage: StorageLike): string | null {
 /** False when the storage refused: the guard then asks more often (no baseline), it never asks less. */
 export function writeBaseline(storage: StorageLike, hash: string): boolean {
   try {
-    storage.setItem(BASELINE_KEY, JSON.stringify({ v: 1, hash }));
+    storage.setItem(baselineKey(), JSON.stringify({ v: 1, hash }));
     return true;
   } catch {
     return false;
@@ -80,7 +83,7 @@ export function writeBaseline(storage: StorageLike, hash: string): boolean {
 
 export function clearBaseline(storage: StorageLike): void {
   try {
-    storage.removeItem(BASELINE_KEY);
+    storage.removeItem(baselineKey());
   } catch {
     /* nothing to clear */
   }

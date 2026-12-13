@@ -51,9 +51,9 @@ describe('templates', () => {
 });
 
 describe('audit vocabulary', () => {
-  it('labels every one of the 28 real actions and 7 entity types in both languages (no raw ids on real data); the legacy ones match the legacy labels', () => {
-    expect(AUDIT_ACTIONS).toHaveLength(28);
-    expect(AUDIT_ENTITY_TYPES).toHaveLength(7);
+  it('labels every one of the 33 real actions and 9 entity types in both languages (no raw ids on real data); the legacy ones match the legacy labels', () => {
+    expect(AUDIT_ACTIONS).toHaveLength(33);
+    expect(AUDIT_ENTITY_TYPES).toHaveLength(9);
     for (const lang of ['he', 'en'] as const) {
       for (const a of AUDIT_ACTIONS) {
         const text = messages[lang][`scr.admin-audit.action.${a}` as keyof (typeof messages)['he']];

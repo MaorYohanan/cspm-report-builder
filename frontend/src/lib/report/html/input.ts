@@ -12,12 +12,12 @@
  *   env checkboxes        checked in DOM ORDER dev, test, prod, preprod; unknown names dropped; old snapshots stored the cloud provider in `env`
  *   date                  `setDateFromDDMMYYYY`: D-M-Y, D.M.Y or D/M/Y becomes DD/MM/YYYY, anything else is ''
  *   version               `meta.reportVersion || '1.0'` (the version PDF overrides it with the system version)
- *   cover                 a custom `meta.coverImage` data URL, else the default cover data URL, else none
+ *   cover                 a custom `meta.coverImage` (only a valid image data URL), else the default cover data URL, else none
  *   findings              the `loaded` object of `applySnapshot` (arrays from text, defaults, exception shape, `kind` only when acknowledged)
  *
  * The builder trims the values itself (verbatim), exactly like the legacy one did; nothing is trimmed here except what a control trims on its own (nothing).
  */
-import { splitLines } from './escape';
+import { isValidDataUrl, splitLines } from './escape';
 
 /** The four env checkboxes of the legacy form, in DOM order (index.html:271-274). The new UI's order differs: the legacy order is the printed one. */
 export const ENV_STAGE_DOM_ORDER = ['dev', 'test', 'prod', 'preprod'] as const;
@@ -190,7 +190,8 @@ export function toReportInput(snapshot: ReportSnapshotLike, opts: ToReportInputO
     footerText: textValue(m.footerText || ''),
     coverNote: textValue(m.coverNote || ''),
     reportVersion: textValue(opts.versionOverride !== undefined ? opts.versionOverride : (m.reportVersion || '1.0')),
-    coverImage: m.coverImage ? str(m.coverImage) : (opts.coverDefault ?? ''),
+    // Security audit M11: a custom cover must be a real image data URL; anything else falls back to the default cover.
+    coverImage: m.coverImage && isValidDataUrl(m.coverImage) ? str(m.coverImage) : (opts.coverDefault ?? ''),
     findings: snapshot.findings.map(toReportFinding),
     sort: opts.sort ?? null,
   };

@@ -91,3 +91,11 @@ export const severityMap: { [severity: string]: SeverityEntry; medium: SeverityE
   low:      { text: 'נמוך',  class: 'sev-low' },
   info:     { text: 'מידע',  class: 'sev-info' }
 };
+
+/** The only severities the builder renders by name (security audit M11); anything else is treated as `medium` for styling and shown escaped. */
+export const SEVERITY_KEYS: ReadonlySet<string> = new Set(['critical', 'high', 'medium', 'low', 'info']);
+
+/** The severityMap entry of a finding: unknown (or inherited-property) severities fall back to `medium`, as the legacy lookup did for unknown strings. */
+export function severityEntry(key: unknown): SeverityEntry {
+  return typeof key === 'string' && SEVERITY_KEYS.has(key) ? severityMap[key]! : severityMap.medium;
+}

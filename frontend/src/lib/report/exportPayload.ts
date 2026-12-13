@@ -1,5 +1,6 @@
 import { omitAcknowledgedFindings, stripInternalExportFields } from '@legacy/export-sanitize.js';
 import { normalizeEnvStages, normalizeReportDate } from './fileName';
+import { isValidDataUrl } from './html/escape';
 import type { LegacyFinding, LegacyMeta, LegacySnapshot } from './legacy';
 
 /**
@@ -100,8 +101,13 @@ export const buildZipBody = (html: string, snapshot: Pick<LegacySnapshot, 'meta'
 export const buildInteractiveHtmlBody = (snapshot: Pick<LegacySnapshot, 'version' | 'meta' | 'findings'>): InteractiveHtmlBody => ({
   version: snapshot.version,
   meta: buildExportMeta(snapshot.meta),
-  findings: exportFindings(snapshot.findings),
+  findings: exportFindings(snapshot.findings).map(onlyImageEvidence),
 });
+
+/** Security audit L10 / FE-4: the interactive file assigns evidence to `<img src>`, so only real image data URLs go in (the file also re-checks on load). */
+function onlyImageEvidence(f: ExportFinding): ExportFinding {
+  return Array.isArray(f.evidence) ? { ...f, evidence: f.evidence.filter((ev) => isValidDataUrl(ev)) } : f;
+}
 
 export const buildXlsxBody = (snapshot: Pick<LegacySnapshot, 'meta' | 'findings'>): XlsxBody => ({
   meta: buildExportMeta(snapshot.meta),

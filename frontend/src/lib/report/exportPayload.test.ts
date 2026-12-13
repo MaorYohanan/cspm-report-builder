@@ -227,6 +227,20 @@ describe('ZIP / interactive HTML / XLSX bodies', () => {
   });
 });
 
+describe('interactive HTML evidence (security audit L10 / FE-4)', () => {
+  it('only real image data URLs reach the viewer; javascript:, http and other data types are dropped, the input is not mutated', () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const snap = dirtySnapshot();
+    const evidence = [png, 'javascript:alert(1)', 'http://127.0.0.1/x.png', 'data:text/html;base64,PHNjcmlwdD4=', `${png}" onerror="alert(1)`, 42, null];
+    snap.findings[0] = { ...snap.findings[0]!, evidence } as (typeof snap.findings)[number];
+    const body = buildInteractiveHtmlBody(snap);
+    expect(body.findings[0]!.evidence).toEqual([png]);
+    expect(snap.findings[0]!.evidence).toHaveLength(7);
+    // the other customer-facing bodies are not filtered here (XLSX / ZIP do not render evidence as <img>)
+    expect(buildXlsxBody(snap).findings[0]!.evidence).toHaveLength(7);
+  });
+});
+
 describe('JSON configuration (round trip): whole snapshot minus the browser-only parts', () => {
   it('keeps the cover image and the memory fields, drops formDraft / notes / _wizSourceId / uid', () => {
     const snap = dirtySnapshot();

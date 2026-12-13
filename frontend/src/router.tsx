@@ -37,16 +37,15 @@ export const liveRoutes: RouteObject[] = [
   { path: '/library', element: toScreen('library') },
 ];
 
-// Heavy experiment pages are code-split so the shell bundle stays small.
-export const routes: RouteObject[] = [
-  {
-    // Pathless root: provides the query client + data mode and mounts the global hosts (tooltips, dialogs, toasts, palette, shortcuts help) once.
-    element: <RootLayout />,
-    errorElement: <RouteError />,
-    HydrateFallback: () => null,
-    children: [
-      // Live app: real data through src/data hooks.
-      { handle: dataModeHandle('live'), children: liveRoutes },
+/**
+ * Design-review / developer routes: the kit galleries (`/_kit/*`), `/_spike`, `/_screens` and every `/mock/*` screen. They exist only when `DEMO_TOOLS`
+ * is on (dev server, or a build made with VITE_DEMO_TOOLS=true); the product build registers none of them, so they answer with the live NotFound page
+ * (security audit FE-7). Nothing in the live app links to them: live links resolve through `hrefFor` to the real addresses of liveRoutes.ts.
+ */
+// Same expression as `DEMO_TOOLS` (app/demo.ts), written inline so the bundler sees the build-time constants and drops the dead branch AND its lazy chunks.
+const showDemoRoutes: boolean = import.meta.env.DEV || import.meta.env.VITE_DEMO_TOOLS === 'true';
+const demoRoutes: RouteObject[] = showDemoRoutes
+  ? [
       {
         // Design-review / developer pages inside the kit shell: fixtures only.
         element: <AppShell />,
@@ -63,8 +62,22 @@ export const routes: RouteObject[] = [
       },
       // Mock screens (the Phase 2 design review): fixtures and stores, never the network.
       { handle: dataModeHandle('mock'), children: mockRoutes },
-      // Registry-independent catch-alls: unknown addresses get a designed page inside the shell (never the router's bare error page).
       { path: '/mock/*', handle: dataModeHandle('mock'), element: <NotFound /> },
+    ]
+  : [];
+
+// Heavy experiment pages are code-split so the shell bundle stays small.
+export const routes: RouteObject[] = [
+  {
+    // Pathless root: provides the query client + data mode and mounts the global hosts (tooltips, dialogs, toasts, palette, shortcuts help) once.
+    element: <RootLayout />,
+    errorElement: <RouteError />,
+    HydrateFallback: () => null,
+    children: [
+      // Live app: real data through src/data hooks.
+      { handle: dataModeHandle('live'), children: liveRoutes },
+      ...demoRoutes,
+      // Registry-independent catch-all: unknown addresses get a designed page inside the shell (never the router's bare error page).
       { path: '*', handle: dataModeHandle('live'), element: <NotFound /> },
     ],
   },

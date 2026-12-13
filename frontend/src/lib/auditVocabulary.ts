@@ -45,13 +45,19 @@ export const AUDIT_ACTIONS = [
   'auth.locked',
   'user.password_set',
   'user.password_change',
+  // Security audit 2026-12-13: one aggregated row per refused sign-in flood, sign-out, a refused Google sign-in (details.reason: token_error | unverified_email | domain_not_allowed | not_on_allow_list), every proxied raw Wiz GraphQL query, every "ignore issue" sent to Wiz.
+  'auth.login_flood',
+  'auth.logout',
+  'auth.oauth_denied',
+  'wiz.graphql_proxy',
+  'wiz.ignore_issue',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 /** Entity types written by those call sites (`version`, `product`, `finding`, `exclude_rule`, `user`, `system`, `template`). */
 export const LEGACY_AUDIT_ENTITY_TYPES = ['version', 'product', 'finding', 'exclude_rule', 'user', 'system'] as const;
 export type LegacyAuditEntityType = (typeof LEGACY_AUDIT_ENTITY_TYPES)[number];
-export const AUDIT_ENTITY_TYPES = [...LEGACY_AUDIT_ENTITY_TYPES, 'template'] as const;
+export const AUDIT_ENTITY_TYPES = [...LEGACY_AUDIT_ENTITY_TYPES, 'template', 'wiz_query', 'wiz_finding'] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
 /** Which entity type each action logs. `entity_id` is: version string, product id, finding TITLE, rule id, user id, template id, backup filename (restore, restore_admin: null). */
@@ -84,6 +90,11 @@ export const AUDIT_ENTITY_BY_ACTION: Readonly<Record<AuditAction, AuditEntityTyp
   'auth.locked': 'user',
   'user.password_set': 'user',
   'user.password_change': 'user',
+  'auth.login_flood': 'user',
+  'auth.logout': 'user',
+  'auth.oauth_denied': 'user',
+  'wiz.graphql_proxy': 'wiz_query',
+  'wiz.ignore_issue': 'wiz_finding',
 };
 
 /** Hebrew label (legacy audit-log.js) and English label (legacy i18n.js) of every LEGACY action; the newer actions are labelled in the catalogues only. */

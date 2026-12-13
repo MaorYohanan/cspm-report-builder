@@ -121,6 +121,8 @@
   "scr.api.err.code.password_is_email": "The password cannot be your e-mail address.",
   "scr.api.err.code.password_contains_email": "The password must not contain the name part of your email",
   "scr.api.err.code.password_same": "The new password is the same as the current one.",
+  "scr.api.err.code.password_common": "This password is too common. Choose a less predictable one.",
+  "scr.api.err.code.throttled": "Too many attempts. Wait a few minutes and try again.",
   "scr.api.err.code.password_current_wrong": "The current password is wrong.",
   "scr.api.err.code.account_locked": "Too many wrong attempts, try again in 15 minutes",
   "scr.api.err.code.no_user": "Sign-in is off on this server, so there is no account to set a password for."

@@ -257,11 +257,11 @@ describe('fixture integrity: ids and enums', () => {
     expect(MEMORY_ENTRIES.some((m) => m.ruleKey !== null && /^[a-z]+\|.+$/.test(m.ruleKey))).toBe(true);
   });
 
-  it('users carry only what the API returns, and audit events use the 28 real actions', () => {
+  it('users carry only what the API returns, and audit events use the 33 real actions', () => {
     expect(new Set(USERS.map((u) => u.role))).toEqual(new Set(ROLES));
     expect(ROLE_INFO.map((r) => r.id)).toEqual([...ROLES]);
     for (const u of USERS) expect(Object.keys(u).sort(), u.id).toEqual(['createdAt', 'email', 'id', 'role']);
-    expect(AUDIT_ACTIONS).toHaveLength(28);
+    expect(AUDIT_ACTIONS).toHaveLength(33);
     const emails = new Set(USERS.map((u) => u.email));
     for (const e of AUDIT_EVENTS) {
       expect(AUDIT_ACTIONS, e.id).toContain(e.action);

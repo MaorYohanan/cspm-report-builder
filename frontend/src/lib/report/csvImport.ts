@@ -248,10 +248,21 @@ function parseGeneric(rows: string[][], headers: string[]): CsvImportedFinding[]
   return out;
 }
 
+/**
+ * N5 (round 2): the exporter (`neutraliseFormula`, csv.ts) prefixes a data cell that starts with `=`, `+`, `-`, `@`, TAB or CR with a single quote. The import
+ * undoes exactly that: ONE leading `'` followed by one of those characters is dropped (so export then import is the identity for such cells); a `'` followed
+ * by anything else is the user's own text and stays. Only data rows are touched (the header row never starts with a formula character).
+ */
+const NEUTRALISED_FORMULA = /^'(?=[=+\-@\t\r])/;
+export function unneutraliseFormula(s: string): string {
+  return s.replace(NEUTRALISED_FORMULA, '');
+}
+
 /** The text of a CSV file -> the findings the legacy import would have added (ids still blank where the file had none), or why not. */
 export function parseCsvImport(text: string): CsvImportResult {
-  const rows = parseCsvRows(text);
-  if (rows.length < 2) return { ok: false, reason: 'empty' };
+  const parsed = parseCsvRows(text);
+  if (parsed.length < 2) return { ok: false, reason: 'empty' };
+  const rows = parsed.map((r, i) => (i === 0 ? r : r.map(unneutraliseFormula)));
   const headers = (rows[0] as string[]).map((h) => h.toLowerCase().trim());
   if (headers.includes('rule.shortid') || headers.includes('rule.name')) return { ok: true, format: 'wiz', findings: parseWiz(rows, headers) };
   const findings = parseGeneric(rows, headers);

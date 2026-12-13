@@ -45,6 +45,8 @@ const BY_CODE: Readonly<Record<string, MessageKey>> = {
   account_locked: 'scr.api.err.code.account_locked',
   password_same: 'scr.api.err.code.password_same',
   password_current_wrong: 'scr.api.err.code.password_current_wrong',
+  password_common: 'scr.api.err.code.password_common',
+  throttled: 'scr.api.err.code.throttled',
   no_user: 'scr.api.err.code.no_user',
   template_name_empty: 'scr.api.err.code.template_name_empty',
   template_title_empty: 'scr.api.err.code.template_title_empty',

@@ -69,7 +69,7 @@ export const classifyUserError: Classifier = byCode({
 /* ------------------------------------------------------------------ passwords (auth.py: admin set + own change) */
 /**
  * POST /api/users/<id>/password and POST /api/me/password. Form fields: `newPassword` (the policy and "same as now") and `currentPassword`.
- * `account_locked` (423 from /api/me/password after 5 wrong current passwords: locked 15 minutes), `no_user` (sign-in off) and `invalid_body`
+ * `password_common` (400, the new password is on the common-password denylist: field `newPassword`), `throttled` (429, too many attempts: no field), `account_locked` (423 from /api/me/password after 5 wrong current passwords: locked 15 minutes), `no_user` (sign-in off) and `invalid_body`
  * belong to no field.
  */
 export const PASSWORD_ERROR_CODES = [
@@ -79,7 +79,9 @@ export const PASSWORD_ERROR_CODES = [
   'password_contains_email',
   'password_same',
   'password_current_wrong',
+  'password_common',
   'account_locked',
+  'throttled',
   'no_user',
   'invalid_body',
 ] as const;
@@ -92,7 +94,9 @@ export const classifyPasswordError: Classifier = byCode({
   password_contains_email: 'newPassword',
   password_same: 'newPassword',
   password_current_wrong: 'currentPassword',
+  password_common: 'newPassword',
   account_locked: null,
+  throttled: null,
   no_user: null,
   invalid_body: null,
 });

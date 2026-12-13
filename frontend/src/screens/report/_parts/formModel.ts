@@ -1,6 +1,7 @@
 import type { MessageKey } from '../../../i18n';
 import { findingHints, validateFindingRequired } from '../../../lib/findingRules';
 import { defaultPriorityForSeverity, followSeverityChange, hasPriority } from '../../../lib/priority';
+import { safeHttpUrl } from '../../../lib/safeUrl';
 import { NOW, type Category, type ExceptionKind, type FindingState, type Priority, type Severity, type TechLine } from '../../../mocks';
 import type { SmartTemplate } from '../../../mocks/ext-report-core';
 import { CURRENT_USER, idForCategory, nextId, type HistoryItem, type LocalEvidence, type WorkFinding } from './model';
@@ -166,7 +167,9 @@ const STATE_OF_KIND: Record<ExceptionKind, FindingState> = { exclude: 'excluded'
 export function technicalFromValues(v: Pick<FormValues, 'technical' | 'refName' | 'refUrl'>): TechLine[] {
   const rows: TechLine[] = v.technical.filter((r) => r.label.trim() || r.value.trim()).map((r) => ({ label: r.label.trim(), value: r.value.trim() }));
   const technical: TechLine[] = [...rows.filter((r) => !isReferenceLabel(r.label)), ...rows.filter((r) => isReferenceLabel(r.label))];
-  if (v.refName.trim() || v.refUrl.trim()) technical.push({ label: 'Reference', value: (v.refName || v.refUrl).trim(), ...(v.refUrl.trim() ? { href: v.refUrl.trim() } : {}) });
+  // Security audit FE-3: only an http(s) URL is stored as a link target; any other value stays in the line as plain text.
+  const refHref = safeHttpUrl(v.refUrl);
+  if (v.refName.trim() || v.refUrl.trim()) technical.push({ label: 'Reference', value: (v.refName || v.refUrl).trim(), ...(refHref ? { href: refHref } : {}) });
   return technical;
 }
 

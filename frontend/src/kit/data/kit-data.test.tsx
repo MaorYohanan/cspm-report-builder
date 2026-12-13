@@ -265,6 +265,22 @@ describe('misc data components', () => {
     expect(link.getAttribute('rel')).toContain('noopener');
   });
 
+  it('a Reference link only becomes a link for http(s) hrefs; javascript: / data: stay plain text (FE-3)', () => {
+    render(
+      <KeyValueList
+        items={[
+          { key: 'a', label: 'A', value: 'evil one', reference: { href: 'javascript:alert(1)' } },
+          { key: 'b', label: 'B', value: 'evil two', reference: { href: 'data:text/html;base64,PHNjcmlwdD4=' } },
+          { key: 'c', label: 'C', value: 'fine', reference: { href: 'https://example.com/x' } },
+        ]}
+      />,
+    );
+    expect(screen.getByText('evil one').closest('a')).toBeNull();
+    expect(screen.getByText('evil two').closest('a')).toBeNull();
+    expect(screen.getByText('fine').closest('a')).toHaveAttribute('href', 'https://example.com/x');
+    expect(document.querySelectorAll('a[href^="javascript:"], a[href^="data:"]')).toHaveLength(0);
+  });
+
   it('Banner uses alert for danger/warning and status otherwise; dismiss works', async () => {
     const user = userEvent.setup();
     const onDismiss = vi.fn();

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import legacyExportRaw from '../../test/legacy-oracle/export.legacy.js.txt?raw';
 import legacyFindingsRaw from '../../test/legacy-oracle/findings.legacy.js.txt?raw';
 import { applyPriorityDefault, hasPriority } from '@legacy/priority-defaults.js';
-import { assignCsvIds, mapCsvSeverity, parseCsvImport, parseCsvRows, type CsvImportedFinding } from './csvImport';
+import { buildCsv } from './csv';
+import { assignCsvIds, mapCsvSeverity, parseCsvImport, parseCsvRows, unneutraliseFormula, type CsvImportedFinding } from './csvImport';
 
 /*
  * Parity of the CSV IMPORT with the REAL legacy handler (`static/js/src/export.js:184-413`). Method of `scripts/gen-wiz-golden.mjs` and `csv.test.ts`:
@@ -303,5 +304,39 @@ describe('what the import produces (readable checks beside the parity)', () => {
   it('a file with the right columns but no usable row is a success with nothing in it (the caller says so)', () => {
     expect(parseCsvImport('title,severity\n,high\n  ,low\n')).toMatchObject({ ok: true, findings: [expect.objectContaining({ title: '  ' })] });
     expect(parseCsvImport('rule.shortid,rule.severity\nA,high\n')).toEqual({ ok: true, format: 'wiz', findings: [] });
+  });
+});
+
+describe('N5: the importer undoes the formula neutralisation of the exporter', () => {
+  it("strips exactly one leading ' when it is followed by = + - @ TAB or CR", () => {
+    expect(unneutraliseFormula("'=1+1")).toBe('=1+1');
+    expect(unneutraliseFormula("'+cmd")).toBe('+cmd');
+    expect(unneutraliseFormula("'-2")).toBe('-2');
+    expect(unneutraliseFormula("'@SUM(A1)")).toBe('@SUM(A1)');
+    expect(unneutraliseFormula("'\tx")).toBe('\tx');
+    expect(unneutraliseFormula("'\rx")).toBe('\rx');
+    expect(unneutraliseFormula("''=1")).toBe("''=1"); // the quote is followed by a quote, not a formula character: the user's own text
+  });
+  it("leaves every other cell alone (a ' before anything else is the user's text)", () => {
+    for (const v of ["'hello", "it's", "'", "''", "'1", "x'=1", '=1', '', "' =1"]) expect(unneutraliseFormula(v)).toBe(v);
+  });
+  it('export then import is the identity for formula-looking cells (generic format)', () => {
+    const findings = [
+      { title: '=HYPERLINK("http://e","x")', severity: 'high', category: 'CSPM', description: '+1,2', impact: '-3\n@x', owner: '\tTAB', priority: 'P1' },
+      { title: "'kept", severity: 'low', category: 'CSPM', description: "it's", impact: '', owner: '' },
+    ];
+    const csv = buildCsv(findings);
+    expect(csv).toContain("'=HYPERLINK"); // really neutralised in the file
+    const res = parseCsvImport(csv);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const byTitle = new Map(res.findings.map((f) => [f.title, f]));
+    const a = byTitle.get('=HYPERLINK("http://e","x")');
+    expect(a).toMatchObject({ description: '+1,2', impact: '-3\n@x', owner: '\tTAB' });
+    expect(byTitle.get("'kept")).toMatchObject({ description: "it's" });
+  });
+  it('the Wiz format is untouched in the header and unquoted in the data', () => {
+    const res = parseCsvImport("rule.shortid,rule.name\nA,'=boom\n");
+    expect(res).toMatchObject({ ok: true, format: 'wiz', findings: [expect.objectContaining({ title: '=boom' })] });
   });
 });

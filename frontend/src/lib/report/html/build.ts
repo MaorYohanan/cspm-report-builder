@@ -10,13 +10,13 @@
  *
  * Legacy quirks kept on purpose (log them in the backlog, never fix them here): the literal text `state.findings` in the English strings (i18n.ts),
  * Hebrew chapter / status words in English reports, `reportRisk` read but never printed, the category-mode order depending on the findings-table sort
- * state, the unescaped cover image src, `escapeHtml` leaving quotes alone.
+ * state, `escapeHtml` leaving quotes alone (use `escapeAttr` for attribute values).
  */
 import { linkifyText } from '@legacy/linkify.js';
 import { technicalListHtml } from '@legacy/report-technical.js';
 import { buildSeverityChartSvg, calcRiskScore } from './chart';
-import { escapeHtml, isValidDataUrl, linesToListHtml, sanitizeDataUrl, stripMarkdown } from './escape';
-import { calcDueDate, categoryMap, isAcknowledgedFinding, makeFindingAnchorId, severityMap, type SeverityEntry } from './helpers';
+import { escapeAttr, escapeHtml, isValidDataUrl, linesToListHtml, sanitizeDataUrl, stripMarkdown } from './escape';
+import { calcDueDate, categoryMap, isAcknowledgedFinding, makeFindingAnchorId, severityEntry, severityMap, SEVERITY_KEYS, type SeverityEntry } from './helpers';
 import { i18n, type ReportStrings } from './i18n';
 import type { ReportFinding, ReportInput } from './input';
 
@@ -48,7 +48,8 @@ export const ALL_PDF_FIXES: Readonly<Required<PdfFixes>> = { scannedIdsLabel: tr
       export function buildReportHtml(input: ReportInput, { isDraft = false, severitySort = false, fixes = {} }: BuildReportHtmlOptions = {}): string {
         // The legacy module singleton, rebuilt from the explicit input so every expression below stays the legacy one.
         const state = { findings: input.findings, severityMap: severityMap, findingsSortState: input.sort || { col: null, dir: 'asc' } };
-        const coverImageDataUrl = input.coverImage;
+        // Security audit M11: only a real image data URL reaches the cover <img src>; anything else = no cover image (the default cover).
+        const coverImageDataUrl = isValidDataUrl(input.coverImage) ? input.coverImage : '';
         // BL-23: acknowledged findings are omitted from the PDF entirely (cards, TOC, counts, tables).
         // Excluded findings (exception.kind absent/'exclude' = legacy exception) render exactly as before.
         const reportFindings = state.findings.filter(function(f) { return !isAcknowledgedFinding(f); });
@@ -169,12 +170,15 @@ export const ALL_PDF_FIXES: Readonly<Required<PdfFixes>> = { scannedIdsLabel: tr
 
         // Severity text in current report language
         function sevText(key: string): string {
+          // Security audit M11: only the five known severities use the i18n / map text; anything else is the raw value, escaped (it used to be
+          // inserted verbatim, and `t[key]` could even resolve an inherited property such as "constructor").
+          if (!SEVERITY_KEYS.has(key)) return escapeHtml(String(key));
           return ((t as Record<string, unknown>)[key] || (state.severityMap[key] || {} as Partial<SeverityEntry>).text || key) as string;
         }
 
         // ── Helper function to build a single finding card ──
         function buildFindingCard(f: ReportFinding) {
-          const sev = state.severityMap[f.severity] || state.severityMap.medium;
+          const sev = severityEntry(f.severity);
           const anchorId = makeFindingAnchorId(f.id);
 
           const liDir = (text: string) => /^[a-zA-Z]/.test((text || '').replace(/^[^a-zA-Z֐-׿]+/, '')) ? 'dir="ltr" style="text-align:left;"' : '';
@@ -204,7 +208,7 @@ export const ALL_PDF_FIXES: Readonly<Required<PdfFixes>> = { scannedIdsLabel: tr
             ? `
                <div class="finding-section-title">${t.findingEvidence} (${evidenceArr.length} ${evidenceArr.length === 1 ? t.image : t.images})</div>
                <p class="muted">${t.evidenceText}</p>
-               ${evidenceArr.map(function(ev, ei) { return '<div style="width:800px; max-width:100%; margin-top:8px;"><img src="' + sanitizeDataUrl(ev) + '" alt="Evidence ' + (ei+1) + '" class="evidence-img" style="width:100%; height:auto; border:1px solid #ccc; border-radius:4px; display:block; cursor:pointer;" onclick="document.getElementById(\'lightbox-overlay\').style.display=\'flex\'; document.getElementById(\'lightbox-img\').src=this.src;"></div>'; }).join('')}
+               ${evidenceArr.map(function(ev, ei) { return '<div style="width:800px; max-width:100%; margin-top:8px;"><img src="' + escapeAttr(sanitizeDataUrl(ev)) + '" alt="Evidence ' + (ei+1) + '" class="evidence-img" style="width:100%; height:auto; border:1px solid #ccc; border-radius:4px; display:block; cursor:pointer;" onclick="document.getElementById(\'lightbox-overlay\').style.display=\'flex\'; document.getElementById(\'lightbox-img\').src=this.src;"></div>'; }).join('')}
               `
             : '';
 
@@ -214,7 +218,7 @@ export const ALL_PDF_FIXES: Readonly<Required<PdfFixes>> = { scannedIdsLabel: tr
           return `
     <section class="page-section finding-page">
       <div class="finding-wrap">
-      <div class="finding-card${(f.exception && f.exception.active) ? ' finding-card-exception' : ''}" id="${anchorId}">
+      <div class="finding-card${(f.exception && f.exception.active) ? ' finding-card-exception' : ''}" id="${escapeAttr(anchorId)}">
         <div class="finding-header">
           <div>
             <div class="finding-title">${escapeHtml(f.title)}</div>
@@ -325,7 +329,7 @@ export const ALL_PDF_FIXES: Readonly<Required<PdfFixes>> = { scannedIdsLabel: tr
             dueDate = 'DD/MM/YYYY';
           }
           
-          const linkOpen  = `<a href="#${anchorId}">`;
+          const linkOpen  = `<a href="#${escapeAttr(anchorId)}">`;
           const linkClose = `</a>`;
 
           return (
@@ -1018,7 +1022,7 @@ ${draftWatermarkStyle}
       <div class="cover-page-inner">
         <div class="cover-main-title">${escapeHtml(teamName)}</div>
         <div class="cover-subtitle">${t.coverSubtitle}</div>
-        ${coverImageDataUrl ? '<div class="cover-image"><img src="' + coverImageDataUrl + '" alt="CSPM Report Cover" style="width:100%;max-height:280px;object-fit:contain;border-radius:8px;"></div>' : ''}
+        ${coverImageDataUrl ? '<div class="cover-image"><img src="' + escapeAttr(coverImageDataUrl) + '" alt="CSPM Report Cover" style="width:100%;max-height:280px;object-fit:contain;border-radius:8px;"></div>' : ''}
 
         <div class="cover-meta">
           <p><strong>${t.clientLabel}:</strong> ${escapeHtml(client || '__________')}</p>
@@ -1069,8 +1073,8 @@ ${draftWatermarkStyle}
             tocFindings = reportFindings;
           }
           return tocFindings.map(function(f) {
-            var sev = state.severityMap[f.severity] || state.severityMap.medium;
-            return '<li class="toc-item toc-finding"><span><a href="#' + makeFindingAnchorId(f.id) + '">' + escapeHtml(f.id) + ' – ' + escapeHtml(f.title) + '</a></span><span class="severity-badge ' + sev.class + '" style="font-size:9px;padding:1px 6px;">' + sevText(f.severity) + '</span></li>';
+            var sev = severityEntry(f.severity);
+            return '<li class="toc-item toc-finding"><span><a href="#' + escapeAttr(makeFindingAnchorId(f.id)) + '">' + escapeHtml(f.id) + ' – ' + escapeHtml(f.title) + '</a></span><span class="severity-badge ' + sev.class + '" style="font-size:9px;padding:1px 6px;">' + sevText(f.severity) + '</span></li>';
           }).join('\n');
         })()}
         <li class="toc-item">

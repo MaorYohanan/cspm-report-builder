@@ -16,6 +16,7 @@ import { AppShellLayout, Icon, LinkButton, PageHeader, SectionTabs, useKeepParam
 import { cx } from '../../kit/shared/cx';
 import { ROLE_INFO, loc } from '../../mocks';
 import { findScreenByPath, type ScreenArea } from '../registry';
+import { signOutAndClear } from '../../data/report/signOut';
 import { ChangePasswordDialog } from '../_shared-password';
 import { useReportFacts, useReportFindingCount } from '../_lib/useReportFacts';
 import { useProductParam } from '../_lib/useProductParam';
@@ -223,7 +224,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
         ...(canChangePassword ? { onChangePassword: () => setChangingPassword(true) } : {}),
         ...(dataMode === 'live'
           ? signedInLive
-            ? { onLogout: () => window.location.assign('/auth/logout') }
+            ? { onLogout: () => signOutAndClear() }
             : {}
           : { onLogout: () => navigate('/mock/auth/login') }),
         ...(profileSections.length > 0 ? { sections: profileSections } : {}),

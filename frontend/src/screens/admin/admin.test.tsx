@@ -196,8 +196,8 @@ describe('AuditLog', () => {
     expect(screen.queryByRole('button', { name: /All actors|All actions|All products|All entities/ })).toBeNull();
     expect(screen.queryByText(/^Outcome$|^Role$|Denied/)).toBeNull();
     // a datalist suggests the 23 real action keys (a static vocabulary, not a facet of the data)
-    expect(document.querySelectorAll('#audit-action-keys option')).toHaveLength(28);
-    expect(document.querySelectorAll('#audit-entity-types option')).toHaveLength(7);
+    expect(document.querySelectorAll('#audit-action-keys option')).toHaveLength(33);
+    expect(document.querySelectorAll('#audit-entity-types option')).toHaveLength(9);
   });
 
   it('applies the text filters on submit with exact matching, and Reset clears them', async () => {

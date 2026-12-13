@@ -1,12 +1,13 @@
 import { create } from 'zustand';
 import { NOTIFICATIONS } from '../mocks';
+import { scopedKey } from '../lib/userScope';
 
-/** Read state of the notification bell survives a reload (per browser). A JSON array of notification keys. */
+/** Read state of the notification bell survives a reload (per browser AND per signed-in user, security audit N10: the key resolves through `scopedKey`). A JSON array of notification keys. */
 export const NOTIF_READ_KEY = 'cspm2_notif_read';
 
-function loadRead(): ReadonlySet<string> {
+export function loadRead(): ReadonlySet<string> {
   try {
-    const raw = localStorage.getItem(NOTIF_READ_KEY);
+    const raw = localStorage.getItem(scopedKey(NOTIF_READ_KEY));
     if (raw !== null) {
       const parsed: unknown = JSON.parse(raw);
       if (Array.isArray(parsed)) return new Set(parsed.filter((x): x is string => typeof x === 'string'));
@@ -19,7 +20,7 @@ function loadRead(): ReadonlySet<string> {
 
 function saveRead(ids: ReadonlySet<string>): void {
   try {
-    localStorage.setItem(NOTIF_READ_KEY, JSON.stringify([...ids]));
+    localStorage.setItem(scopedKey(NOTIF_READ_KEY), JSON.stringify([...ids]));
   } catch {
     /* quota / blocked: the state still holds for this page */
   }
@@ -68,6 +69,14 @@ export const useShellStore = create<ShellState>((set) => ({
       return { readNotificationIds: next };
     }),
 }));
+
+/**
+ * The store is created at import time, BEFORE the signed-in user is known (main.tsx resolves it first): re-read the read state from the user's own key
+ * once the scope is set, so one user never sees (or overwrites) another user's state.
+ */
+export function rehydrateReadNotifications(): void {
+  useShellStore.setState({ readNotificationIds: loadRead() });
+}
 
 /**
  * The key a notification is remembered by: its id AND its date, so a scan that falls overdue AGAIN after a new report (same product,

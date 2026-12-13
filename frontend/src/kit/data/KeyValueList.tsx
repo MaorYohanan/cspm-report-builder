@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react';
+import { isHttpUrl } from '../../lib/safeUrl';
 import { Icon } from '../layout/Icon';
 import { cx } from '../shared/cx';
 
-/** External reference link: opens in a new tab, never leaks the opener, icon marks it as external. */
+/** External reference link: opens in a new tab, never leaks the opener, icon marks it as external. A non-http(s) href renders as plain text. */
 export function ReferenceLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+  // Security audit FE-3: only http(s) hrefs are links; anything else (javascript:, data:, relative ...) renders as plain text.
+  if (!isHttpUrl(href)) return <bdi dir="auto">{children}</bdi>;
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" className={cx('inline-flex items-center gap-1.5 font-medium text-accent underline underline-offset-2 hover:text-accent-hover', className)}>
       <bdi dir="auto">{children}</bdi>

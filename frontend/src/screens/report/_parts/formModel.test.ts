@@ -3,7 +3,7 @@ import { applyWork, docToWork, workToDoc } from '../../../data/report/workFindin
 import { findingFromLegacy } from '../../../lib/report/convert';
 import { normalizeFinding } from '../../../lib/report/normalize';
 import { PRIORITY_VALUES, SEVERITY_PRIORITY_MAP } from '../../../lib/priority';
-import { buildFinding, emptyValues, validateForm, valuesFromFinding, withCategory, withSeverity, type FormValues } from './formModel';
+import { buildFinding, emptyValues, technicalFromValues, validateForm, valuesFromFinding, withCategory, withSeverity, type FormValues } from './formModel';
 import { recategorize, type WorkFinding } from './model';
 import { parseTechnicalLine, serializeTechnical, technicalLineText } from './technicalLines';
 
@@ -184,5 +184,20 @@ describe('whole-form round trip keeps everything the form has no field for', () 
     const f = stored({ owner: 'Owner A', technical: ['Entity: x'], recs: ['a'], priority: PRIORITY_VALUES[2] });
     const base = docToWork(f);
     expect(applyWork(f, buildFinding(valuesFromFinding(base), base))).toBe(f);
+  });
+});
+
+describe('Reference href safety (security audit FE-3)', () => {
+  const row = (refName: string, refUrl: string) => technicalFromValues({ technical: [], refName, refUrl }).find((l) => l.label === 'Reference');
+  it('an http(s) URL is stored as the link target', () => {
+    expect(row('Docs', ' https://example.com/a ')).toEqual({ label: 'Reference', value: 'Docs', href: 'https://example.com/a' });
+  });
+  it('javascript: / data: / file: / relative URLs are never stored as an href (the text stays)', () => {
+    for (const bad of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html;base64,AAAA', 'file:///etc/passwd', '/relative']) {
+      const r = row('Docs', bad);
+      expect(r, bad).toEqual({ label: 'Reference', value: 'Docs' });
+      expect(row('', bad)?.value).toBe(bad);
+      expect(row('', bad)).not.toHaveProperty('href');
+    }
   });
 });

@@ -59,6 +59,8 @@ describe('password form model', () => {
     expect(passwordErrorsFromApi(validation('password_too_short', 'newPassword', { min_length: 14 }))).toEqual({ newPassword: { key: 'scr.api.err.code.password_too_short', params: { min: 14, max: 128 } } });
     expect(passwordErrorsFromApi(validation('password_current_wrong', 'currentPassword'))).toEqual({ currentPassword: { key: 'scr.api.err.code.password_current_wrong', params: LIMITS } });
     expect(passwordErrorsFromApi(new ApiError({ status: 423, kind: 'unknown', message: 'x', code: 'account_locked' }))).toEqual({ form: { key: 'scr.api.err.code.account_locked', params: LIMITS } });
+    expect(passwordErrorsFromApi(validation('password_common', 'newPassword'))).toEqual({ newPassword: { key: 'scr.api.err.code.password_common', params: LIMITS } });
+    expect(passwordErrorsFromApi(new ApiError({ status: 429, kind: 'rateLimit', message: 'x', code: 'throttled' }))).toEqual({ form: { key: 'scr.api.err.code.throttled', params: LIMITS } });
     expect(passwordErrorsFromApi(new ApiError({ status: 500, kind: 'server', message: 'x' }))).toEqual({ form: { key: 'scr.api.err.server', params: LIMITS } });
     expect(passwordErrorsFromApi(new Error('boom'))).toEqual({ form: { key: 'scr.api.err.unknown' } });
   });

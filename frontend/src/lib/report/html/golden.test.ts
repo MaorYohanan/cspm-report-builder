@@ -45,6 +45,17 @@ describe('oracle bookkeeping', () => {
   });
 });
 
+/**
+ * The ONE deliberate divergence from the legacy page (security audit M11, 2026-12-13): the legacy builder printed `meta.coverImage` into `<img src="...">`
+ * unvalidated, and the corpus case `cover-weird-chars` pinned exactly that (a value with a double quote that breaks out of the attribute). The builder now
+ * only accepts a real image data URL there and falls back to the default cover, so for this case the oracle's img tag is replaced by the default-cover one.
+ * Every other case (all valid inputs) stays byte-identical.
+ */
+const withKnownDivergence = (caseId: string, html: string): string =>
+  caseId === 'cover-weird-chars'
+    ? html.replace(/<img src="[^"]*" data-x="1" alt="CSPM Report Cover"/, () => `<img src="${corpus.defaultCoverDataUrl}" alt="CSPM Report Cover"`)
+    : html;
+
 const caseTests = (cases: CorpusCase[]) => {
   for (const c of cases) {
     describe(`builder output: ${c.id}`, () => {
@@ -56,8 +67,9 @@ const caseTests = (cases: CorpusCase[]) => {
           const html = buildCaseHtml(c, v);
           const ms = performance.now() - t0;
           if ('html' in expected) {
-            expect(describeDiff(html, expected.html)).toBe('identical');
-            expect(html).toBe(expected.html);
+            const want = withKnownDivergence(c.id, expected.html);
+            expect(describeDiff(html, want)).toBe('identical');
+            expect(html).toBe(want);
           } else {
             expect({ length: html.length, sha256: sha256(html) }).toEqual({ length: expected.length, sha256: expected.sha256 });
             // R10: a 3,000-finding build stays within 2 s (the legacy page took ~160 ms)
