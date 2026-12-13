@@ -47,11 +47,126 @@ including header/footer templates and page splitting for long findings.
 from __future__ import annotations
 
 import html
+import logging
+import os
+import re
+import subprocess
 import tempfile
+import threading
+import uuid
 from pathlib import Path
 from typing import Any, Dict
 
 from playwright.sync_api import sync_playwright, Error as PlaywrightError
+
+_log = logging.getLogger(__name__)
+
+# ── Hardening (security audit 2026-12-13: H1 renderer SSRF / file read, M6 render hang) ─────────────────────────────
+# Everything below is gated by PDF_HARDENED (default ON). PDF_HARDENED=0 restores the previous code path exactly
+# (page.goto(file://...), plain browser.new_page(), no deadline, no concurrency limit). The rendered PDF is identical
+# either way for the HTML the app itself builds (verified with frontend/scripts/check-phase7-pdf.py).
+#
+# H1: the report HTML is built in the browser and POSTed, so it is attacker-controlled. It is served to the page by a
+#     route handler from a fixed fake origin (no file:// access, never the disk) WITH a real Content-Security-Policy
+#     RESPONSE HEADER (round 2, N1: a header cannot be neutralised by markup the way a <meta> injected after the first
+#     `<head` match could be, e.g. inside a comment or <title>). The context aborts every other request except data:,
+#     closes every WebSocket (context.route does not cover them), and the dangerous tags are stripped (defense in
+#     depth) in a sandboxed Chromium where the host allows it. JavaScript stays enabled in the context only because
+#     Playwright's add_style_tag() hangs without it (verified on 1.60); the CSP (script-src 'none') and the tag
+#     stripping are what stop page scripts.
+# M6: a hard wall-clock deadline (browser killed) and a small concurrency limit so a few slow renders cannot freeze
+#     the app's worker threads.
+
+#: Hard limit for one whole render (seconds). The browser is killed when it is exceeded.
+RENDER_DEADLINE_S = 90
+#: Per-call default Playwright timeout (milliseconds) for navigation / load / locator waits.
+PAGE_DEFAULT_TIMEOUT_MS = 30000
+#: Maximum number of renders running at once; a caller waits up to SLOT_WAIT_S for a free slot (short on purpose: a
+#: saturated renderer answers 503 quickly instead of pinning a worker thread for a minute, round 2 N4).
+MAX_CONCURRENT_RENDERS = 2
+SLOT_WAIT_S = 5
+
+#: The report is "served" from this origin by a route handler (the `.invalid` TLD never resolves, RFC 2606: even a
+#: missed route would reach no real host).
+_DOC_URL = "https://pdf.invalid/report.html"
+
+_RENDER_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_RENDERS)
+
+#: The document CSP, sent as a response header only (a <meta> injected into the markup can be moved into a comment or <title> by
+#: hostile HTML and would also alter the document text, so none is injected): no network, no scripts, no frames, images / fonts only as data: URLs.
+_CSP = (
+    "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; "
+    "script-src 'none'; frame-src 'none'; connect-src 'none'; object-src 'none'; "
+    "base-uri 'none'; form-action 'none'"
+)
+
+
+def _document_headers() -> Dict[str, str]:
+    """Response headers of the report document. The CSP is a real header: markup cannot switch it off."""
+    return {"Content-Security-Policy": _CSP, "X-Content-Type-Options": "nosniff"}
+
+# Tags that can load or run something (opening and closing tag are both dropped; a linear scan, no backtracking over
+# element bodies). The client builder never emits any of them.
+_SINGLE_DANGEROUS_RE = re.compile(r"</?(script|iframe|object|embed|applet|frameset|frame|base|link)\b[^>]*>", re.I)
+_META_REFRESH_RE = re.compile(r"<meta\b[^>]*http-equiv\s*=\s*[\"']?\s*refresh[^>]*>", re.I)
+
+
+class PDFBusyError(RuntimeError):
+    """No render slot became free in time (the renderer is saturated)."""
+
+
+class PDFTimeoutError(RuntimeError):
+    """The render exceeded the hard deadline and the browser was killed."""
+
+
+def _hardened() -> bool:
+    """PDF_HARDENED (default on); read per call so the switch needs no restart in tests."""
+    return os.environ.get("PDF_HARDENED", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _sandbox_wanted() -> bool:
+    return os.environ.get("PDF_CHROMIUM_SANDBOX", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def neutralise_html(raw: str) -> str:
+    """Defense in depth (the CSP and the request filter are the real controls): drop <script>, <iframe>, <object>,
+    <embed>, <applet>, <frameset>, <frame>, <base>, <link> and <meta http-equiv=refresh>. Repeats until stable so a
+    nested construct such as `<scr<script>ipt>` cannot re-form a tag."""
+    for _ in range(10):
+        cleaned = _META_REFRESH_RE.sub("", _SINGLE_DANGEROUS_RE.sub("", raw))
+        if cleaned == raw:
+            break
+        raw = cleaned
+    return raw
+
+
+def _kill_browser(marker: str) -> None:
+    """Kill the Chromium started for one render, found by its unique `--cspm-render-id=<marker>` switch (Playwright's
+    sync API is bound to the thread that created it, so browser.close() cannot be called from the watchdog)."""
+    try:
+        if os.name == "nt":
+            script = (
+                "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*"
+                + marker + "*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+            )
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                           capture_output=True, timeout=30, check=False)
+        elif os.path.isdir("/proc"):
+            needle = marker.encode()
+            me = os.getpid()
+            for entry in os.listdir("/proc"):
+                if not entry.isdigit() or int(entry) == me:
+                    continue
+                try:
+                    with open(f"/proc/{entry}/cmdline", "rb") as fh:
+                        if needle in fh.read():
+                            os.kill(int(entry), 9)
+                except OSError:
+                    continue
+        else:
+            subprocess.run(["pkill", "-9", "-f", marker], capture_output=True, timeout=30, check=False)
+    except Exception as e:  # best effort: the worker also ends by itself at its own timeouts
+        _log.error("PDF render: failed to kill the browser (%s)", e)
 
 
 class PDFService:
@@ -265,6 +380,92 @@ class PDFService:
         """
         Render HTML content to PDF bytes using Playwright.
 
+        With PDF_HARDENED (default on) the render is limited to MAX_CONCURRENT_RENDERS at once (a caller waits up to
+        SLOT_WAIT_S, then gets PDFBusyError) and runs under a hard RENDER_DEADLINE_S deadline (the browser is killed,
+        PDFTimeoutError). PDF_HARDENED=0 renders exactly as before, in the calling thread, with no limits.
+
+        Raises:
+            RuntimeError: If PDF generation fails at any step (PDFBusyError / PDFTimeoutError are subclasses)
+        """
+        if not _hardened():
+            return self._render_pdf_impl(html_content, meta)
+
+        if not _RENDER_SLOTS.acquire(timeout=SLOT_WAIT_S):
+            raise PDFBusyError(f"PDF renderer is busy ({MAX_CONCURRENT_RENDERS} renders in progress); try again shortly")
+        try:
+            marker = uuid.uuid4().hex
+            outcome: Dict[str, Any] = {}
+
+            def _work() -> None:
+                try:
+                    outcome["pdf"] = self._render_pdf_impl(html_content, meta, marker)
+                except BaseException as e:  # handed back to the caller thread
+                    outcome["error"] = e
+
+            worker = threading.Thread(target=_work, name="pdf-render", daemon=True)
+            worker.start()
+            worker.join(RENDER_DEADLINE_S)
+            if worker.is_alive():
+                _log.error("PDF render exceeded %s s; killing the browser", RENDER_DEADLINE_S)
+                _kill_browser(marker)
+                worker.join(15)
+                raise PDFTimeoutError(f"PDF rendering exceeded the {RENDER_DEADLINE_S} s limit")
+            if "error" in outcome:
+                raise outcome["error"]
+            return outcome["pdf"]
+        finally:
+            _RENDER_SLOTS.release()
+
+    def _on_blocked_request(self, url: str) -> None:
+        """A network request the hardened renderer refused (the report HTML never makes any; seen = hostile HTML)."""
+        _log.warning("PDF render: blocked a non-data request: %.200r", url)
+
+    def _launch_browser(self, p: Any, marker: str | None):
+        """Launch Chromium. Hardened: sandbox on (PDF_CHROMIUM_SANDBOX, default 1) with a logged fallback to no sandbox
+        when the host cannot provide one (typically a container without user namespaces)."""
+        if marker is None:
+            return p.chromium.launch()
+        args = [f"--cspm-render-id={marker}"]
+        if _sandbox_wanted():
+            try:
+                return p.chromium.launch(chromium_sandbox=True, args=args)
+            except PlaywrightError as e:
+                _log.warning("PDF render: Chromium sandbox unavailable, launching without it (%.300s)", e)
+        return p.chromium.launch(chromium_sandbox=False, args=args)
+
+    def _block_websockets(self, context: Any) -> None:
+        """context.route() does not see WebSockets. A route_web_socket handler that never calls connect_to_server()
+        keeps the page's socket a local mock: nothing is sent to any server. (Calling ws.close() inside the handler
+        deadlocks Playwright's sync dispatcher, verified on 1.60, so the mock is simply left unconnected.)"""
+        context.route_web_socket("**", lambda ws: self._on_blocked_request(ws.url))
+
+    def _open_hardened_page(self, browser: Any, document_html: str):
+        """A page in a context that serves `document_html` (with the CSP response header) from the fake origin
+        `_DOC_URL`, aborts every other request except data: / about: (no file://, no network) and closes WebSockets."""
+        context = browser.new_context(java_script_enabled=True, service_workers="block", accept_downloads=False)
+        body = document_html.encode("utf-8")
+
+        def _route(route: Any) -> None:
+            url = route.request.url
+            if url == _DOC_URL:
+                route.fulfill(status=200, headers=_document_headers(), content_type="text/html; charset=utf-8", body=body)
+                return
+            if url.startswith(("data:", "about:")):
+                route.continue_()
+                return
+            self._on_blocked_request(url)
+            route.abort()
+
+        context.route("**/*", _route)
+        self._block_websockets(context)
+        page = context.new_page()
+        page.set_default_timeout(PAGE_DEFAULT_TIMEOUT_MS)
+        return page
+
+    def _render_pdf_impl(self, html_content: str, meta: Dict[str, Any], marker: str | None = None) -> bytes:
+        """
+        Render HTML content to PDF bytes using Playwright.
+
         This method:
         1. Writes HTML to a temporary file
         2. Launches a Chromium browser instance
@@ -283,15 +484,20 @@ class PDFService:
             RuntimeError: If PDF generation fails at any step
         """
         browser = None
+        hardened = marker is not None
         try:
             with tempfile.TemporaryDirectory() as tmpdir:
                 html_path = Path(tmpdir) / "report.html"
                 pdf_path = Path(tmpdir) / "report.pdf"
 
-                try:
-                    html_path.write_text(html_content, encoding="utf-8")
-                except Exception as e:
-                    raise RuntimeError(f"Failed to write HTML file: {e}")
+                if hardened:
+                    # never touches the disk: served to the page by the context's route handler (see _open_hardened_page)
+                    safe_html = neutralise_html(html_content)
+                else:
+                    try:
+                        html_path.write_text(html_content, encoding="utf-8")
+                    except Exception as e:
+                        raise RuntimeError(f"Failed to write HTML file: {e}")
 
                 header = self._build_header(meta)
                 footer = self._build_footer(meta)
@@ -299,7 +505,7 @@ class PDFService:
                 try:
                     with sync_playwright() as p:
                         try:
-                            browser = p.chromium.launch()
+                            browser = self._launch_browser(p, marker)
                         except PlaywrightError as e:
                             raise RuntimeError(
                                 f"Failed to launch Chromium browser. "
@@ -309,12 +515,15 @@ class PDFService:
                             raise RuntimeError(f"Browser launch failed: {e}")
 
                         try:
-                            page = browser.new_page()
+                            page = self._open_hardened_page(browser, safe_html) if hardened else browser.new_page()
                             # A4 viewport at 96 DPI: 794 x 1123 px.
                             # Set viewport to printable A4 width (after 10mm left/right margins)
                             # so measurements match PDF.
                             page.set_viewport_size({"width": 720, "height": 900})
-                            page.goto(html_path.as_uri(), wait_until="load", timeout=30000)
+                            if hardened:
+                                page.goto(_DOC_URL, wait_until="load", timeout=PAGE_DEFAULT_TIMEOUT_MS)
+                            else:
+                                page.goto(html_path.as_uri(), wait_until="load", timeout=30000)
                             # Force print media so @media print rules apply
                             page.emulate_media(media="print")
                             page.add_style_tag(content=self.CLEAN_PRINT_CSS)
