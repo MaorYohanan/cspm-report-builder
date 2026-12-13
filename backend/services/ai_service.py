@@ -709,13 +709,32 @@ class GeminiService:
         "- Example response: [{\"pairIndex\": 0, \"similarity\": 0.92}, {\"pairIndex\": 1, \"similarity\": 0.15}]"
     )
 
+    # Hard cap on candidate pairs analysed per request (audit M9): 2000 pairs / 20 per call = at most 100 Gemini calls.
+    MAX_DUPLICATE_PAIRS = 2000
+
+    @staticmethod
+    def count_duplicate_candidate_pairs(findings: list, limit_per_category: int | None = None) -> int:
+        """How many same-category pairs detect_duplicate_findings would build (before any max_pairs cut)."""
+        counts: dict[str, int] = {}
+        for f in findings or []:
+            if isinstance(f, dict):
+                cat = str(f.get("category", "")).strip() or "Uncategorized"
+                counts[cat] = counts.get(cat, 0) + 1
+        total = 0
+        for n in counts.values():
+            if limit_per_category:
+                n = min(n, limit_per_category)
+            total += n * (n - 1) // 2
+        return total
+
     def detect_duplicate_findings(
         self,
         findings: list[dict],
         limit_per_category: int | None = None,
         model: str | None = None,
         temperature: float = 0.2,
-        batch_size: int = 20
+        batch_size: int = 20,
+        max_pairs: int | None = None,
     ) -> tuple[list[dict], list[str]]:
         """
         Detect duplicate findings using AI-powered similarity analysis.
@@ -729,6 +748,7 @@ class GeminiService:
             model: Preferred model. Falls back on 429.
             temperature: Sampling temperature (lower = more deterministic)
             batch_size: Number of pairs to send per API call (default 20)
+            max_pairs: Optional hard cap on the pairs analysed; the first ``max_pairs`` are processed, the rest dropped
 
         Returns:
             Tuple of (pairs, warnings) where:
@@ -777,6 +797,10 @@ class GeminiService:
         if not all_pairs:
             # No pairs to analyze
             return [], warnings
+
+        if max_pairs is not None and len(all_pairs) > max_pairs:
+            warnings.append(f"Analysis truncated to the first {max_pairs} of {len(all_pairs)} candidate pairs")
+            all_pairs = all_pairs[:max_pairs]
 
         # Process pairs in batches
         result_pairs: list[dict] = []

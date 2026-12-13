@@ -28,6 +28,12 @@ _log = logging.getLogger(__name__)
 # Retries of one page when Wiz answers with its generic "internal error" (see fetch_all_findings_paginated).
 _INTERNAL_ERROR_RETRIES = 3
 _MIN_RETRY_PAGE_SIZE = 25
+# Safety cap on pages fetched for ONE query type (500 pages x 500 rows = 250k rows).
+MAX_PAGES_PER_FETCH = 500
+
+
+class WizFilterRejectedError(RuntimeError):
+    """Wiz answered HTTP 400 to a filtered query. Never retried unfiltered (that would widen the data scope)."""
 
 from backend.graphql.queries import (
     CLOUD_ACCOUNTS_QUERY,
@@ -40,6 +46,86 @@ from backend.graphql.queries import (
     QUERY_TYPE_MAP,
     VULN_FINDINGS_QUERY,
 )
+
+
+_NAME_RE = re.compile(r"[_A-Za-z][_0-9A-Za-z]*")
+_FORBIDDEN_TOP_LEVEL = {"mutation", "subscription"}
+_FORBIDDEN_ANYWHERE = {"__schema", "__type"}
+# Rejected anywhere in a query (also inside comments/strings): NUL and every other C0 control except tab / LF / CR (this
+# covers VT and FF), plus the Unicode line separators U+2028 / U+2029 / U+0085, which some parsers treat as line ends and
+# so could end a comment differently from the lexer above (N11).
+_BAD_QUERY_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\u0085\u2028\u2029]")
+
+
+def check_readonly_graphql(query: Any) -> Optional[str]:
+    """Return None when ``query`` looks like a plain read-only query, else a short reason (audit H2).
+
+    graphql-core is not a dependency, so this is a lexer-level check that follows the GraphQL lexical grammar:
+    comments end at \\n, \\r\\n or a bare \\r; string literals and block strings (triple quotes) are skipped, so a
+    keyword hidden in a string or comment is neither a false positive nor a bypass. Rejected: a non-string query, an
+    unterminated string, unbalanced braces, an operation keyword ``mutation`` / ``subscription`` at the top level
+    (braces/parentheses depth 0, case-insensitive: stricter than the spec), and introspection (``__schema`` / ``__type``).
+    ``subscription`` as a FIELD name inside a selection set (a real Wiz field) is allowed.
+    """
+    if not isinstance(query, str):
+        return "query must be a string"
+    if _BAD_QUERY_CHARS.search(query):
+        return "invalid character in query"
+    i, n = 0, len(query)
+    depth = 0  # braces + parentheses + brackets
+    while i < n:
+        ch = query[i]
+        if ch == "#":
+            while i < n and query[i] not in "\n\r":
+                i += 1
+            continue
+        if ch == '"':
+            if query.startswith('"""', i):
+                i += 3
+                while True:
+                    j = query.find('"""', i)
+                    if j == -1:
+                        return "unterminated block string"
+                    # an escaped triple quote (\""") does not close the block string
+                    if j > 0 and query[j - 1] == "\\":
+                        i = j + 3
+                        continue
+                    i = j + 3
+                    break
+                continue
+            i += 1
+            while i < n and query[i] != '"':
+                if query[i] in "\n\r":
+                    return "unterminated string"
+                i += 2 if query[i] == "\\" else 1
+            if i >= n:
+                return "unterminated string"
+            i += 1
+            continue
+        if ch in "{([":
+            depth += 1
+            i += 1
+            continue
+        if ch in "})]":
+            depth -= 1
+            if depth < 0:
+                return "unbalanced brackets"
+            i += 1
+            continue
+        m = _NAME_RE.match(query, i)
+        if m:
+            name = m.group(0)
+            low = name.lower()
+            if low in _FORBIDDEN_ANYWHERE:
+                return "introspection is not allowed"
+            if depth == 0 and low in _FORBIDDEN_TOP_LEVEL:
+                return f"{low} operations are not allowed"
+            i = m.end()
+            continue
+        i += 1
+    if depth != 0:
+        return "unbalanced brackets"
+    return None
 
 
 class WizService:
@@ -296,6 +382,8 @@ class WizService:
 
         Raises:
             ValueError: If query_type is not recognized
+            WizFilterRejectedError: Wiz answered HTTP 400 to the filtered query (fail closed, no unfiltered retry)
+            RuntimeError: GraphQL error, or more than MAX_PAGES_PER_FETCH pages
         """
         if query_type not in QUERY_TYPE_MAP:
             raise ValueError(f"Unknown query type: {query_type}")
@@ -304,13 +392,18 @@ class WizService:
         all_nodes: List[Dict[str, Any]] = []
         after: Optional[str] = None
 
-        _filter_rejected = False
         _internal_error_retries = 0
+        pages_fetched = 0
         while True:
+            pages_fetched += 1
+            if pages_fetched > MAX_PAGES_PER_FETCH:
+                # Safety cap: a cursor loop or a runaway tenant must not hold a worker (and RAM) forever.
+                _log.error("Wiz fetch for '%s' stopped after %d pages", query_type, MAX_PAGES_PER_FETCH)
+                raise RuntimeError(f"Wiz fetch for '{query_type}' exceeded {MAX_PAGES_PER_FETCH} pages")
             variables: Dict[str, Any] = {"first": min(page_size, 500)}
             if after:
                 variables["after"] = after
-            if filters and not _filter_rejected:
+            if filters:
                 variables["filterBy"] = filters
 
             try:
@@ -322,35 +415,14 @@ class WizService:
                     err_body = http_err.read().decode("utf-8", errors="replace")
                 except Exception:
                     err_body = "<unreadable>"
-                if filters and not _filter_rejected:
-                    # Filter schema rejected — retry without filters from the start.
-                    # Discard any pages already fetched under the filtered run to avoid
-                    # (a) duplicating page-1 rows and (b) returning a silently mixed
-                    # filtered/unfiltered dataset.
-                    _log.warning(
-                        "Wiz 400 for '%s' with filters; dropping filters and "
-                        "restarting pagination from page 1. %d nodes from filtered "
-                        "pass discarded. err=%s",
-                        query_type, len(all_nodes), err_body[:200],
-                    )
-                    _filter_rejected = True
-                    after = None
-                    all_nodes = []
-                    try:
-                        result = self._graphql(query, {"first": min(page_size, 500)})
-                    except urllib.error.HTTPError as bare_err:
-                        try:
-                            bare_body = bare_err.read().decode("utf-8", errors="replace")
-                        except Exception:
-                            bare_body = err_body
-                        raise RuntimeError(
-                            f"Wiz 400 for '{query_type}' (query invalid): {bare_body[:400]}"
-                        ) from bare_err
-                else:
-                    # No filters and still 400 — query type unsupported or field names wrong
-                    raise RuntimeError(
-                        f"Wiz 400 for '{query_type}' (no filter): {err_body[:400]}"
-                    ) from http_err
+                # The body stays in the server log only; it is never put in the exception that reaches a client.
+                _log.warning("Wiz 400 for '%s' (filters=%s): %s", query_type, bool(filters), err_body[:400])
+                if filters:
+                    # FAIL CLOSED (audit M8): never retry without the filters, that would import the whole
+                    # tenant's findings as if they belonged to the chosen subscription/project.
+                    raise WizFilterRejectedError(f"Wiz rejected the filter for {query_type}") from http_err
+                # No filters and still 400: the query type is unsupported or a field name is wrong.
+                raise RuntimeError(f"Wiz 400 for '{query_type}' (no filter)") from http_err
 
             if "errors" in result:
                 errors = result["errors"] or []

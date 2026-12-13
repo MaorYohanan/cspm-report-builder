@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import re
+import time
 import unicodedata
 import uuid
 import zipfile
@@ -24,9 +26,11 @@ import json as _json
 from flask import Blueprint, Response, jsonify, render_template, request, send_file
 from markupsafe import Markup
 
-from backend.services.pdf_service import PDFService
+from backend.services.pdf_service import PDFBusyError, PDFService
 from backend.services.xlsx_service import build_findings_xlsx
 from backend.services.auth_service import require_role
+from backend.services.input_validation import meta_problem, sanitize_evidence
+from backend.services.retention import cleanup_days, max_total_bytes
 from backend.utils import drop_acknowledged_findings
 
 _log = logging.getLogger(__name__)
@@ -39,6 +43,87 @@ pdf_service = PDFService()
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 OUTPUT_DIR = BASE_DIR / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+# Retention of the PDF copies kept in output/ (audit M12; Cloud Run's filesystem is RAM): after every write keep the
+# newest OUTPUT_MAX_FILES files, at most OUTPUT_MAX_TOTAL_MB (env, default 1024) in total (oldest go first), and drop
+# anything older than CLEANUP_DAYS (env, default 30, same reader as the startup cleanup; 0 = no age rule).
+# The Library "Outputs" tab lists what is left.
+OUTPUT_MAX_FILES = 200
+OUTPUT_DEFAULT_MAX_TOTAL_MB = 1024
+_STALE_TMP_SECONDS = 3600
+
+
+def _write_output_atomic(directory: Path, name: str, data: bytes) -> Path:
+    """Write ``data`` to ``directory/name`` via a temp file + os.replace (a reader never sees a half-written PDF)."""
+    final = directory / name
+    tmp = directory / f".tmp_{uuid.uuid4().hex}.pdf"
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, final)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    return final
+
+
+def enforce_output_retention(directory: Path, keep: Path | None = None, now: float | None = None) -> int:
+    """Delete files older than CLEANUP_DAYS (0 = no age rule), then the oldest beyond the newest OUTPUT_MAX_FILES, then the
+    oldest until the total is within OUTPUT_MAX_TOTAL_MB. ``keep`` is never deleted. Dot-files (``.gitkeep``) are left alone
+    except stale ``.tmp_*`` leftovers. Best effort: never raises. Returns the number of files removed."""
+    removed = 0
+    now = time.time() if now is None else now
+    try:
+        entries = []  # (mtime, size, path)
+        for f in directory.iterdir():
+            try:
+                if not f.is_file():
+                    continue
+                st = f.stat()
+            except OSError:
+                continue
+            if f.name.startswith("."):
+                if f.name.startswith(".tmp_") and now - st.st_mtime > _STALE_TMP_SECONDS:
+                    try:
+                        f.unlink()
+                        removed += 1
+                    except OSError:
+                        pass
+                continue
+            entries.append((st.st_mtime, st.st_size, f))
+        entries.sort(key=lambda e: e[0], reverse=True)  # newest first
+        days = cleanup_days()
+        max_age = days * 86400 if days > 0 else None
+        survivors = []
+        for index, (mtime, size, f) in enumerate(entries):
+            is_keep = keep is not None and f == keep
+            if not is_keep and (index >= OUTPUT_MAX_FILES or (max_age is not None and now - mtime > max_age)):
+                try:
+                    f.unlink()
+                    removed += 1
+                except OSError:
+                    _log.warning("Could not delete old output file %s", f.name)
+                    survivors.append((mtime, size, f))
+            else:
+                survivors.append((mtime, size, f))
+        total = sum(size for _, size, _ in survivors)
+        cap = max_total_bytes("OUTPUT_MAX_TOTAL_MB", OUTPUT_DEFAULT_MAX_TOTAL_MB)
+        for mtime, size, f in reversed(survivors):  # oldest first
+            if total <= cap:
+                break
+            if keep is not None and f == keep:
+                continue
+            try:
+                f.unlink()
+                removed += 1
+                total -= size
+            except OSError:
+                _log.warning("Could not delete output file %s (size cap)", f.name)
+    except Exception:  # noqa: BLE001 - retention must never fail a render
+        _log.exception("Output retention failed")
+    return removed
 
 
 def _slug(s: str) -> str:
@@ -93,14 +178,19 @@ def api_render_pdf():
     Accept JSON body with { html: "<full report html>", meta: {...} }
     Return the rendered PDF file.
     """
-    data = request.get_json(force=True, silent=True)
+    data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Request body must be a JSON object"}), 400
     html_content = data.get("html", "")
-    meta = data.get("meta", {})
+    meta = data.get("meta")
+    if meta is None:
+        meta = {}
 
-    if not html_content:
+    if not html_content or not isinstance(html_content, str):
         return jsonify({"error": "Missing 'html' field"}), 400
+    problem = meta_problem(meta)
+    if problem:
+        return jsonify({"error": problem}), 400
     if len(html_content) > 20 * 1024 * 1024:
         return jsonify({"error": "HTML content too large (max 20 MB)"}), 413
 
@@ -122,18 +212,24 @@ def api_render_pdf():
 
     try:
         pdf_bytes = pdf_service.render_pdf(html_content, meta)
+    except PDFBusyError:
+        return jsonify({"error": "PDF renderer is busy, try again in a minute"}), 503
     except Exception as e:
         _log.error("PDF rendering failed: %s", e, exc_info=True)
         return jsonify({"error": "PDF rendering failed"}), 500
 
-    # Also save to output/
+    # Also keep a copy in output/ (atomic write, then retention). The response is streamed from memory, so a
+    # retention sweep can never remove the file a download is reading.
     out_name = f"cspm_report_{uuid.uuid4().hex[:8]}.pdf"
-    out_path = OUTPUT_DIR / out_name
-    out_path.write_bytes(pdf_bytes)
+    try:
+        out_path = _write_output_atomic(OUTPUT_DIR, out_name, pdf_bytes)
+        enforce_output_retention(OUTPUT_DIR, keep=out_path)
+    except OSError:
+        _log.exception("Could not store the PDF copy in output/")
 
     filename = _build_pdf_filename(meta)
     return send_file(
-        out_path,
+        io.BytesIO(pdf_bytes),
         mimetype="application/pdf",
         as_attachment=True,
         download_name=filename,
@@ -201,12 +297,21 @@ def api_export_html():
     if not isinstance(snapshot, dict):
         return jsonify({"error": "Request body must be a JSON object"}), 400
 
+    # Validate meta BEFORE rendering: an object whose text fields are strings (audit L8).
+    meta = snapshot.get("meta")
+    if meta is None:
+        meta = {}
+    problem = meta_problem(meta)
+    if problem:
+        return jsonify({"error": problem}), 400
+
     # BL-23 defence in depth: acknowledged findings are hidden from customer-facing output.
     if isinstance(snapshot.get("findings"), list):
         snapshot["findings"] = drop_acknowledged_findings(snapshot["findings"])
+        # Evidence is images only: anything but a png/jpeg/gif/webp base64 data URL is dropped (audit L10).
+        sanitize_evidence(snapshot["findings"])
 
     # Derive a YYYY-MM-DD date string for the download filename.
-    meta = snapshot.get("meta") or {}
     raw_date = (meta.get("reportDate") or "").strip()
     date_str = ""
     try:
@@ -311,7 +416,14 @@ def api_export_zip():
     if not html_content:
         return jsonify({"error": "Missing or empty 'html' field"}), 400
 
-    meta = data.get("meta") or {}
+    if not isinstance(html_content, str):
+        return jsonify({"error": "'html' must be a string"}), 400
+    meta = data.get("meta")
+    if meta is None:
+        meta = {}
+    problem = meta_problem(meta)
+    if problem:
+        return jsonify({"error": problem}), 400
     findings = data.get("findings")
     if not isinstance(findings, list):
         findings = []
@@ -321,6 +433,8 @@ def api_export_zip():
     # Render PDF
     try:
         pdf_bytes = pdf_service.render_pdf(html_content, meta)
+    except PDFBusyError:
+        return jsonify({"error": "PDF renderer is busy, try again in a minute"}), 503
     except Exception as e:
         _log.error("ZIP export: PDF rendering failed: %s", e, exc_info=True)
         return jsonify({"error": "PDF rendering failed"}), 500

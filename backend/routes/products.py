@@ -14,6 +14,8 @@ from backend.models import Finding, Product, ProductMemoryEntry, ReportSnapshot
 from backend.scan_state import scan_jobs as _scan_jobs, scan_jobs_lock as _scan_jobs_lock
 from backend.services.audit_service import record_event
 from backend.services.auth_service import require_role
+from backend.services import rate_limit as _rate_limit
+from backend.services.input_validation import clean_severity, sanitize_evidence
 
 _log = logging.getLogger(__name__)
 products_bp = Blueprint("products", __name__)
@@ -44,12 +46,14 @@ def _exception_kind(exc):
 # Pure helpers (unchanged — also imported directly by tests)
 # ---------------------------------------------------------------------------
 
-def _safe_param(value: str) -> str:
-    """Strip path-traversal sequences and dangerous characters."""
-    value = value.translate({0: None})
-    value = value.replace("/", "").replace("\\", "")
-    value = value.replace("..", "")
-    return value.strip()
+def _safe_param(value: str) -> str | None:
+    """Return the stripped value, or None when it holds a path separator, '..' or a NUL (audit DATA-12: reject, never
+    rewrite, so ``a/../b`` can no longer silently turn into another product's id). Callers answer 400 on a falsy result."""
+    if not isinstance(value, str):
+        return None
+    if "\x00" in value or "/" in value or "\\" in value or ".." in value:
+        return None
+    return value.strip() or None
 
 
 def _valid_version_str(ver: str) -> bool:
@@ -555,7 +559,9 @@ def save_version(product_id: str):
     if len(raw_body) > 50 * 1024 * 1024:
         return jsonify({"error": "Snapshot too large"}), 413
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Request body must be a JSON object"}), 400
 
     for field in ("type", "notes", "snapshot"):
         if field not in data:
@@ -576,11 +582,16 @@ def save_version(product_id: str):
     if not isinstance(snapshot, dict):
         return jsonify({"error": "snapshot: must be an object"}), 400
 
-    if isinstance(notes, str) and _contains_traversal(notes):
+    # notes: text only. Anything else is ignored (stored as empty), a long text is cut.
+    if not isinstance(notes, str):
+        notes = ""
+    if _contains_traversal(notes):
         return jsonify({"error": "Invalid field value: notes"}), 400
-
-    if isinstance(notes, str) and len(notes) > _MAX_REASON_LEN:
+    if len(notes) > _MAX_REASON_LEN:
         notes = notes[:_MAX_REASON_LEN]
+
+    if not isinstance(snapshot.get("findings", []), list):
+        return jsonify({"error": "snapshot.findings: must be a list"}), 400
 
     latest = _latest_snapshot(safe_id, environment)
     latest_status = latest.status if latest else None
@@ -598,16 +609,24 @@ def save_version(product_id: str):
     risk_score = _compute_risk_score(snapshot)
     now = datetime.now(UTC)
 
+    # report_version is String(20): a non-text or over-long value falls back to / is cut to fit.
     report_version = "1.0"
     if isinstance(snapshot.get("meta"), dict):
-        report_version = str(snapshot["meta"].get("reportVersion", "1.0"))
+        rv = snapshot["meta"].get("reportVersion", "1.0")
+        report_version = (rv.strip()[:20] if isinstance(rv, str) else "") or "1.0"
 
     findings_list = snapshot.get("findings", [])
-    snapshot_data = {k: v for k, v in snapshot.items() if k != "findings"}
+    # Evidence is images only: anything that is not a png/jpeg/gif/webp base64 data URL is dropped (audit L10).
+    sanitize_evidence(findings_list)
+    # Top-level keys starting with "_" are server bookkeeping (_scan_status, ...): never accepted from a client (audit L9).
+    snapshot_data = {k: v for k, v in snapshot.items() if k != "findings" and not str(k).startswith("_")}
 
     if version_type == "draft" and latest is not None:
         # Overwrite the existing draft snapshot
         snap = latest
+        # Server-owned "_" keys (_scan_status, ...) of the existing draft survive the overwrite; the client's own are dropped above.
+        existing = snap.snapshot_data if isinstance(snap.snapshot_data, dict) else {}
+        snapshot_data.update({k: v for k, v in existing.items() if str(k).startswith("_")})
         snap.version_notes = notes
         snap.risk_score = risk_score
         snap.saved_at = now
@@ -620,7 +639,7 @@ def save_version(product_id: str):
                 exc = fd.get("exception")
                 db.session.add(Finding(
                     snapshot_id=snap.id,
-                    severity=str(fd.get("severity", "")).lower() or None,
+                    severity=clean_severity(fd.get("severity")),
                     exception_active=bool(isinstance(exc, dict) and exc.get("active")),
                     exception_kind=_exception_kind(exc),
                     finding_data=fd,
@@ -646,7 +665,7 @@ def save_version(product_id: str):
                 exc = fd.get("exception")
                 db.session.add(Finding(
                     snapshot_id=snap.id,
-                    severity=str(fd.get("severity", "")).lower() or None,
+                    severity=clean_severity(fd.get("severity")),
                     exception_active=bool(isinstance(exc, dict) and exc.get("active")),
                     exception_kind=_exception_kind(exc),
                     finding_data=fd,
@@ -754,6 +773,23 @@ def delete_version(product_id: str, ver: str):
     return jsonify(summary), 200
 
 
+_MAX_SCAN_AGE_SECONDS = 600  # 10 minutes: an interrupted scan leaves a stale "fetching" marker
+
+
+def _snapshot_scan_active(snap: ReportSnapshot) -> bool:
+    """True while a background scan is writing into ``snap``: an in-memory job in state "fetching" for that snapshot, or
+    (multi-worker fallback) a persisted ``_scan_status == "fetching"`` whose snapshot was saved less than 10 minutes ago."""
+    with _scan_jobs_lock:
+        job = _scan_jobs.get(snap.id)
+        if job is not None and job.get("status") == "fetching":
+            return True
+    if (snap.snapshot_data or {}).get("_scan_status") == "fetching" and snap.saved_at is not None:
+        saved_at = snap.saved_at if snap.saved_at.tzinfo else snap.saved_at.replace(tzinfo=UTC)
+        if (datetime.now(UTC) - saved_at).total_seconds() < _MAX_SCAN_AGE_SECONDS:
+            return True
+    return False
+
+
 @products_bp.route("/api/products/<product_id>/versions/<ver>/publish", methods=["POST"])
 @require_role("editor")
 def publish_version(product_id: str, ver: str):
@@ -773,6 +809,10 @@ def publish_version(product_id: str, ver: str):
 
     if snap.status == "published":
         return jsonify({"error": "Version already published"}), 409
+
+    # A running scan would keep writing findings into the snapshot being frozen (audit M10).
+    if _snapshot_scan_active(snap):
+        return jsonify({"error": "A scan is still running"}), 409
 
     snap.status = "published"
     snap.published_at = datetime.now(UTC)
@@ -977,30 +1017,39 @@ def upsert_memory_entry(product_id: str):
     if count >= _MAX_MEMORY_ENTRIES:
         return jsonify({"error": "Memory limit reached"}), 429
 
-    existing = ProductMemoryEntry.query.filter_by(
-        product_id=safe_id,
-        subscription=subscription.lower().strip(),
-        title=title.lower().strip(),
-    ).first()
-
+    sub_norm = subscription.lower().strip()
+    title_norm = title.lower().strip()
     changed = True
-    if existing:
-        changed = existing.reason != reason or existing.source != source
-        existing.reason = reason
-        existing.source = source
-        if rule_key is not None:
-            existing.rule_key = rule_key
-    else:
-        db.session.add(ProductMemoryEntry(
-            product_id=safe_id,
-            subscription=subscription.lower().strip(),
-            title=title.lower().strip(),
-            reason=reason,
-            source=source,
-            rule_key=rule_key,
-        ))
-
-    db.session.commit()
+    # Two attempts: a concurrent insert of the same (product, subscription, title) makes the first commit fail on the
+    # unique constraint; the retry then finds the row and updates it instead (audit DATA-13).
+    for attempt in (1, 2):
+        existing = ProductMemoryEntry.query.filter_by(
+            product_id=safe_id, subscription=sub_norm, title=title_norm,
+        ).first()
+        changed = True
+        if existing:
+            changed = existing.reason != reason or existing.source != source
+            existing.reason = reason
+            existing.source = source
+            if rule_key is not None:
+                existing.rule_key = rule_key
+        else:
+            db.session.add(ProductMemoryEntry(
+                product_id=safe_id,
+                subscription=sub_norm,
+                title=title_norm,
+                reason=reason,
+                source=source,
+                rule_key=rule_key,
+            ))
+        try:
+            db.session.commit()
+            break
+        except IntegrityError:
+            db.session.rollback()
+            if attempt == 2:
+                _log.exception("Memory upsert kept failing for product %s", safe_id)
+                return jsonify({"error": "Internal error"}), 500
     if changed:  # BL-16: idempotent re-sends of the same entry are not new actions
         record_event(
             _MEMORY_AUDIT_ACTIONS[source], "finding", title.strip(), product_id=safe_id,
@@ -1115,7 +1164,7 @@ def delete_memory_entry(product_id: str):
 # ---------------------------------------------------------------------------
 
 @products_bp.route("/api/products/<product_id>/findings/detect-duplicates", methods=["GET"])
-@require_role("viewer")
+@require_role("editor")
 def detect_duplicate_findings(product_id: str):
     """Detect duplicate findings using AI-powered similarity analysis."""
     safe_id = _safe_param(product_id)
@@ -1207,16 +1256,30 @@ def detect_duplicate_findings(product_id: str):
 
     try:
         gemini = get_gemini_service()
-    except RuntimeError as e:
-        return jsonify({"error": str(e)}), 501
+    except RuntimeError:
+        # "Gemini API key not configured": a fixed text, but anything else raised here stays in the log.
+        _log.warning("Duplicate detection: Gemini service unavailable", exc_info=True)
+        return jsonify({"error": "AI assist not configured"}), 501
+
+    # Per user, 5 per 10 minutes: one request can fan out to ~100 Gemini calls (audit M9). Counted only when AI work will start.
+    if not _rate_limit.duplicate_detection.allow(_rate_limit.user_key()):
+        return _rate_limit.too_many_ai_requests()
 
     # Call duplicate detection service
     try:
         limit = 150 if confirmed and categories_over_limit else None
+        # Hard cap on the AI work of one request (audit M9): at most MAX_DUPLICATE_PAIRS candidate pairs
+        # (about 100 Gemini calls); the first ones are analysed and `truncated` tells the client.
+        from backend.services.ai_service import GeminiService
+
+        max_pairs = GeminiService.MAX_DUPLICATE_PAIRS
+        candidate_pairs = GeminiService.count_duplicate_candidate_pairs(findings, limit)
+        truncated = candidate_pairs > max_pairs
         pairs, warnings = gemini.detect_duplicate_findings(
             findings=findings,
             limit_per_category=limit,
-            temperature=0.2
+            temperature=0.2,
+            max_pairs=max_pairs,
         )
 
         # Enrich pairs with full finding objects
@@ -1239,15 +1302,17 @@ def detect_duplicate_findings(product_id: str):
                     "similarity": pair.get("similarity")
                 })
 
-        return jsonify({
-            "pairs": enriched_pairs,
-            "warnings": warnings
-        }), 200
+        body = {"pairs": enriched_pairs, "warnings": warnings}
+        if truncated:
+            body["truncated"] = True
+        return jsonify(body), 200
 
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+    except ValueError:
+        _log.warning("Duplicate detection rejected its input", exc_info=True)
+        return jsonify({"error": "Invalid input for duplicate detection"}), 400
     except RuntimeError as e:
-        return jsonify({"error": str(e)}), 502
+        _log.error("Duplicate detection AI call failed: %s", str(e)[:500])
+        return jsonify({"error": "AI request failed"}), 502
     except Exception:
         _log.exception("Unexpected error in detect_duplicate_findings")
         return jsonify({"error": "Internal error"}), 502

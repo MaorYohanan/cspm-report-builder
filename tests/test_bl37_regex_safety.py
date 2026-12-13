@@ -59,11 +59,39 @@ def test_validator_fails_closed_without_parser(monkeypatch):
     assert ExcludeMatcher([R("title", "regex", "abc", rid=4)]).skipped_ids == [4]
 
 
-def test_matched_text_cap_is_1024():
-    assert MAX_MATCH_TEXT == 1024
+def test_matched_text_cap_is_512():
+    assert MAX_MATCH_TEXT == 512
     m = ExcludeMatcher([R("title", "regex", r"x$")])
-    assert m.matches_values("a" * 1023 + "x", "c")
-    assert not m.matches_values("a" * 1024 + "x", "c")  # tail beyond the cap is not scanned
+    assert m.matches_values("a" * 511 + "x", "c")
+    assert not m.matches_values("a" * 512 + "x", "c")  # tail beyond the cap is not scanned
+
+
+def test_worst_case_regex_on_max_length_text_is_fast():
+    """Audit DATA-11: the allowed worst case (3 wide repeats, anchored, no match) is cubic; at the cap it must stay < 0.3 s.
+
+    0.3 s is the budget for a normal machine (about 0.15 s idle). On a busy box the absolute number can double, so the test
+    also accepts a run that is in cubic proportion to the same regex on 400 chars measured right beside it (expected
+    ratio (512/400)^3 = 2.1; the budget allows 3.5). The old 1024-char cap would be ~17x the reference: it fails both ways.
+    Best of five runs, CPU time."""
+    import re
+
+    pattern = r"^.*a.*a.*b"
+    assert regex_error(pattern) is None  # this pattern is accepted, so the cap is what bounds it
+    m = ExcludeMatcher([R("title", "regex", pattern)])
+    text = "a" * (MAX_MATCH_TEXT * 2)  # longer than the cap on purpose: the cap must cut it
+
+    rx = re.compile(pattern, re.ASCII | re.IGNORECASE)
+    ref = min(_cpu_time(lambda: rx.search("a" * 400)) for _ in range(5))
+    best = min(_cpu_time(lambda: m.matches_values(text, "c")) for _ in range(5))
+    assert best < 0.3 or best < ref * 3.5, f"worst case took {best:.3f}s (reference at 400 chars: {ref:.3f}s)"
+
+
+def _cpu_time(fn):
+    import time
+
+    start = time.process_time()
+    fn()
+    return time.process_time() - start
 
 
 def test_production_rules_remain_valid_and_match():

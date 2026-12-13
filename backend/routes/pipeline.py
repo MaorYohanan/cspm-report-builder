@@ -6,6 +6,7 @@ import os
 import re
 import threading
 import time
+import urllib.error
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 
@@ -28,7 +29,9 @@ from backend.graphql.queries import QUERY_TYPE_MAP
 from backend.services.wiz_reference import (
     RESOURCE_CAP, build_wiz_reference, format_resource_value, resolve_account_ids,
 )
-from backend.services.wiz_service import WizService, build_bulk_filter, narrow_ssc_to_subscription
+from backend.services.wiz_service import (
+    WizFilterRejectedError, WizService, build_bulk_filter, narrow_ssc_to_subscription,
+)
 
 pipeline_bp = Blueprint("pipeline", __name__)
 _log = logging.getLogger(__name__)
@@ -1150,6 +1153,38 @@ def _excluded_probe(node: dict, sub_name: str) -> dict:
             "vuln": node.get("queryType") == "vulnerabilityFindings"}
 
 
+def _lock_snapshot(snapshot_id: int):
+    """Re-read a snapshot fresh from the DB and row-lock it (SELECT ... FOR UPDATE; a no-op on SQLite)."""
+    return db.session.get(ReportSnapshot, snapshot_id, populate_existing=True, with_for_update=True)
+
+
+def _abort_scan_published(snapshot_id: int) -> None:
+    """The snapshot was published (or deleted) while its scan ran: end the scan job WITHOUT touching the snapshot row."""
+    db.session.rollback()
+    _log.error("scan aborted: snapshot %s is published or missing", snapshot_id)
+    with _lock:
+        if snapshot_id in _scan_jobs:
+            _scan_jobs[snapshot_id]["status"] = "error"
+            _scan_jobs[snapshot_id]["error"] = "aborted: snapshot was published"
+            _scan_jobs[snapshot_id]["completed_at"] = time.monotonic()
+
+
+def _public_scan_error(exc: BaseException) -> str:
+    """A client-safe text for a failed scan. Only messages WE wrote are passed through; anything that can carry an
+    upstream body (HTTP errors, GraphQL errors) is reduced to a fixed text. Details stay in the server log."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"Wiz request failed (HTTP {exc.code})"
+    if isinstance(exc, WizFilterRejectedError):
+        return str(exc)  # "Wiz rejected the filter for <type>": generic by construction
+    if isinstance(exc, RuntimeError):
+        msg = str(exc)
+        if msg.startswith("Subscription '") and "not found in Wiz cloud accounts" in msg:
+            return msg  # our own text: names the subscription so the user can fix the product settings
+        if msg.startswith("Subscription lookup failed"):
+            return msg
+    return "Wiz scan failed (see the server log)"
+
+
 def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
     """Background thread: fetch from Wiz and persist findings to the snapshot."""
     with app.app_context():
@@ -1278,20 +1313,12 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
             other_raw = [f for f in raw_findings if f.get("queryType") != "vulnerabilityFindings"]
             findings_to_store = other_raw + ([_aggregate_vulns(vuln_raw, ext_ids_by_name)] if vuln_raw else [])
 
-            snap = db.session.get(ReportSnapshot, snapshot_id)
-            # DEV-CRIT-3: abort if snapshot was published while we were fetching
+            # DEV-CRIT-3 / audit M10: abort if the snapshot was published while we were fetching. The row is re-read
+            # fresh (populate_existing) and locked (FOR UPDATE where the dialect has it; SQLite ignores it) so a
+            # concurrent publish cannot slip in between this check and our commit. A published snapshot is NEVER written.
+            snap = _lock_snapshot(snapshot_id)
             if snap is None or snap.status == "published":
-                _log.error("scan aborted: snapshot %s is published or missing", snapshot_id)
-                with _lock:
-                    if snapshot_id in _scan_jobs:
-                        _scan_jobs[snapshot_id]["status"] = "error"
-                        _scan_jobs[snapshot_id]["error"] = "aborted: snapshot was published"
-                if snap is not None:
-                    _d = dict(snap.snapshot_data or {})
-                    _d["_scan_status"] = "error"
-                    _d["_scan_error"] = "aborted: snapshot was published"
-                    snap.snapshot_data = _d
-                    db.session.commit()
+                _abort_scan_published(snapshot_id)
                 return
             unmatched_memory: list = []
             consumed_temp: list = []
@@ -1302,8 +1329,13 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
                 rule_excluded=rule_excluded, ext_ids_by_name=ext_ids_by_name,
             )
 
-            # Final commit + update snapshot metadata
-            snap = db.session.get(ReportSnapshot, snapshot_id)
+            # Final commit + update snapshot metadata. Re-check right before the commit (audit M10): the findings above
+            # are only flushed, so on a publish in the meantime they are rolled back and nothing is written.
+            snap = _lock_snapshot(snapshot_id)
+            if snap is None or snap.status == "published":
+                db.session.rollback()
+                _abort_scan_published(snapshot_id)
+                return
             snap.risk_score = risk
             snap_data = dict(snap.snapshot_data or {})
             snap_data["findings_count"] = written_count
@@ -1312,6 +1344,7 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
             snap_data["_rules_load_failed"] = rules_load_failed
             snap_data["_skipped_rules"] = skipped_rules
             snap_data["_unmatched_memory"] = unmatched_memory  # BL-24 (multi-worker status fallback)
+            snap_data["_scan_failed_types"] = sorted(failed_types)  # query types that errored (the data of those types is missing)
             snap.snapshot_data = snap_data
 
             product = db.session.get(Product, snap.product_id)
@@ -1332,22 +1365,25 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
                     _scan_jobs[snapshot_id]["excluded_by_rules"] = excluded_by_rules
                     _scan_jobs[snapshot_id]["rules_load_failed"] = rules_load_failed
                     _scan_jobs[snapshot_id]["skipped_rules"] = skipped_rules
+                    _scan_jobs[snapshot_id]["failed_types"] = sorted(failed_types)
                     _scan_jobs[snapshot_id]["completed_at"] = time.monotonic()
 
         except Exception as exc:
             db.session.rollback()
+            # The full exception (upstream text included) goes to the log only; clients get a generic message (audit L11).
             _log.exception("Background Wiz fetch failed for snapshot %s: %s", snapshot_id, exc)
+            public_error = _public_scan_error(exc)
             with _lock:
                 if snapshot_id in _scan_jobs:
                     _scan_jobs[snapshot_id]["status"] = "error"
-                    _scan_jobs[snapshot_id]["error"] = str(exc)
+                    _scan_jobs[snapshot_id]["error"] = public_error
                     _scan_jobs[snapshot_id]["completed_at"] = time.monotonic()
             try:
                 snap = db.session.get(ReportSnapshot, snapshot_id)
-                if snap:
+                if snap and snap.status != "published":  # a published version is immutable
                     _d = dict(snap.snapshot_data or {})
                     _d["_scan_status"] = "error"
-                    _d["_scan_error"] = str(exc)
+                    _d["_scan_error"] = public_error
                     _d["_excluded_by_rules"] = excluded_by_rules
                     _d["_rules_load_failed"] = rules_load_failed
                     _d["_skipped_rules"] = skipped_rules
@@ -1433,7 +1469,7 @@ def start_scan(product_id):
     if product is None:
         return jsonify({"error": "Product not found"}), 404
 
-    data = request.get_json(force=True, silent=True) or {}
+    data = request.get_json(silent=True) or {}
     selected_subs = data.get("subscription_ids", [])
     if not selected_subs or not isinstance(selected_subs, list):
         return jsonify({"error": "No subscriptions selected"}), 400
@@ -1566,6 +1602,7 @@ def get_scan_status(product_id, snapshot_id):
         return jsonify({"status": "done", "done": total, "total": total,
                         "findings_count": scan_data.get("findings_count", 0), "error": None,
                         "unmatched_memory": scan_data.get("_unmatched_memory", []),
+                        "failed_types": scan_data.get("_scan_failed_types", []),
                         **rules_info}), 200
     elif scan_status == "error":
         return jsonify({"status": "error", "done": 0, "total": total,

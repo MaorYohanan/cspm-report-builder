@@ -29,6 +29,16 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.node)
 
 
+@pytest.fixture(autouse=True)
+def _reset_ai_rate_limits():
+    """The AI rate limiters are process-wide in-memory state: every test starts with empty windows."""
+    from backend.services import rate_limit
+
+    rate_limit.duplicate_detection.clear()
+    rate_limit.ai_requests.clear()
+    yield
+
+
 @pytest.fixture
 def app():
     """Flask application with an isolated in-memory SQLite database."""

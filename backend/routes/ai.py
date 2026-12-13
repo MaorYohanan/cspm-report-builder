@@ -9,6 +9,7 @@ from flask import Blueprint, jsonify, request
 
 from backend.services import GeminiService
 from backend.services.auth_service import require_role
+from backend.services.rate_limit import rate_limited
 from backend.utils import compute_risk_score, drop_acknowledged_findings
 
 _log = logging.getLogger(__name__)
@@ -42,8 +43,15 @@ def get_gemini_service() -> GeminiService:
     return _gemini_service
 
 
+def _ai_failed(exc: Exception):
+    """Generic 502 for a failed Gemini call. The upstream detail (may hold an API error body) is logged, never returned."""
+    _log.error("AI request failed: %s", str(exc)[:500])
+    return jsonify({"error": "AI request failed"}), 502
+
+
 @ai_bp.route("/api/suggest", methods=["POST"])
 @require_role("editor")
+@rate_limited("ai_requests")  # per user, 30 per 10 min (audit M9)
 def api_suggest():
     """Send text to Gemini for phrasing improvement."""
     if not GEMINI_API_KEY:
@@ -72,7 +80,7 @@ def api_suggest():
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     except RuntimeError as e:
-        return jsonify({"error": str(e)}), 502
+        return _ai_failed(e)
     except Exception:
         _log.exception("Unexpected error in api_suggest")
         return jsonify({"error": "Internal error"}), 502
@@ -80,6 +88,7 @@ def api_suggest():
 
 @ai_bp.route("/api/summarize-remediation", methods=["POST"])
 @require_role("editor")
+@rate_limited("ai_requests")  # per user, 30 per 10 min (audit M9)
 def api_summarize_remediation():
     """Summarize remediation instructions using AI."""
     if not GEMINI_API_KEY:
@@ -110,7 +119,7 @@ def api_summarize_remediation():
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     except RuntimeError as e:
-        return jsonify({"error": str(e)}), 502
+        return _ai_failed(e)
     except Exception:
         _log.exception("Unexpected error in api_summarize_remediation")
         return jsonify({"error": "Internal error"}), 502
@@ -118,6 +127,7 @@ def api_summarize_remediation():
 
 @ai_bp.route("/api/generate-exec-summary", methods=["POST"])
 @require_role("editor")
+@rate_limited("ai_requests")  # per user, 30 per 10 min (audit M9)
 def api_generate_exec_summary():
     """Generate an executive summary from the full findings list using Gemini."""
     if not GEMINI_API_KEY:
@@ -163,7 +173,7 @@ def api_generate_exec_summary():
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     except RuntimeError as e:
-        return jsonify({"error": str(e)}), 502
+        return _ai_failed(e)
     except Exception:
         _log.exception("Unexpected error in api_generate_exec_summary")
         return jsonify({"error": "Internal error"}), 502
@@ -171,6 +181,7 @@ def api_generate_exec_summary():
 
 @ai_bp.route("/api/generate-key-topics", methods=["POST"])
 @require_role("editor")
+@rate_limited("ai_requests")  # per user, 30 per 10 min (audit M9)
 def api_generate_key_topics():
     """Generate 3-5 concise Hebrew key topics from a findings list using Gemini."""
     if not GEMINI_API_KEY:
@@ -198,7 +209,7 @@ def api_generate_key_topics():
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     except RuntimeError as e:
-        return jsonify({"error": str(e)}), 502
+        return _ai_failed(e)
     except Exception:
         _log.exception("generate_key_topics failed")
         return jsonify({"error": "Internal error"}), 502
@@ -206,6 +217,7 @@ def api_generate_key_topics():
 
 @ai_bp.route("/api/generate-regression-trend", methods=["POST"])
 @require_role("editor")
+@rate_limited("ai_requests")  # per user, 30 per 10 min (audit M9)
 def api_generate_regression_trend():
     """Generate a Hebrew regression trend paragraph comparing two consecutive snapshots."""
     if not GEMINI_API_KEY:
@@ -295,14 +307,15 @@ def api_generate_regression_trend():
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     except RuntimeError as e:
-        return jsonify({"error": str(e)}), 502
+        return _ai_failed(e)
     except Exception:
         _log.exception("Unexpected error in api_generate_regression_trend")
         return jsonify({"error": "Internal error"}), 502
 
 
 @ai_bp.route("/api/generate-diff-summary", methods=["POST"])
-@require_role("viewer")
+@require_role("editor")
+@rate_limited("ai_requests")  # per user, 30 per 10 min (audit M9)
 def api_generate_diff_summary():
     """Generate a Hebrew narrative summary for a version diff comparison."""
     if not GEMINI_API_KEY:
@@ -370,7 +383,7 @@ def api_generate_diff_summary():
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     except RuntimeError as e:
-        return jsonify({"error": str(e)}), 502
+        return _ai_failed(e)
     except Exception:
         _log.exception("Unexpected error in api_generate_diff_summary")
         return jsonify({"error": "Internal error"}), 502

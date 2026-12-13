@@ -34,8 +34,8 @@ Differences from the JS (all on the safe side, none change a valid rule's result
   holds another repeat or an alternation, unless it is just ``?`` (``(a+)+``, ``(a|aa)+``, ``(.*a){12}``, also bounded
   ``{n}``), lookaround, backreferences, atomic/possessive/conditional constructs, ``(?P<..>)``,
   adjacent unbounded repeats (``.*.*x``), more than 3 wide repeats in a ``^``-anchored pattern (2 when
-  unanchored, because ``search`` retries at every offset; worst case measured ~1.5 s at 1024 chars), and anything outside a small whitelist of parser opcodes. The matched text is also
-  capped at ``MAX_MATCH_TEXT`` (1024) characters: titles, resource names and paths are short.
+  unanchored, because ``search`` retries at every offset; worst case measured ~0.2 s for ``^.*a.*a.*b`` at 512 chars), and anything outside a small whitelist of parser opcodes. The matched text is also
+  capped at ``MAX_MATCH_TEXT`` (512) characters: titles, resource names and paths are short.
 * Regex dialect: Python ``re`` with ``re.ASCII | re.IGNORECASE``. Remaining differences
   from JS ``RegExp``:
 
@@ -61,7 +61,7 @@ VALID_OPERATORS = frozenset({"startsWith", "contains", "regex"})
 PAIR_KEYS = {"title_resource": "resource", "title_path": "path", "title_namespace": "namespace"}
 VALID_FIELDS = frozenset({"title", "category", "path"}) | frozenset(PAIR_KEYS)
 MAX_PATTERN_LEN = 500       # same cap the exclude-rule API enforces
-MAX_MATCH_TEXT = 1024       # regex haystack cap (ReDoS bound; titles/resources/paths are far shorter)
+MAX_MATCH_TEXT = 512        # regex haystack cap (ReDoS bound: the 3-wide-repeat worst case is cubic, ~0.2 s at 512 vs ~3 s at 1024)
 MAX_WIDE_REPEATS = 3        # wide (unbounded / large) repeats allowed in a ^-anchored regex
 MAX_WIDE_REPEATS_UNANCHORED = 2  # search() retries at every offset (one extra power of n)
 

@@ -5,6 +5,8 @@ Handles all /api/wizi/* endpoints for Wiz integration.
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import json
 import logging
 import os
@@ -42,7 +44,10 @@ from backend.graphql.queries import (
     SOFTWARE_SUPPLY_CHAIN_QUERY,
     VULN_FINDINGS_QUERY,
 )
-from backend.services.wiz_service import WizService, build_bulk_filter, narrow_ssc_to_subscription, VULN_ACTIONABLE_FILTERS
+from backend.services.wiz_service import (
+    WizFilterRejectedError, WizService, build_bulk_filter, check_readonly_graphql,
+    narrow_ssc_to_subscription, VULN_ACTIONABLE_FILTERS,
+)
 from backend.services.audit_service import record_event
 from backend.services.auth_service import require_role
 from backend.database import db
@@ -64,7 +69,29 @@ _wiz_service: Optional[WizService] = None
 _wiz_service_lock = threading.Lock()
 
 
-_COMMENT_RE = re.compile(r"#[^\n]*")
+def _proxy_enabled() -> bool:
+    """The raw GraphQL proxy exists only when WIZ_GRAPHQL_PROXY=1 (audit H2). Read per call so tests can flip it."""
+    return os.environ.get("WIZ_GRAPHQL_PROXY", "") == "1"
+
+
+def _proxy_flag_required(f):
+    """404 (route looks absent) for everyone while the proxy flag is off. Sits OUTSIDE @require_role."""
+    @functools.wraps(f)
+    def wrapped(*args, **kwargs):
+        if not _proxy_enabled():
+            return jsonify({"error": "Not found"}), 404
+        return f(*args, **kwargs)
+    return wrapped
+
+
+def _upstream_http_error(e: "urllib.error.HTTPError", context: str = ""):
+    """Generic 502 for a Wiz HTTP error. The upstream body goes to the server log only (audit L11)."""
+    try:
+        body = e.read().decode("utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        body = "<unreadable>"
+    _log.error("Wiz HTTP %s%s: %s", e.code, f" ({context})" if context else "", body[:500])
+    return jsonify({"error": f"Wiz request failed (HTTP {e.code})"}), 502
 
 
 def get_wiz_service() -> WizService:
@@ -144,36 +171,48 @@ def api_wizi_subscriptions():
 
 
 @wiz_bp.route("/graphql", methods=["POST"])
-@require_role("editor")
+@_proxy_flag_required
+@require_role("admin")
 def api_wizi_graphql_proxy():
-    """Raw GraphQL proxy for debugging — pass {query, variables}."""
+    """Raw read-only GraphQL proxy for debugging — pass {query, variables}.
+
+    Disabled (404) unless WIZ_GRAPHQL_PROXY=1; admin only; queries only (no mutation / subscription /
+    introspection); every call is audited by length + hash (never the full text).
+    """
     if not os.environ.get("WIZI_CLIENT_ID") or not os.environ.get("WIZI_CLIENT_SECRET"):
         return jsonify({"error": "Wizi integration not configured"}), 501
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
     query = data.get("query", "")
     variables = data.get("variables", {})
-    if not query:
+    if not isinstance(query, str):
+        return jsonify({"error": "query must be a string"}), 400
+    if not query.strip():
         return jsonify({"error": "No query provided"}), 400
     if not isinstance(variables, dict):
         return jsonify({"error": "variables must be an object"}), 400
 
-    # Block mutations — strip line comments first so "# bypass\nmutation{}" can't sneak past
-    query_no_comments = _COMMENT_RE.sub("", query)
-    if re.search(r"\bmutation\b", query_no_comments, re.IGNORECASE):
-        return jsonify({"error": "Mutations are not allowed"}), 403
+    digest = hashlib.sha256(query.encode("utf-8", errors="replace")).hexdigest()
+    audit = {"length": len(query), "sha256": digest}
 
     # Limit query size to prevent abuse
     if len(query) > 10000:
+        record_event("wiz.graphql_proxy", "wiz_query", digest[:16], details={**audit, "allowed": False, "reason": "too large"})
         return jsonify({"error": "Query too large (max 10000 chars)"}), 400
+
+    problem = check_readonly_graphql(query)
+    record_event("wiz.graphql_proxy", "wiz_query", digest[:16],
+                 details={**audit, "allowed": problem is None, **({"reason": problem} if problem else {})})
+    if problem:
+        return jsonify({"error": "Only read-only queries are allowed"}), 403
 
     try:
         wiz = get_wiz_service()
         result = wiz._graphql(query, variables)
         return jsonify(result)
     except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", errors="replace")
-        return jsonify({"error": f"Wizi API error: {e.code}", "details": body}), 502
+        return _upstream_http_error(e, "graphql proxy")
     except Exception:
         _log.exception("Unexpected error in GraphQL proxy")
         return jsonify({"error": "Internal error"}), 502
@@ -487,7 +526,8 @@ def api_wizi_issues():
             if "errors" in result:
                 errors = result["errors"] or []
                 msg = errors[0].get("message", "GraphQL error") if errors else "GraphQL error"
-                return jsonify({"error": msg, "details": errors}), 502
+                _log.error("Wiz GraphQL error for %s: %s", query_type, str(msg)[:400])
+                return jsonify({"error": f"Wiz returned an error for {query_type}", "queryType": query_type}), 502
 
             response_data = {"queryType": query_type, root_key: result.get("data", {}).get(gql_root_key or root_key, {})}
 
@@ -496,9 +536,10 @@ def api_wizi_issues():
             response_data["warning"] = f"Subscription '{subscription_id}' not found in cloud accounts. Results may be unfiltered."
 
         return jsonify(response_data)
+    except WizFilterRejectedError as e:
+        return jsonify({"error": str(e), "queryType": query_type}), 502
     except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", errors="replace")
-        return jsonify({"error": f"Wizi API error: {e.code}", "details": body}), 502
+        return _upstream_http_error(e, query_type)
     except Exception:
         _log.exception("Unexpected error in api_wizi_issues")
         return jsonify({"error": "Internal error"}), 502
@@ -558,16 +599,28 @@ def api_wizi_bulk_fetch_single():
             },
             "resolvedSubscription": resolved,
         })
+    except WizFilterRejectedError as e:
+        # Fail closed (audit M8): never fall back to an unfiltered, tenant-wide fetch.
+        _log.error("Wiz rejected the filter in bulk fetch for %s", query_type)
+        return jsonify({"error": str(e), "queryType": query_type}), 502
+    except urllib.error.HTTPError as e:
+        return _upstream_http_error(e, query_type)
     except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
         _log.error("Wiz upstream error in bulk fetch: %s", e)
         return jsonify({"error": "Upstream Wiz API error"}), 502
     except RuntimeError as e:
         msg = str(e)
-        if msg.startswith(("GraphQL error", "Wiz 400")):
+        if msg.startswith("Wiz 400"):
+            _log.error("Wiz answered HTTP 400 for %s in bulk fetch: %s", query_type, msg[:400])
+            return jsonify({"error": f"Wiz request failed (HTTP 400) for {query_type}", "queryType": query_type}), 502
+        if msg.startswith("GraphQL error"):
             # Wiz itself answered with an error (e.g. its generic "internal error" + request id): a 502, not our 500,
             # so the UI says "Wiz failed" and the message carries Wiz's request id for support.
             _log.error("Wiz answered an error for %s in bulk fetch: %s", query_type, msg[:400])
-            return jsonify({"error": f"Wiz error ({query_type}): {msg[:240]}"}), 502
+            # Only the request id is forwarded (support reference); the rest of Wiz's text stays in the log (audit L11).
+            rid = re.search(r"request id:?\s*([A-Za-z0-9._-]{1,64})", msg, re.IGNORECASE)
+            detail = f" (request id: {rid.group(1)})" if rid else ""
+            return jsonify({"error": f"Wiz error ({query_type}){detail}", "queryType": query_type}), 502
         _log.exception("Unexpected error in api_wizi_bulk_fetch_single")
         return jsonify({"error": "Internal error"}), 500
     except Exception:
@@ -1017,6 +1070,7 @@ def api_exclude_rules_delete(rule_id: int):
 
 
 _DEFAULT_IGNORE_NOTE = "Marked as ignored via CSPM Report Builder"
+_MAX_IGNORE_REASON = 1000
 
 _UUID_RE = re.compile(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
@@ -1060,10 +1114,12 @@ def api_wizi_ignore_issue():
     if not os.environ.get("WIZI_CLIENT_ID") or not os.environ.get("WIZI_CLIENT_SECRET"):
         return jsonify({"error": "Wizi integration not configured"}), 501
 
-    data = request.get_json(force=True) or {}
-    issue_id = (data.get("issueId") or "").strip()
-    reason = (data.get("reason") or "").strip()
-    query_type = (data.get("queryType") or "issues").strip()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "JSON object expected"}), 400
+    issue_id = str(data.get("issueId") or "").strip()
+    reason = str(data.get("reason") or "").strip()
+    query_type = str(data.get("queryType") or "issues").strip()
 
     if not issue_id:
         return jsonify({"error": "issueId is required"}), 400
@@ -1071,6 +1127,8 @@ def api_wizi_ignore_issue():
         return jsonify({"error": "issueId must be a valid UUID"}), 400
     if query_type not in _ALLOWED_QUERY_TYPES:
         return jsonify({"error": f"Unknown queryType: {query_type}"}), 400
+    if len(reason) > _MAX_IGNORE_REASON:
+        return jsonify({"error": f"reason must be at most {_MAX_IGNORE_REASON} characters"}), 400
 
     try:
         wiz = get_wiz_service()
@@ -1115,17 +1173,23 @@ def api_wizi_ignore_issue():
                 "message": "Network Exposures אינם ניתנים להחרגה דרך API. נהל מ-Wiz Portal.",
             })
 
+        audit = {"queryType": query_type, "issueId": issue_id, "reason": reason[:500]}
         result = wiz._graphql(mutation, variables)
         if "errors" in result:
             errors = result.get("errors") or []
             msg = errors[0].get("message", "GraphQL error") if errors else "GraphQL error"
-            return jsonify({"error": msg}), 502
+            _log.error("Wiz rejected ignore of %s %s: %s", query_type, issue_id, str(msg)[:400])
+            record_event("wiz.ignore_issue", "wiz_finding", issue_id, details={**audit, "ok": False})
+            return jsonify({"error": "Wiz rejected the request"}), 502
 
+        record_event("wiz.ignore_issue", "wiz_finding", issue_id, details={**audit, "ok": True})
         return jsonify({"success": True, "issueId": issue_id})
 
     except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", errors="replace")
-        return jsonify({"error": f"Wiz API error: {e.code}", "details": body}), 502
+        record_event("wiz.ignore_issue", "wiz_finding", issue_id,
+                     details={"queryType": query_type, "issueId": issue_id, "reason": reason[:500], "ok": False,
+                              "httpStatus": e.code})
+        return _upstream_http_error(e, "ignore-issue")
     except Exception:
         _log.exception("Unexpected error in api_wizi_ignore_issue")
         return jsonify({"error": "Internal error"}), 502

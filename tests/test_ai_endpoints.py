@@ -247,7 +247,9 @@ class TestGenerateDiffSummary:
         rv = client.post("/api/generate-diff-summary", json=payload)
 
         assert rv.status_code == 502
-        assert "Gemini API failed" in rv.get_json()["error"]
+        # the upstream text stays in the server log; clients get a generic message (audit L11)
+        assert rv.get_json()["error"] == "AI request failed"
+        assert "Gemini API failed" not in rv.get_data(as_text=True)
 
     def test_empty_diff_returns_valid_summary(self, client, mock_gemini_service):
         """0/0/0 counts → valid summary (Gemini handles gracefully)."""

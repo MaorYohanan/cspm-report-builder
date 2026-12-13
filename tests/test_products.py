@@ -46,17 +46,22 @@ class TestSlugify:
 
 
 class TestSafeParam:
-    def test_strips_double_dots(self):
-        assert _safe_param("..") == ""
+    """Audit DATA-12: a value with a path separator, '..' or NUL is REJECTED (None), never rewritten."""
 
-    def test_strips_slashes(self):
-        assert _safe_param("a/b\\c") == "abc"
+    @pytest.mark.parametrize("value", ["..", "a/b\\c", "foo\x00bar", "a/../b", "x..y", "/etc", "a\\b"])
+    def test_traversal_values_are_rejected(self, value):
+        assert _safe_param(value) is None
 
-    def test_strips_null_bytes(self):
-        assert _safe_param("foo\x00bar") == "foobar"
+    def test_blank_is_rejected(self):
+        assert _safe_param("   ") is None
+        assert _safe_param("") is None
+
+    def test_non_string_is_rejected(self):
+        assert _safe_param(None) is None  # type: ignore[arg-type]
 
     def test_clean_input_passes_through(self):
         assert _safe_param("hello-world") == "hello-world"
+        assert _safe_param("  hello  ") == "hello"
 
 
 class TestValidVersionStr:
