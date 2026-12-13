@@ -20,6 +20,11 @@ class User(db.Model):
     must_change_password = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     failed_logins = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     locked_until = db.Column(db.DateTime, nullable=True)
+    # Server-side session revocation (2026-12-13): a signed-in session carries the epoch it was issued under; bumping this
+    # counter (logout, password change / reset, role change, "sign out everywhere", restore) ends every session of the user.
+    session_epoch = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    # When an admin set the current TEMPORARY password (NULL = not temporary, or set before this column existed: never expires).
+    temp_password_set_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
 
 class Product(db.Model):

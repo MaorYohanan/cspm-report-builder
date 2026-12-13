@@ -158,10 +158,21 @@ describe('profile menu: Change password', () => {
     expect(within(dialog).queryByLabelText(T('scr.password.change.current'))).toBeNull();
   });
 
+  it('live: "Sign out of other devices" asks first, then POSTs /api/me/sign-out-everywhere and toasts (this session stays)', async () => {
+    const { user } = setup('/products', [meWith(true), { method: 'POST', url: '/api/me/sign-out-everywhere', body: { ok: true } }]);
+    const menu = await openMenu(user);
+    await user.click(within(menu).getByRole('menuitem', { name: T('kit.layout.profile.signOutOthers') }));
+    const dialog = await screen.findByRole('alertdialog', { name: T('scr.session.others.title') });
+    await user.click(within(dialog).getByRole('button', { name: T('scr.session.others.confirm') }));
+    expect(await screen.findByText(T('scr.session.others.toast'))).toBeInTheDocument();
+    expect(api.callsTo('POST', '/api/me/sign-out-everywhere')).toHaveLength(1);
+  });
+
   it('live with sign-in off: no item (same rule as Sign out)', async () => {
     const { user } = setup('/products');
     const menu = await openMenu(user);
     expect(item(menu)).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: T('kit.layout.profile.signOutOthers') })).toBeNull();
     expect(within(menu).queryByRole('menuitem', { name: T('kit.layout.profile.logout') })).toBeNull();
   });
 

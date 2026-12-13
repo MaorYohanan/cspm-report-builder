@@ -28,5 +28,6 @@
   "kit.layout.title.layout": "גלריית פריסה",
   "kit.layout.stepper.readyShort": "מוכנים",
   "kit.layout.stepHeader.eyebrow": "שלב {n} מתוך {total}",
-  "kit.layout.profile.changePassword": "שינוי סיסמה"
+  "kit.layout.profile.changePassword": "שינוי סיסמה",
+  "kit.layout.profile.signOutOthers": "יציאה ממכשירים אחרים"
 }

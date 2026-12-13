@@ -46,6 +46,23 @@ describe('useAccount().changePassword', () => {
     expect(await rejection(result.current.changePassword({ current: '', next: 'a-long-enough-pass' }))).toMatchObject({ code: 'no_user' });
   });
 
+  it('signOutOtherDevices: mock resolves with no network; live POSTs /api/me/sign-out-everywhere with no body and a typed 400 `no_user`', async () => {
+    api = installFetchMock([]);
+    const mock = renderHook(() => useAccount(), { wrapper: hookWrapper('mock').wrapper });
+    await expect(mock.result.current.signOutOtherDevices()).resolves.toBeUndefined();
+    expect(api.calls).toEqual([]);
+    api.restore();
+    api = installFetchMock([
+      { method: 'POST', url: '/api/me/sign-out-everywhere', body: { ok: true }, times: 1 },
+      { method: 'POST', url: '/api/me/sign-out-everywhere', status: 400, body: { error: 'none', code: 'no_user' }, times: 1 },
+      meAs('viewer'),
+    ]);
+    const live = renderHook(() => useAccount(), { wrapper: hookWrapper('live').wrapper });
+    await act(() => live.result.current.signOutOtherDevices());
+    expect(api.callsTo('POST', '/api/me/sign-out-everywhere')).toHaveLength(1);
+    expect(await rejection(live.result.current.signOutOtherDevices())).toMatchObject({ status: 400, code: 'no_user' });
+  });
+
   it('live success invalidates the session query (has_password may have changed)', async () => {
     api = installFetchMock([{ method: 'POST', url: '/api/me/password', body: { ok: true } }, meAs('viewer')]);
     const { wrapper, client } = hookWrapper('live');

@@ -665,3 +665,7 @@ Saving or cancelling the edit of an existing finding returns the user to the fin
 
 ### Interactive HTML Export: Category Filter and Severity Sort
 Readers of the downloaded interactive HTML report can filter findings by category using toggle chips (All plus each category in the report, with live counts, multi-select) and sort by severity, Critical to Info by default with a button to reverse. Filters combine with the existing search, severity and exceptions controls; a result count and empty state update live.
+
+
+### Real Sign-Out, Sign Out Everywhere and Temporary Password Expiry
+Signing out now ends every session of that user on the server, so a copied or stolen session cookie stops working too; changing a password, an admin password reset, a role change and restoring a backup do the same. Admins have a "Sign out everywhere" action on each user row in Admin > Users, and every user has "Sign out of other devices" in the profile menu (this session stays signed in); both are recorded in the audit log. A temporary password set by an admin now expires after 72 hours, and the sign-in page tells the user to ask an admin for a new one.

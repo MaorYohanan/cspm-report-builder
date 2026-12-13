@@ -22,6 +22,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from flask import current_app
+from sqlalchemy import inspect as sa_inspect
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from backend.database import db
@@ -36,6 +37,7 @@ LOCK_MINUTES = 15
 PAIR_MAX_FAILURES = 10        # failures for one (address, email) pair per window before attempts are refused outright
 IP_MAX_FAILURES = 100         # failures from one address (any emails) per window: a ceiling against email-rotating floods
 IP_WINDOW_SECONDS = 15 * 60
+TEMP_PASSWORD_HOURS = 72      # a temporary password set by an admin stops working this long after it was set
 
 # scrypt N=2**17, r=8, p=1 (OWASP's minimum scrypt profile is N=2**17; werkzeug's default is 2**15). Needs ~128 MiB per hash.
 HASH_METHOD = "scrypt:131072:8:1"
@@ -144,12 +146,27 @@ def policy_error(password: str, email: str = "") -> str | None:
 
 
 def set_password(user: User, password: str, *, temporary: bool) -> None:
-    """Store a new hash (caller commits). `temporary` = the user must choose their own at the next sign-in. Clears any lock.
-    The new hash changes the session fingerprint, so every other session of this user ends."""
+    """Store a new hash (caller commits). `temporary` = the user must choose their own at the next sign-in (and has
+    TEMP_PASSWORD_HOURS to do so). Clears any lock.
+    The new hash changes the session fingerprint and, for a stored user, the session epoch is bumped in the same UPDATE
+    (atomic SQL, `session_epoch + 1`), so every other session of this user ends."""
     user.password_hash = generate_password_hash(password, method=HASH_METHOD)
     user.must_change_password = bool(temporary)
+    user.temp_password_set_at = datetime.now(UTC) if temporary else None
     user.failed_logins = 0
     user.locked_until = None
+    if sa_inspect(user).persistent:  # a brand-new (transient) user has epoch 0 and nothing to end
+        user.session_epoch = User.session_epoch + 1
+
+
+def temp_password_expired(user: User | None, now: datetime | None = None) -> bool:
+    """True when `user` still has a temporary password that was set more than TEMP_PASSWORD_HOURS ago.
+
+    A temporary password with no recorded time (set before the column existed) never expires: the deploy locks nobody out."""
+    if user is None or not user.must_change_password:
+        return False
+    set_at = _aware(user.temp_password_set_at)
+    return bool(set_at and (now or datetime.now(UTC)) - set_at > timedelta(hours=TEMP_PASSWORD_HOURS))
 
 
 def fingerprint(user: User | None) -> str:
@@ -236,7 +253,7 @@ def _register_success(user: User) -> None:
 
 
 def authenticate(email: str, password: str) -> tuple[User | None, str]:
-    """Check an email + password. Returns (user, "ok") or (user_or_None, "invalid" | "locked" | "locked_now").
+    """Check an email + password. Returns (user, "ok") or (user_or_None, "invalid" | "locked" | "locked_now" | "temp_expired").
 
     The user object is returned on failures too (for the audit log), never to sign in with.
     """
@@ -248,6 +265,10 @@ def authenticate(email: str, password: str) -> tuple[User | None, str]:
         return user, "locked"
     if verify_password(user, password):
         _register_success(user)
+        if temp_password_expired(user, now):
+            # Only someone who typed the right temporary password learns it has expired (a wrong guess is just "invalid"),
+            # and the work done is the same as a normal check. Not a failure: it is not counted against the throttles.
+            return user, "temp_expired"
         _rehash_if_weak(user, password)
         return user, "ok"
     if user is None or not user.password_hash:

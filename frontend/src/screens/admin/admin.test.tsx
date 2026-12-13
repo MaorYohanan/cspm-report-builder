@@ -99,6 +99,20 @@ describe('Users', () => {
     await waitFor(() => expect(screen.queryByText(target?.email ?? 'x')).toBeNull());
   });
 
+  it('"Sign out everywhere" asks for a danger confirm first, then reports success with a toast', async () => {
+    const { user } = open();
+    const target = USERS[2];
+    await user.click(screen.getByRole('button', { name: `Sign ${target?.email} out everywhere` }));
+    const dialog = await screen.findByRole('alertdialog', { name: `Sign ${target?.email} out everywhere?` });
+    expect(within(dialog).getByText(/Every active session of .* ends/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.queryByText(`${target?.email} was signed out everywhere`)).toBeNull();
+    await user.click(screen.getByRole('button', { name: `Sign ${target?.email} out everywhere` }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Sign out everywhere' }));
+    expect(await screen.findByText(`${target?.email} was signed out everywhere`)).toBeInTheDocument();
+  });
+
   it('explains the roles in a popover', async () => {
     const { user } = open();
     await user.click(screen.getByRole('button', { name: 'What does each role allow?' }));
@@ -196,7 +210,7 @@ describe('AuditLog', () => {
     expect(screen.queryByRole('button', { name: /All actors|All actions|All products|All entities/ })).toBeNull();
     expect(screen.queryByText(/^Outcome$|^Role$|Denied/)).toBeNull();
     // a datalist suggests the 23 real action keys (a static vocabulary, not a facet of the data)
-    expect(document.querySelectorAll('#audit-action-keys option')).toHaveLength(33);
+    expect(document.querySelectorAll('#audit-action-keys option')).toHaveLength(34);
     expect(document.querySelectorAll('#audit-entity-types option')).toHaveLength(9);
   });
 

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { adaptUsers } from '../api/adapters';
 import { pickByMode, useDataMode } from '../api/dataMode';
 import type { SessionRole, UserLive } from '../api/domain';
-import { createUser, deleteUser, listUsers, setUserPassword, updateUser } from '../api/endpoints';
+import { createUser, deleteUser, listUsers, setUserPassword, signOutUserEverywhere, updateUser } from '../api/endpoints';
 import { ApiError } from '../api/errors';
 import { useApiClient, useApiMutation, useApiQuery } from '../api/queryClient';
 import { invalidate, qk } from '../api/queryKeys';
@@ -31,6 +31,8 @@ export interface UsersActions {
   remove: (id: string) => Promise<void>;
   /** Admin: a temporary password (min 12, max 128, not the e-mail nor containing its name part); the user must choose their own at the next sign-in. Unlocks the account. */
   setPassword: (id: string, password: string) => Promise<void>;
+  /** Admin: end every session of this user (`POST /api/users/<id>/sign-out-everywhere`, audited `user.sessions_revoked`); they sign in again. 404 when the user is gone. */
+  signOutEverywhere: (id: string) => Promise<void>;
 }
 
 export type UsersData = DataResult<UserLive[]> & { meId: string | null; actions: UsersActions };
@@ -86,6 +88,7 @@ function useMockUsers(): UsersData {
         setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, hasPassword: true, mustChangePassword: true, locked: false } : u)));
         return Promise.resolve();
       },
+      signOutEverywhere: (id) => (users.some((u) => u.id === id) ? Promise.resolve() : mockReject(404, 'notFound', 'not_found')),
     }),
     [users, serial],
   );
@@ -105,10 +108,13 @@ function useLiveUsers(enabled: boolean): UsersData {
   const removeMutation = useApiMutation({ mutationFn: (id: string) => deleteUser(id), onSuccess: () => invalidate.userChanged(qc) });
   // `user.password_set` is audited: the same invalidation as the other user writes (the list re-reads the new flags).
   const passwordMutation = useApiMutation({ mutationFn: ({ id, password }: { id: string; password: string }) => setUserPassword(id, { password }), onSuccess: () => invalidate.userChanged(qc) });
+  // `user.sessions_revoked` is audited: the same invalidation as the other user writes.
+  const signOutMutation = useApiMutation({ mutationFn: (id: string) => signOutUserEverywhere(id), onSuccess: () => invalidate.userChanged(qc) });
   const { mutateAsync: add } = addMutation;
   const { mutateAsync: changeRole } = roleMutation;
   const { mutateAsync: remove } = removeMutation;
   const { mutateAsync: setPassword } = passwordMutation;
+  const { mutateAsync: signOutEverywhere } = signOutMutation;
 
   const actions = useMemo<UsersActions>(
     () => ({
@@ -119,8 +125,9 @@ function useLiveUsers(enabled: boolean): UsersData {
       setRole: async (id, role) => void (await changeRole({ id, role })),
       remove: async (id) => void (await remove(id)),
       setPassword: async (id, password) => void (await setPassword({ id, password })),
+      signOutEverywhere: async (id) => void (await signOutEverywhere(id)),
     }),
-    [add, changeRole, remove, setPassword],
+    [add, changeRole, remove, setPassword, signOutEverywhere],
   );
   const email = session.email?.toLowerCase() ?? null;
   const meId = useMemo(() => (email && rows ? (rows.find((u) => u.email.toLowerCase() === email)?.id ?? null) : null), [email, rows]);

@@ -10,12 +10,15 @@ import { useShowDemoChip } from '../../app/useShowDemoChip';
 import { useHrefFor, type HrefFn } from '../../app/hrefFor';
 import { useOverdueCount } from '../../app/overdueScans';
 import { useShellChrome } from '../../app/useShellChrome';
+import { messageKeyOf } from '../../api/errorMessages';
 import { useI18n } from '../../i18n';
 import { Badge } from '../../kit/data';
+import { confirm, toast } from '../../kit/overlays';
 import { AppShellLayout, Icon, LinkButton, PageHeader, SectionTabs, useKeepParams, useStoredString, type ProfileMenuSection, type SectionTab, type SidebarItem, type TopbarProps } from '../../kit/layout';
 import { cx } from '../../kit/shared/cx';
 import { ROLE_INFO, loc } from '../../mocks';
 import { findScreenByPath, type ScreenArea } from '../registry';
+import { useAccount } from '../../data';
 import { signOutAndClear } from '../../data/report/signOut';
 import { ChangePasswordDialog } from '../_shared-password';
 import { useReportFacts, useReportFindingCount } from '../_lib/useReportFacts';
@@ -117,6 +120,7 @@ export function PageLayout({ title, description, meta, actions, width = 'default
   const [sidebar, setSidebar] = useStoredString('cspm2_sidebar', 'open');
   const navItems = useNavItems(hrefFor);
   const [changingPassword, setChangingPassword] = useState(false);
+  const account = useAccount();
 
   const screen = findScreenByPath(pathname);
   const showDemoChip = useShowDemoChip(screen?.id);
@@ -205,6 +209,17 @@ export function PageLayout({ title, description, meta, actions, width = 'default
   // say `has_password` (an older server) asks for the current password; the server ignores it for a Google-only account anyway.
   const signedInLive = dataMode === 'live' && session.oauthEnabled && session.status === 'signedIn';
   const canChangePassword = dataMode !== 'live' || signedInLive;
+  // "Sign out of other devices": ends every OTHER session of this account (server-side, `session_epoch`); this tab stays signed in.
+  const signOutOthers = async () => {
+    const ok = await confirm({ title: t('scr.session.others.title'), message: t('scr.session.others.body'), confirmLabel: t('scr.session.others.confirm') });
+    if (!ok) return;
+    try {
+      await account.signOutOtherDevices();
+      toast.success(t('scr.session.others.toast'));
+    } catch (e) {
+      toast.error(t(messageKeyOf(e)));
+    }
+  };
 
   return (
     <AppShellLayout
@@ -222,9 +237,10 @@ export function PageLayout({ title, description, meta, actions, width = 'default
         ...(roleInfo ? { role: session.viewingAs ? t('scr.nav.viewAs.line', { role: loc(roleInfo.label, lang) }) : loc(roleInfo.label, lang) } : {}),
         onShowShortcuts: chrome.onShowShortcuts,
         ...(canChangePassword ? { onChangePassword: () => setChangingPassword(true) } : {}),
+        ...(canChangePassword ? { onSignOutOthers: () => void signOutOthers() } : {}),
         ...(dataMode === 'live'
           ? signedInLive
-            ? { onLogout: () => signOutAndClear() }
+            ? { onLogout: () => void signOutAndClear() }
             : {}
           : { onLogout: () => navigate('/mock/auth/login') }),
         ...(profileSections.length > 0 ? { sections: profileSections } : {}),

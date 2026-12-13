@@ -123,9 +123,10 @@ def test_single_head_is_audit_revision():
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     # f18c3e6a0b74 (report_snapshots.environment, 2026-12-07) sits on top of the audit revision, a19d4f7b2c85 (users local
-    # password, 2026-12-10) on top of that: the chain stays linear.
+    # password, 2026-12-10) on top of that, b31d8e4a6c07 (users session_epoch, 2026-12-13) on top: the chain stays linear.
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["a19d4f7b2c85"]
+    assert script.get_heads() == ["b31d8e4a6c07"]
+    assert script.get_revision("b31d8e4a6c07").down_revision == "a19d4f7b2c85"
     assert script.get_revision("a19d4f7b2c85").down_revision == "f18c3e6a0b74"
     assert script.get_revision("f18c3e6a0b74").down_revision == "e17b2d5f9a63"
 

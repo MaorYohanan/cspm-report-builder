@@ -512,6 +512,18 @@ export interface ChangeMyPasswordRequest {
 export interface ChangeMyPasswordResponse {
   ok: true;
 }
+/**
+ * POST /api/users/<id>/sign-out-everywhere (admin, no body) -> 200 `{id, ok: true}`: ends EVERY session of that user (their next request is 401, they sign in again).
+ * 404 `{error: "Not found"}`; 403 for the APP_TOKEN bearer (a signed-in admin is required). Audited (`user.sessions_revoked`).
+ */
+export interface SignOutEverywhereResponse {
+  id: number;
+  ok: true;
+}
+/** POST /api/me/sign-out-everywhere (any signed-in user, no body) -> 200 `{ok: true}`: ends every OTHER session of the signed-in user; this one stays. 400 `no_user` when sign-in is off. Audited (`user.sessions_revoked`). */
+export interface SignOutOthersResponse {
+  ok: true;
+}
 /** DELETE /api/users/<id> -> 200. 400 `self_delete`, 400 `last_admin` (the only admin cannot be deleted). Writes a `user.delete` audit event (create: `user.create`). */
 export interface DeleteUserResponse {
   ok: true;

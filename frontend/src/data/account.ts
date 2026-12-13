@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { pickByMode, useDataMode } from '../api/dataMode';
-import { changeMyPassword } from '../api/endpoints';
+import { changeMyPassword, signOutOtherDevices } from '../api/endpoints';
 import { ApiError } from '../api/errors';
 import { useApiClient, useApiMutation } from '../api/queryClient';
 import { invalidate } from '../api/queryKeys';
@@ -23,6 +23,8 @@ export interface ChangePasswordInput {
 
 export interface AccountActions {
   changePassword: (input: ChangePasswordInput) => Promise<void>;
+  /** `POST /api/me/sign-out-everywhere`: ends every OTHER session of the signed-in user (this one stays). Audited (`user.sessions_revoked`). */
+  signOutOtherDevices: () => Promise<void>;
 }
 
 /** MOCK only: the one current password the demo treats as wrong (any other is accepted), so the error is easy to show in a review. */
@@ -41,6 +43,7 @@ function useMockAccount(): AccountActions {
         if (next === current) return mockReject('password_same', 'newPassword');
         return Promise.resolve();
       },
+      signOutOtherDevices: () => Promise.resolve(),
     }),
     [],
   );
@@ -52,7 +55,11 @@ function useLiveAccount(): AccountActions {
     mutationFn: (input: ChangePasswordInput) => changeMyPassword({ current_password: input.current, new_password: input.next }),
     onSuccess: () => invalidate.myPasswordChanged(qc),
   });
-  return useMemo<AccountActions>(() => ({ changePassword: async (input) => void (await mutateAsync(input)) }), [mutateAsync]);
+  const { mutateAsync: signOutOthers } = useApiMutation({ mutationFn: () => signOutOtherDevices(), onSuccess: () => invalidate.userChanged(qc) });
+  return useMemo<AccountActions>(
+    () => ({ changePassword: async (input) => void (await mutateAsync(input)), signOutOtherDevices: async () => void (await signOutOthers()) }),
+    [mutateAsync, signOutOthers],
+  );
 }
 
 /** Actions on the signed-in user's own account. */

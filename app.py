@@ -125,7 +125,9 @@ for d in (UPLOAD_DIR, OUTPUT_DIR, STATES_DIR):
 
 _database_url = os.environ.get("DATABASE_URL", "")
 if not _database_url:
-    _db_path = BASE_DIR / "instance" / "app.db"
+    # CSPM_SQLITE_PATH: tests / check scripts point the app at a throw-away file (tests/conftest.py does), so importing the
+    # app can never migrate or write the real instance/app.db. Unset = the normal location.
+    _db_path = Path(os.environ["CSPM_SQLITE_PATH"]) if os.environ.get("CSPM_SQLITE_PATH") else BASE_DIR / "instance" / "app.db"
     _db_path.parent.mkdir(parents=True, exist_ok=True)
     _database_url = f"sqlite:///{_db_path}"
 
@@ -161,26 +163,19 @@ if not os.environ.get("DATABASE_URL"):
         # Backfill columns added after initial schema creation (existing SQLite DBs).
         from sqlalchemy import text as _text
         with db.engine.connect() as _c:
-            # Local password sign-in: a consistent backup before the users columns are added the first time.
+            # users columns (local passwords 2026-12-10, session revocation + temp-password expiry 2026-12-13): a consistent
+            # backup (instance/backups/pre-passwords-<stamp>.db or pre-session-epoch-<stamp>.db) is written before they are added.
             try:
-                _user_cols = {r[1] for r in _c.execute(_text("PRAGMA table_info(users)"))}
-                if _user_cols and "password_hash" not in _user_cols and _db_path.exists():
-                    from backend.services.sqlite_schema import backup_sqlite_file as _backup
-                    _dest = _backup(str(_db_path), str(BASE_DIR / "instance" / "backups"), "pre-passwords")
-                    _log.warning("Adding password columns to users: backup written to %s", _dest)
+                from backend.services.sqlite_schema import ensure_users_columns as _ensure_users_columns
+                _ensure_users_columns(_c, db_path=str(_db_path), backup_dir=str(_db_path.parent / "backups"))
             except Exception as _exc:
-                _log.warning("Pre-password backup skipped: %s", _exc)
+                _log.warning("users columns step skipped: %s", _exc)
             for _stmt in [
                 "ALTER TABLE products ADD COLUMN scan_frequency VARCHAR(20) NOT NULL DEFAULT 'quarterly'",
                 "ALTER TABLE findings ADD COLUMN exception_kind VARCHAR(20)",
                 "ALTER TABLE product_memory_entries ADD COLUMN rule_key VARCHAR(300)",
                 "ALTER TABLE audit_events ADD COLUMN source_ip VARCHAR(64)",
                 "ALTER TABLE audit_events ADD COLUMN user_agent VARCHAR(300)",
-                # Local password sign-in (2026-12-10): nullable / defaulted columns, no table rebuild.
-                "ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)",
-                "ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT 0",
-                "ALTER TABLE users ADD COLUMN failed_logins INTEGER NOT NULL DEFAULT 0",
-                "ALTER TABLE users ADD COLUMN locked_until DATETIME",
                 "CREATE INDEX IF NOT EXISTS ix_memory_product_rule_key ON product_memory_entries (product_id, rule_key)",
                 "CREATE INDEX IF NOT EXISTS ix_report_snapshots_status ON report_snapshots (status)",
                 "CREATE INDEX IF NOT EXISTS ix_report_snapshots_published_at ON report_snapshots (published_at)",
@@ -215,7 +210,7 @@ if not os.environ.get("DATABASE_URL"):
             # (instance/backups/pre-environment-<stamp>.db) is written first. A no-op once migrated.
             try:
                 from backend.services.sqlite_schema import add_snapshot_environment as _add_env
-                if _add_env(_c, db_path=str(_db_path), backup_dir=str(BASE_DIR / "instance" / "backups")):
+                if _add_env(_c, db_path=str(_db_path), backup_dir=str(_db_path.parent / "backups")):
                     _log.warning("Rebuilt report_snapshots for per-environment versions (existing versions keep environment '')")
                 _c.commit()
             except Exception as _exc:
@@ -432,7 +427,7 @@ def csrf_guard():
 @app.before_request
 def enforce_auth():
     """Authentication gate and rate limiter."""
-    from backend.services.auth_service import session_expired
+    from backend.services.auth_service import session_expired, session_revoked
 
     path = request.path
 
@@ -442,8 +437,8 @@ def enforce_auth():
 
     if _auth_enabled():
         # Sign-in mode: accept a session or the APP_TOKEN bearer (bearer only if a token is configured)
-        if session.get("user_email") and not session_expired():
-            pass  # session OK (a session older than 12 h is cleared by session_expired and falls through to 401)
+        if session.get("user_email") and not session_expired() and not session_revoked():
+            pass  # session OK (one older than 12 h or ended server-side, see session_epoch, is cleared and falls through to 401)
         elif APP_TOKEN and _has_bearer_header():
             denied = _bearer_gate()  # CI/scripts only
             if denied is not None:

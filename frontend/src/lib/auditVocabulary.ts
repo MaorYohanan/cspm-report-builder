@@ -45,6 +45,8 @@ export const AUDIT_ACTIONS = [
   'auth.locked',
   'user.password_set',
   'user.password_change',
+  // Session revocation 2026-12-13: an admin (or the user themselves) ended every session of an account (details.self = true for the self-service menu item).
+  'user.sessions_revoked',
   // Security audit 2026-12-13: one aggregated row per refused sign-in flood, sign-out, a refused Google sign-in (details.reason: token_error | unverified_email | domain_not_allowed | not_on_allow_list), every proxied raw Wiz GraphQL query, every "ignore issue" sent to Wiz.
   'auth.login_flood',
   'auth.logout',
@@ -90,6 +92,7 @@ export const AUDIT_ENTITY_BY_ACTION: Readonly<Record<AuditAction, AuditEntityTyp
   'auth.locked': 'user',
   'user.password_set': 'user',
   'user.password_change': 'user',
+  'user.sessions_revoked': 'user',
   'auth.login_flood': 'user',
   'auth.logout': 'user',
   'auth.oauth_denied': 'user',

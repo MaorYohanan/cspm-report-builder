@@ -25,7 +25,17 @@ from backend.models import FindingTemplate, User
 from backend.oauth import oauth
 from backend.services import password_service as pw
 from backend.services.audit_service import record_event
-from backend.services.auth_service import auth_enabled, get_or_create_user, google_enabled, require_role, session_expired
+from backend.services.auth_service import (
+    auth_enabled,
+    bump_session_epoch,
+    get_or_create_user,
+    google_enabled,
+    require_role,
+    session_epoch_ok,
+    session_expired,
+    session_user,
+    stamp_session_epoch,
+)
 from backend.services.client_ip import get_client_ip
 
 _log = logging.getLogger(__name__)
@@ -49,6 +59,12 @@ def _too_long(field: str):
     return _error(f"{field.capitalize()} must be at most {limit} characters", "too_long", 400, field=field, limit=limit)
 
 
+def _keep_own_session(user: User) -> None:
+    """After "sign out everywhere" bumped `user`'s epoch: when it is the admin's OWN row, this session stays signed in."""
+    if user.email == session.get("user_email"):
+        stamp_session_epoch(user)
+
+
 def _admin_count() -> int:
     return db.session.execute(
         db.select(db.func.count()).select_from(User).where(User.role == "admin")
@@ -66,6 +82,7 @@ _LOGIN_ERRORS = {
     "throttled": "יותר מדי ניסיונות כושלים. נסו שוב בעוד 15 דקות.",
     "expired": "תוקף הטופס פג. נסו שוב.",
     "missing": "יש למלא אימייל וסיסמה.",
+    "temp_password_expired": f"תוקף הסיסמה הזמנית פג (היא תקפה {pw.TEMP_PASSWORD_HOURS} שעות). יש לבקש ממנהל המערכת סיסמה זמנית חדשה.",
 }
 _POLICY_MESSAGES = {
     "password_too_short": f"הסיסמה צריכה להכיל לפחות {pw.MIN_LENGTH} תווים.",
@@ -118,6 +135,7 @@ def _sign_in(user: User, method: str):
     session["user_id"] = user.id
     session["pwfp"] = pw.fingerprint(user)  # a later password change / reset ends this session (require_role)
     session["login_at"] = int(time.time())  # absolute session lifetime (auth_service.SESSION_MAX_AGE_SECONDS)
+    stamp_session_epoch(user)  # logout / password change / role change / "sign out everywhere" bump it and end this session
     record_event("auth.login", "user", user.id, details={"method": method})
     return redirect("/")
 
@@ -157,6 +175,13 @@ def password_login():
     if _refuse_if_throttled(ip, email):
         return redirect(url_for("auth.login", error="throttled"))
     user, outcome = pw.authenticate(email, password)
+    if outcome == "temp_expired" and user is not None:
+        # Right temporary password, but older than pw.TEMP_PASSWORD_HOURS: refused, not signed in, no pending-change session.
+        # The password was correct, so it is NOT counted as a failed attempt.
+        _log.warning("Sign-in refused (temporary password expired): ip=%s email=%r", ip, _audit_email(email))
+        record_event("auth.login_failed", "user", user.id,
+                     details={"email": _audit_email(email), "reason": "temp_password_expired", "method": "password"})
+        return redirect(url_for("auth.login", error="temp_password_expired"))
     if outcome != "ok" or user is None:
         pw.record_failure(ip, email)
         # Every failure is audited and logged (never the password).
@@ -219,6 +244,9 @@ def _change_password_user() -> tuple[User | None, bool]:
         user = db.session.execute(db.select(User).where(User.email == email)).scalar_one_or_none()
         if user is not None and "pwfp" in session and session["pwfp"] != pw.fingerprint(user):
             session.clear()  # password changed elsewhere: this session ended
+            return None, False
+        if user is not None and not session_epoch_ok(user):
+            session.clear()  # ended server-side (logout / sign out everywhere / role change)
             return None, False
         return user, False
     return None, False
@@ -319,10 +347,24 @@ def callback():
     return _sign_in(user, "google")
 
 
-@auth_bp.route("/auth/logout")
+@auth_bp.route("/auth/logout", methods=["GET", "POST"])
 def logout():
+    """Sign out.
+
+    POST (the app's sign-out button; covered by the Origin / Sec-Fetch-Site CSRF guard) is the real sign-out: it ends EVERY
+    session of this user (a copied cookie stops working), then clears this one. A plain GET (a typed URL, or a cross-site
+    link / <img>) only clears this browser's session, so another site cannot sign the user out everywhere.
+    Only a still-valid session ends the user's sessions: a stale or already-revoked cookie changes nothing."""
     if session.get("user_email"):
-        record_event("auth.logout", "user", session.get("user_id"), details={"email": _audit_email(session["user_email"])})
+        record_event("auth.logout", "user", session.get("user_id"),
+                     details={"email": _audit_email(session["user_email"]), "everywhere": request.method == "POST"})
+        try:
+            user = session_user() if request.method == "POST" else None
+            if user is not None:
+                bump_session_epoch(user)
+        except Exception:
+            db.session.rollback()
+            _log.warning("Logout could not end the user's other sessions", exc_info=True)
     session.clear()
     return redirect(url_for("auth.login"))
 
@@ -359,8 +401,8 @@ def me():
     if not email:
         return jsonify({"oauth_enabled": True, "authenticated": False, "auth": methods}), 401
     user = db.session.execute(db.select(User).where(User.email == email)).scalar_one_or_none()
-    if user is None or ("pwfp" in session and session["pwfp"] != pw.fingerprint(user)):
-        session.clear()  # deleted user, or the password was changed / reset since this session started
+    if user is None or ("pwfp" in session and session["pwfp"] != pw.fingerprint(user)) or not session_epoch_ok(user):
+        session.clear()  # deleted user, password changed / reset, or the session was ended server-side (epoch)
         return jsonify({"oauth_enabled": True, "authenticated": False, "auth": methods}), 401
     return jsonify({"oauth_enabled": True, "authenticated": True, "email": email, "role": role, "auth": methods,
                     "has_password": bool(user.password_hash)})
@@ -399,7 +441,21 @@ def change_my_password():
     pw.set_password(user, new, temporary=False)
     db.session.commit()
     session["pwfp"] = pw.fingerprint(user)  # keep THIS session; every other session of the user ends
+    stamp_session_epoch(user)  # set_password bumped the epoch: re-stamp this session with the new one
     record_event("user.password_change", "user", user.id, details={"email": user.email, "forced": False})
+    return jsonify({"ok": True})
+
+
+@auth_bp.route("/api/me/sign-out-everywhere", methods=["POST"])
+@require_role("viewer")
+def sign_out_other_devices():
+    """Profile menu: end every OTHER session of the signed-in user (this one stays signed in)."""
+    user = session_user()
+    if user is None:
+        return _error("Sign-in is disabled or the session has no user", "no_user", 400)
+    bump_session_epoch(user)
+    stamp_session_epoch(user)
+    record_event("user.sessions_revoked", "user", user.id, details={"email": user.email, "self": True})
     return jsonify({"ok": True})
 
 
@@ -450,10 +506,27 @@ def set_user_password(user_id: int):
     reason = pw.policy_error(new, user.email) if isinstance(new, str) else "password_too_short"
     if reason:
         return _error(_POLICY_MESSAGES[reason], reason, 400, min_length=pw.MIN_LENGTH)
-    pw.set_password(user, new, temporary=True)
+    pw.set_password(user, new, temporary=True)  # also bumps the epoch (ends the user's sessions) and stamps the 72 h expiry
     db.session.commit()
     record_event("user.password_set", "user", user.id, details={"email": user.email, "temporary": True})
     return jsonify({"id": user.id, "has_password": True, "must_change_password": True, "locked": False})
+
+
+@auth_bp.route("/api/users/<int:user_id>/sign-out-everywhere", methods=["POST"])
+@require_role("admin")
+def sign_out_user_everywhere(user_id: int):
+    """Admin ends every session of a user (a lost laptop, a leaked cookie). Needs a real signed-in admin: the APP_TOKEN
+    bearer is refused on /api/users/*. When the admin targets themselves, the current session stays signed in."""
+    if not session.get("user_email"):
+        return _error("Signing a user out needs a signed-in admin (not the API token)", "session_required", 403)
+    user = db.session.get(User, user_id)
+    if not user:
+        return jsonify({"error": "Not found"}), 404
+    bump_session_epoch(user)
+    _keep_own_session(user)
+    record_event("user.sessions_revoked", "user", user.id,
+                 details={"email": user.email, "self": user.email == session.get("user_email")})
+    return jsonify({"id": user.id, "ok": True})
 
 
 @auth_bp.route("/api/users", methods=["POST"])
@@ -502,6 +575,8 @@ def update_user(user_id: int):
 
     old_role = user.role
     user.role = new_role
+    if old_role != new_role:
+        user.session_epoch = User.session_epoch + 1  # atomic SQL +1: the user's sessions end, they sign in again with the new role
     db.session.commit()
     if old_role != new_role:
         record_event("user.role_change", "user", user.id,

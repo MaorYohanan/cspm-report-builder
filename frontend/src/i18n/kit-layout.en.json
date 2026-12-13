@@ -28,5 +28,6 @@
   "kit.layout.title.layout": "Layout gallery",
   "kit.layout.stepper.readyShort": "ready",
   "kit.layout.stepHeader.eyebrow": "Step {n} of {total}",
-  "kit.layout.profile.changePassword": "Change password"
+  "kit.layout.profile.changePassword": "Change password",
+  "kit.layout.profile.signOutOthers": "Sign out of other devices"
 }

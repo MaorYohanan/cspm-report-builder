@@ -137,6 +137,7 @@ export const AUDIT_EVENTS: readonly AuditEvent[] = [
   ev(45, '2026-11-26T09:07:00Z', 'shira.alon@acme.example', 'auth.logout', 'u-08', null, { email: 'shira.alon@acme.example' }),
   ev(46, '2026-11-26T09:06:00Z', DANA, 'wiz.graphql_proxy', 'a1b2c3d4e5f60718', null, { allowed: true, operation: 'query' }),
   ev(47, '2026-11-26T09:05:00Z', DANA, 'wiz.ignore_issue', '3f6c1e2a-0000-4000-8000-000000000001', null, { queryType: 'issues', reason: 'accepted risk', ok: true }),
+  ev(48, '2026-11-26T08:50:00Z', DANA, 'user.sessions_revoked', 'u-08', null, { email: 'shira.alon@acme.example', self: false }),
   ev(24, '2026-11-26T07:05:12Z', DANA, 'user.role_change', 'u-08', null, { email: 'shira.alon@acme.example', before: 'editor', after: 'viewer' }),
   ev(23, '2026-11-25T11:22:00Z', MICHAL, 'exception.acknowledge', 'Messages do not contain payment data', 'payments-platform', mem('Messages do not contain payment data', 'acme-prod', 'acknowledged', 'הוכר: הודעות אינן מכילות נתוני תשלום')),
   ev(22, '2026-11-24T09:00:45Z', MICHAL, 'version.publish', '3.0', 'data-lake', { version: '3.0', risk_score: 7 }),

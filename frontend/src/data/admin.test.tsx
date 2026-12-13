@@ -137,6 +137,26 @@ describe('useUsers', () => {
     expect(await rejection(result.current.actions.setPassword('2', 'has-editor-a-in-it'))).toMatchObject({ code: 'password_contains_email', field: 'newPassword' });
     expect(await rejection(result.current.actions.setPassword('9', 'a-long-enough-pass'))).toMatchObject({ status: 404, kind: 'notFound' });
   });
+
+  it('signOutEverywhere: mock resolves for a known user and 404s for an unknown one (no network); live POSTs /api/users/<id>/sign-out-everywhere and the audit log re-reads', async () => {
+    api = installFetchMock([]);
+    const mock = renderHook(() => useUsers(), { wrapper: hookWrapper('mock').wrapper });
+    await act(() => mock.result.current.actions.signOutEverywhere('u-02'));
+    expect(await rejection(mock.result.current.actions.signOutEverywhere('u-404'))).toMatchObject({ status: 404 });
+    expect(api.calls).toEqual([]);
+    api.restore();
+    api = installFetchMock([
+      { method: 'POST', url: '/api/users/2/sign-out-everywhere', body: { id: 2, ok: true }, times: 1 },
+      { method: 'POST', url: '/api/users/9/sign-out-everywhere', status: 404, body: { error: 'Not found' } },
+      LIST,
+      ME_OFF,
+    ]);
+    const { result } = renderHook(() => useUsers(), { wrapper: hookWrapper('live').wrapper });
+    await ready(result);
+    await act(() => result.current.actions.signOutEverywhere('2'));
+    expect(api.callsTo('POST', '/api/users/2/sign-out-everywhere')).toHaveLength(1);
+    expect(await rejection(result.current.actions.signOutEverywhere('9'))).toMatchObject({ status: 404, kind: 'notFound' });
+  });
 });
 
 /* ================================================================== organisation templates */

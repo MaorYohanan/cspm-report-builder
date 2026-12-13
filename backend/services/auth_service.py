@@ -135,6 +135,68 @@ def session_expired() -> bool:
     return False
 
 
+def session_epoch_ok(user: User) -> bool:
+    """True when this session was issued under the user's current `session_epoch`.
+
+    Sessions are stamped with `epoch` at sign-in. A session without the key predates server-side revocation: it is stamped
+    with the current epoch on first sight (like `login_at`), so the deploy signs nobody out. Anything else that is not the
+    current integer epoch (an older epoch after a logout / password change / role change / "sign out everywhere", or junk) is
+    revoked; the caller clears the session.
+    """
+    current = int(user.session_epoch or 0)
+    if "epoch" not in session:
+        session["epoch"] = current
+        return True
+    stamped = session["epoch"]
+    return isinstance(stamped, int) and not isinstance(stamped, bool) and stamped == current
+
+
+def stamp_session_epoch(user: User) -> None:
+    """Bind the CURRENT session to the user's present epoch (sign-in, or a self-service action that must keep this session)."""
+    session["epoch"] = int(user.session_epoch or 0)
+
+
+def bump_session_epoch(user: User) -> int:
+    """End every session of `user`: one atomic `UPDATE ... SET session_epoch = session_epoch + 1`, committed. Returns the new epoch.
+
+    The caller re-stamps the current session (stamp_session_epoch) when that one must stay signed in."""
+    db.session.execute(db.update(User).where(User.id == user.id).values(session_epoch=User.session_epoch + 1))
+    db.session.commit()
+    db.session.refresh(user)
+    return int(user.session_epoch or 0)
+
+
+def session_user() -> User | None:
+    """The DB user behind the current signed-in session when the session is still valid (known user, password fingerprint
+    and epoch match), else None. Never clears the session (callers decide)."""
+    email = session.get("user_email")
+    if not email:
+        return None
+    user = db.session.execute(db.select(User).where(User.email == email)).scalar_one_or_none()
+    if user is None:
+        return None
+    if "pwfp" in session:
+        from backend.services.password_service import fingerprint
+        if session["pwfp"] != fingerprint(user):
+            return None
+    return user if session_epoch_ok(user) else None
+
+
+def session_revoked() -> bool:
+    """True (and the session is cleared) when a signed-in session was ended server-side (its epoch is no longer the user's).
+
+    Used by the app-wide before_request hook so even routes that never reach require_role refuse a revoked session. A session whose
+    user is unknown is left to require_role (which clears it)."""
+    email = session.get("user_email")
+    if not email:
+        return False
+    user = db.session.execute(db.select(User).where(User.email == email)).scalar_one_or_none()
+    if user is not None and not session_epoch_ok(user):
+        session.clear()
+        return True
+    return False
+
+
 def require_role(min_role: str):
     """Decorator that enforces a minimum role level on a route.
 
@@ -180,6 +242,10 @@ def require_role(min_role: str):
                 from backend.services.password_service import fingerprint
                 if session["pwfp"] != fingerprint(db_user):
                     db_user = None
+            # Server-side revocation: logout, password change / reset, role change and "sign out everywhere" bump the user's
+            # epoch, which ends every session issued under an older one.
+            if db_user and not session_epoch_ok(db_user):
+                db_user = None
             if not db_user:
                 session.clear()
                 if is_api:

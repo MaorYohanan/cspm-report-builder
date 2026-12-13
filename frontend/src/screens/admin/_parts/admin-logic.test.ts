@@ -51,8 +51,8 @@ describe('templates', () => {
 });
 
 describe('audit vocabulary', () => {
-  it('labels every one of the 33 real actions and 9 entity types in both languages (no raw ids on real data); the legacy ones match the legacy labels', () => {
-    expect(AUDIT_ACTIONS).toHaveLength(33);
+  it('labels every one of the 34 real actions and 9 entity types in both languages (no raw ids on real data); the legacy ones match the legacy labels', () => {
+    expect(AUDIT_ACTIONS).toHaveLength(34);
     expect(AUDIT_ENTITY_TYPES).toHaveLength(9);
     for (const lang of ['he', 'en'] as const) {
       for (const a of AUDIT_ACTIONS) {

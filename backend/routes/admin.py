@@ -153,15 +153,11 @@ def _validate_zip_safety(zip_file: zipfile.ZipFile) -> tuple[bool, str | None]:
 def _invalidate_all_sessions() -> None:
     """Invalidate all active sessions before restore.
 
-    This prevents orphaned sessions from persisting after data is wiped.
-    In production (with external session store), this would clear that store.
-    For Flask's default signed-cookie sessions, there's no server-side state to clear.
+    Flask's sessions are signed cookies with no server-side store. Sessions are ended by the restore itself: a user missing
+    from the restored table no longer resolves, and every restored user's `session_epoch` is raised above any live epoch inside
+    the restore transaction (see restore()), so no session issued before the restore matches any more.
     """
-    # For signed-cookie sessions, invalidation happens client-side when users
-    # try to use their old session cookie and the user_email no longer exists in DB.
-    # No server-side action needed.
-    # If using server-side sessions (redis, etc.), clear them here.
-    _log.info("Session invalidation triggered (no-op for signed-cookie sessions)")
+    _log.info("Session invalidation triggered (restore raises every user's session_epoch)")
 
 
 def _reset_sequences() -> None:
@@ -427,6 +423,8 @@ def restore():
 
         # Invalidate all active sessions before destructive operations
         _invalidate_all_sessions()
+        # Epoch floor: restored users get an epoch above every live one, so no pre-restore session can match by coincidence.
+        epoch_floor = db.session.execute(db.select(db.func.max(User.session_epoch))).scalar() or 0
 
         # Begin transaction for restore operation
         try:
@@ -466,8 +464,17 @@ def restore():
             # BL-65: keep the restoring admin signed in (same transaction as the data)
             kept_admin = _keep_restoring_admin(actor_email, actor_password_hash)
 
+            # Every session issued before the restore ends (an older backup carries older / no epochs): epoch = restored + floor + 1.
+            db.session.execute(db.update(User).values(session_epoch=User.session_epoch + int(epoch_floor) + 1))
+
             # Commit all changes
             db.session.commit()
+
+            # The restoring admin stays signed in: re-stamp this session with their new epoch.
+            if actor_email:
+                _restorer = db.session.execute(db.select(User).where(User.email == actor_email)).scalar_one_or_none()
+                if _restorer is not None and "epoch" in session:
+                    auth_service.stamp_session_epoch(_restorer)
 
             # Fix Issue 3: Reset sequences after commit and propagate exceptions
             # Note: If sequence reset fails after commit, data is already committed.

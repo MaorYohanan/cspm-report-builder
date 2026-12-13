@@ -61,6 +61,8 @@ import type {
   UpdateTemplateRequest,
   SetUserPasswordRequest,
   SetUserPasswordResponse,
+  SignOutEverywhereResponse,
+  SignOutOthersResponse,
   UpdateUserRequest,
   UploadStateResponse,
   UpsertMemoryRequest,
@@ -220,6 +222,10 @@ export const deleteUser = (id: number | string): Promise<DeleteUserResponse> => 
 /** Admin: a TEMPORARY password for a user (also unlocks the account). Failures carry the field `newPassword`. */
 export const setUserPassword = (id: number | string, body: SetUserPasswordRequest): Promise<SetUserPasswordResponse> =>
   refined(apiFetch<SetUserPasswordResponse>(`${userUrl(id)}/password`, { method: 'POST', body }), classifyPasswordError);
+/** Admin: end every session of a user (they sign in again). */
+export const signOutUserEverywhere = (id: number | string): Promise<SignOutEverywhereResponse> => refined(apiFetch<SignOutEverywhereResponse>(`${userUrl(id)}/sign-out-everywhere`, { method: 'POST' }), classifyUserError);
+/** Any signed-in user: end every OTHER session of the own account (this one stays signed in). */
+export const signOutOtherDevices = (): Promise<SignOutOthersResponse> => apiFetch<SignOutOthersResponse>('/api/me/sign-out-everywhere', { method: 'POST' });
 /** Any signed-in user: change (or, Google-only, add) the own password. Failures carry the field `currentPassword` | `newPassword`. */
 export const changeMyPassword = (body: ChangeMyPasswordRequest): Promise<ChangeMyPasswordResponse> =>
   refined(apiFetch<ChangeMyPasswordResponse>('/api/me/password', { method: 'POST', body }), classifyPasswordError);

@@ -120,6 +120,51 @@ def backup_sqlite_file(db_path: str, backup_dir: str, label: str) -> str:
     return dest
 
 
+# users columns added after the first schema, in the order they were introduced (name, SQLite column definition).
+_USERS_COLUMNS = (
+    ("password_hash", "VARCHAR(255)"),
+    ("must_change_password", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("failed_logins", "INTEGER NOT NULL DEFAULT 0"),
+    ("locked_until", "DATETIME"),
+    ("session_epoch", "INTEGER NOT NULL DEFAULT 0"),
+    ("temp_password_set_at", "DATETIME"),
+)
+
+
+def ensure_users_columns(conn, db_path: str | None = None, backup_dir: str | None = None) -> str | None:
+    """Add the users columns an older SQLite database lacks (local passwords 2026-12-10, session revocation 2026-12-13).
+
+    Idempotent: nothing happens when every column is there (or the table does not exist). When something is missing and
+    ``db_path`` / ``backup_dir`` are given, a consistent backup file is written FIRST: ``pre-passwords-<stamp>.db`` when the
+    password columns are missing (that backup also covers the later columns), else ``pre-session-epoch-<stamp>.db``. A failed
+    backup is logged and the (non-destructive, ADD COLUMN only) change still proceeds. Returns the backup path, or None.
+    """
+    cols = {r[1] for r in conn.execute(text("PRAGMA table_info(users)")).fetchall()}
+    missing = [(name, ddl) for name, ddl in _USERS_COLUMNS if cols and name not in cols]
+    if not missing:
+        return None
+    dest = None
+    if db_path and backup_dir:
+        import os
+
+        if os.path.exists(db_path):
+            label = "pre-passwords" if any(n == "password_hash" for n, _ in missing) else "pre-session-epoch"
+            try:
+                dest = backup_sqlite_file(db_path, backup_dir, label)
+                _log.warning("Adding %s to users: backup written to %s", ", ".join(n for n, _ in missing), dest)
+            except Exception as exc:
+                _log.warning("Pre-%s backup skipped: %s", label, exc)
+    for name, ddl in missing:
+        try:
+            conn.execute(text(f"ALTER TABLE users ADD COLUMN {name} {ddl}"))
+            conn.commit()
+        except Exception as exc:  # a concurrent process may have added it first
+            conn.rollback()
+            if "duplicate column" not in str(exc).lower():
+                _log.warning("users column %s skipped unexpectedly: %s", name, exc)
+    return dest
+
+
 def add_snapshot_environment(conn, db_path: str | None = None, backup_dir: str | None = None) -> bool:
     """Give ``report_snapshots`` the ``environment`` column and the unique key (product_id, environment, version).
 

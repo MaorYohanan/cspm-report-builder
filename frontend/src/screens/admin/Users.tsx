@@ -6,6 +6,7 @@ import { useUsers } from '../../data';
 import { useI18n, type MessageKey } from '../../i18n';
 import { Badge, Card, EmptyState } from '../../kit/data';
 import { Button, ChipGroup, Field, IconButton, Input, SearchField, Select } from '../../kit/forms';
+import { Icon } from '../../kit/layout';
 import { Tooltip, alert, confirm, toast } from '../../kit/overlays';
 import { ROLES, type Role } from '../../mocks';
 import { PageLayout } from '../_layouts';
@@ -167,6 +168,25 @@ function UsersScreen() {
     }
   };
 
+  const signOutEverywhere = async (user: UserLive) => {
+    const ok = await confirm({
+      title: t('scr.admin-users.signout.title', { name: user.email }),
+      message: t('scr.admin-users.signout.body', { email: user.email }),
+      confirmLabel: t('scr.admin-users.signout.confirm'),
+      danger: true,
+    });
+    if (!ok) return;
+    markPending(user.id, true);
+    try {
+      await actions.signOutEverywhere(user.id);
+      toast.success(t('scr.admin-users.toast.signedOut', { name: user.email }));
+    } catch (e) {
+      toast.error(t(messageKeyOf(e)));
+    } finally {
+      markPending(user.id, false);
+    }
+  };
+
   const columns: MColumn<UserLive>[] = [
     {
       id: 'name',
@@ -219,7 +239,7 @@ function UsersScreen() {
       header: t('scr.ga.details'),
       srOnlyHeader: true,
       align: 'end',
-      className: 'w-24',
+      className: 'w-32',
       cell: (u) => {
         const guard = guardUserChange(users, meId, u.id, 'delete');
         return (
@@ -227,6 +247,11 @@ function UsersScreen() {
             <Tooltip content={t('scr.password.set.tooltip')}>
               <IconButton size="sm" aria-label={t('scr.password.set.action', { name: u.email })} aria-disabled={pending.has(u.id) || undefined} onClick={() => !pending.has(u.id) && setPasswordFor(u)}>
                 <GIcon name="key" size={16} />
+              </IconButton>
+            </Tooltip>
+            <Tooltip content={t('scr.admin-users.signout.tooltip')}>
+              <IconButton size="sm" aria-label={t('scr.admin-users.signout.action', { name: u.email })} aria-disabled={pending.has(u.id) || undefined} onClick={() => !pending.has(u.id) && void signOutEverywhere(u)}>
+                <Icon name="logout" directional width={16} height={16} />
               </IconButton>
             </Tooltip>
             <Tooltip content={guard === 'ok' ? t('scr.ga.delete') : guardMessage(guard, 'delete')}>

@@ -107,17 +107,32 @@ describe('clearUserData / signOutAndClear', () => {
     expect(left.sort()).toEqual([...keptPrefs, 'cspm_report_autosave_legacy_unscoped_probe'].sort());
   });
 
-  it('signOutAndClear resets the live store first, clears, then navigates to the logout route; the page-unload flush cannot bring the report back', () => {
+  it('signOutAndClear resets the live store first, clears, POSTs the logout (ends all sessions), then navigates to the GET route; the page-unload flush cannot bring the report back', async () => {
     seed();
     const nav = vi.fn();
     const order: string[] = [];
     const reset = vi.spyOn(liveReportDoc.getState(), 'reset').mockImplementation(() => void order.push('reset'));
+    const post = vi.fn(() => {
+      order.push('post');
+      return Promise.resolve(new Response(null, { status: 302 }));
+    });
     nav.mockImplementation(() => order.push('navigate'));
-    signOutAndClear(nav);
-    expect(order).toEqual(['reset', 'navigate']);
+    await signOutAndClear(nav, post);
+    expect(order).toEqual(['reset', 'post', 'navigate']);
+    expect(post).toHaveBeenCalledWith('/auth/logout');
     expect(nav).toHaveBeenCalledWith('/auth/logout');
     expect(localStorage.getItem(STORAGE_KEYS.autosave)).toBeNull();
     for (const k of keptPrefs) expect(localStorage.getItem(k)).toBe('pref');
+    reset.mockRestore();
+  });
+
+  it('still clears the browser and navigates when the logout POST fails', async () => {
+    seed();
+    const nav = vi.fn();
+    const reset = vi.spyOn(liveReportDoc.getState(), 'reset').mockImplementation(() => undefined);
+    await signOutAndClear(nav, () => Promise.reject(new Error('offline')));
+    expect(nav).toHaveBeenCalledWith('/auth/logout');
+    expect(localStorage.getItem(STORAGE_KEYS.autosave)).toBeNull();
     reset.mockRestore();
   });
 });

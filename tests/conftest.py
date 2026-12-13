@@ -8,6 +8,22 @@ import shutil
 # (monkeypatch backend.services.auth_service._AUTH_ENABLED = True). Must be set before backend modules are imported.
 os.environ.setdefault("AUTH_DISABLED", "1")
 
+# Importing app.py (several tests do) runs its start-up DB steps and calls load_dotenv(). Point it at a throw-away SQLite file so
+# the real instance/app.db is never opened, migrated or written by a test run, and blank the real integration credentials
+# (load_dotenv does not override variables that are already set) so no test can reach the real Wiz / Gemini APIs.
+import atexit
+import tempfile
+
+_TEST_DB_DIR = tempfile.mkdtemp(prefix="cspm-tests-db-")
+atexit.register(shutil.rmtree, _TEST_DB_DIR, ignore_errors=True)
+os.environ.setdefault("CSPM_SQLITE_PATH", os.path.join(_TEST_DB_DIR, "app.db"))
+for _cred in ("WIZI_CLIENT_ID", "WIZI_CLIENT_SECRET", "GEMINI_API_KEY"):
+    os.environ.setdefault(_cred, "")
+
+# test_ssc_query.py is a manual LIVE script, not a test: at import it authenticates against the real Wiz tenant and runs real GraphQL
+# queries (and calls sys.exit-style prints at module level). It must never be collected by a normal run.
+collect_ignore = ["test_ssc_query.py"]
+
 import pytest
 from flask import Flask
 

@@ -142,7 +142,7 @@ async function probeGlobalEdges(router: Router, user: ReturnType<typeof userEven
   await user.keyboard('{Escape}');
   await user.click(screen.getByRole('button', { name: PROFILE }));
   const key = router.state.location.key;
-  await user.click(await screen.findByRole('menuitem', { name: /sign out/i }));
+  await user.click(await screen.findByRole('menuitem', { name: /^sign out$/i }));
   await waitFor(() => expect(router.state.location.key).not.toBe(key));
   edges.push({ to: at(router), label: 'Profile menu: Sign out', cost: 2, kind: 2 });
   return edges;
