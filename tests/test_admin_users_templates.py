@@ -105,15 +105,15 @@ def test_admin_can_be_demoted_or_deleted_while_another_admin_remains(api, oauth_
     assert api.delete(f"/api/users/{b}").status_code == 200
 
 
-def test_last_admin_guard_applies_to_the_app_token_bearer_with_oauth_on(api, monkeypatch):
+def test_app_token_bearer_is_capped_at_editor_so_user_admin_routes_are_forbidden(api, monkeypatch):
+    """The bearer used to be implicit admin (it could demote / delete admins); it is now refused on admin routes."""
     monkeypatch.setattr(auth_service, "_AUTH_ENABLED", True)
     monkeypatch.setattr(auth_service, "_APP_TOKEN", "tok")
     admin = _user("a@x.com", "admin")
     h = {"Authorization": "Bearer tok"}
-    r = api.patch(f"/api/users/{admin}", json={"role": "viewer"}, headers=h)
-    assert (r.status_code, r.json["code"]) == (400, "last_admin")
-    r = api.delete(f"/api/users/{admin}", headers=h)
-    assert (r.status_code, r.json["code"]) == (400, "last_admin")
+    assert api.patch(f"/api/users/{admin}", json={"role": "viewer"}, headers=h).status_code == 403
+    assert api.delete(f"/api/users/{admin}", headers=h).status_code == 403
+    assert db.session.get(User, admin).role == "admin"
 
 
 # ---------------------------------------------------------------------------

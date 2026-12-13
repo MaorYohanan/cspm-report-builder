@@ -25,7 +25,7 @@ from backend.models import FindingTemplate, User
 from backend.oauth import oauth
 from backend.services import password_service as pw
 from backend.services.audit_service import record_event
-from backend.services.auth_service import auth_enabled, get_or_create_user, google_enabled, require_role
+from backend.services.auth_service import auth_enabled, get_or_create_user, google_enabled, require_role, session_expired
 from backend.services.client_ip import get_client_ip
 
 _log = logging.getLogger(__name__)
@@ -63,7 +63,7 @@ def _admin_count() -> int:
 # so the page never tells whether an account exists.
 _LOGIN_ERRORS = {
     "invalid": f"האימייל או הסיסמה שגויים. אחרי {pw.MAX_FAILED_LOGINS} ניסיונות כושלים החשבון ננעל ל-{pw.LOCK_MINUTES} דקות.",
-    "throttled": "יותר מדי ניסיונות כושלים מהמחשב הזה. נסו שוב בעוד 15 דקות.",
+    "throttled": "יותר מדי ניסיונות כושלים. נסו שוב בעוד 15 דקות.",
     "expired": "תוקף הטופס פג. נסו שוב.",
     "missing": "יש למלא אימייל וסיסמה.",
 }
@@ -76,6 +76,8 @@ _POLICY_MESSAGES = {
     "password_current_wrong": "הסיסמה הנוכחית שגויה.",
     "account_locked": f"יותר מדי ניסיונות שגויים. נסו שוב בעוד {pw.LOCK_MINUTES} דקות.",
     "password_same": "הסיסמה החדשה זהה לנוכחית.",
+    "password_common": "הסיסמה נפוצה מדי וקלה לניחוש. בחרו סיסמה אחרת.",
+    "throttled": "יותר מדי ניסיונות כושלים. נסו שוב בעוד 15 דקות.",
     "expired": "תוקף הטופס פג. נסו שוב.",
 }
 # A temporary-password session may only be used briefly to pick the new password.
@@ -115,6 +117,7 @@ def _sign_in(user: User, method: str):
     session["user_role"] = user.role
     session["user_id"] = user.id
     session["pwfp"] = pw.fingerprint(user)  # a later password change / reset ends this session (require_role)
+    session["login_at"] = int(time.time())  # absolute session lifetime (auth_service.SESSION_MAX_AGE_SECONDS)
     record_event("auth.login", "user", user.id, details={"method": method})
     return redirect("/")
 
@@ -149,13 +152,15 @@ def password_login():
     password = request.form.get("password") or ""
     if not email or not password:
         return redirect(url_for("auth.login", error="missing"))
-    blocked = pw.ip_blocked(ip)
+    # HARD throttle (per address+email pair, and a per-address ceiling): refused WITHOUT checking the password, so a flood
+    # gains nothing even with a correct guess. Only failures are counted; a refused attempt does not extend the window.
+    if _refuse_if_throttled(ip, email):
+        return redirect(url_for("auth.login", error="throttled"))
     user, outcome = pw.authenticate(email, password)
     if outcome != "ok" or user is None:
-        pw.record_ip_failure(ip)
-        if blocked:
-            # Advisory throttle: no audit rows for a flooding address (a correct password still works).
-            return redirect(url_for("auth.login", error="throttled"))
+        pw.record_failure(ip, email)
+        # Every failure is audited and logged (never the password).
+        _log.warning("Failed sign-in: ip=%s email=%r reason=%s", ip, _audit_email(email), outcome)
         record_event("auth.login_failed", "user", user.id if user else None,
                      details={"email": _audit_email(email), "reason": outcome, "method": "password"})
         if outcome == "locked_now" and user is not None:
@@ -170,6 +175,24 @@ def password_login():
         session["pw_change_at"] = int(time.time())
         return redirect(url_for("auth.change_password"))
     return _sign_in(user, "password")
+
+
+def _refuse_if_throttled(ip: str, email: str) -> bool:
+    """True when this sign-in / re-authentication attempt must be refused unchecked (per-pair or per-address hard limit).
+
+    A refusal is NOT counted (it never extends the window), is written to the app log, and is audited as ONE aggregated
+    `auth.login_flood` event per (address, email) pair or per address per 15-minute window instead of a row per refusal."""
+    scope = pw.throttle_reason(ip, email)
+    if scope is None:
+        return False
+    safe_email = _audit_email(email)
+    _log.warning("Sign-in refused (%s throttle): ip=%s email=%r", scope, ip, safe_email)
+    key = f"ip:{ip}" if scope == "ip" else f"pair:{ip}|{email}"
+    if pw.claim_flood_event(key):
+        count = pw.ip_failure_count(ip) if scope == "ip" else pw.pair_failure_count(ip, email)
+        record_event("auth.login_flood", "user", None,
+                     details={"scope": scope, "ip": ip, "email": safe_email, "count": count, "window_minutes": 15})
+    return True
 
 
 def _pending_user() -> User | None:
@@ -190,6 +213,8 @@ def _change_password_user() -> tuple[User | None, bool]:
     if session.get("pw_change_user_id") and not session.get("user_email"):
         return _pending_user(), True
     email = session.get("user_email")
+    if email and session_expired():
+        return None, False  # older than the absolute session lifetime (the session was just cleared)
     if email:
         user = db.session.execute(db.select(User).where(User.email == email)).scalar_one_or_none()
         if user is not None and "pwfp" in session and session["pwfp"] != pw.fingerprint(user):
@@ -216,8 +241,18 @@ def change_password():
             current = request.form.get("current_password") or ""
             new = request.form.get("new_password") or ""
             confirm = request.form.get("confirm_password") or ""
-            check = pw.check_current(user, current) if needs_current else "ok"
-            if check == "locked":
+            ip = get_client_ip()
+            if needs_current and _refuse_if_throttled(ip, user.email):
+                check = "throttled"
+            elif needs_current:
+                check = pw.check_current(user, current)
+                if check != "ok":
+                    pw.record_failure(ip, user.email)
+            else:
+                check = "ok"
+            if check == "throttled":
+                error_code = "throttled"
+            elif check == "locked":
                 error_code = "account_locked"
             elif check == "wrong":
                 error_code = "password_current_wrong"
@@ -236,7 +271,7 @@ def change_password():
     return _no_store(make_response(render_template(
         "change_password.html", csrf_token=_csrf_token(), forced=pending, needs_current=needs_current,
         email=user.email, error=_POLICY_MESSAGES.get(error_code or ""), min_length=pw.MIN_LENGTH,
-    ), 400 if error_code else 200))
+    ), (429 if error_code == "throttled" else 400) if error_code else 200))
 
 
 @auth_bp.route("/auth/google")
@@ -257,21 +292,28 @@ def callback():
         token = oauth.google.authorize_access_token()
     except Exception:
         _log.exception("OAuth callback error")
+        record_event("auth.oauth_denied", "user", None, details={"reason": "token_error", "method": "google"})
         return redirect(url_for("auth.error", reason="invalid"))
     userinfo = token.get("userinfo", {})
     email = (userinfo.get("email") or "").lower().strip()
 
     if not email or not userinfo.get("email_verified"):
+        record_event("auth.oauth_denied", "user", None,
+                     details={"reason": "unverified_email", "email": _audit_email(email), "method": "google"})
         return redirect(url_for("auth.error", reason="invalid"))
 
     # Gate 1: domain whitelist
     allowed_domain = os.environ.get("ALLOWED_DOMAIN", "").strip().lower()
     if allowed_domain and not email.endswith(f"@{allowed_domain}"):
+        record_event("auth.oauth_denied", "user", None,
+                     details={"reason": "domain_not_allowed", "email": _audit_email(email), "method": "google"})
         return redirect(url_for("auth.error", reason="domain"))
 
-    # Gate 2: DB whitelist + bootstrap
+    # Gate 2: DB whitelist + bootstrap (the first admin needs INITIAL_ADMIN_EMAIL, see get_or_create_user)
     user = get_or_create_user(email)
     if user is None:
+        record_event("auth.oauth_denied", "user", None,
+                     details={"reason": "not_on_allow_list", "email": _audit_email(email), "method": "google"})
         return redirect(url_for("auth.error", reason="unauthorized"))
 
     return _sign_in(user, "google")
@@ -279,6 +321,8 @@ def callback():
 
 @auth_bp.route("/auth/logout")
 def logout():
+    if session.get("user_email"):
+        record_event("auth.logout", "user", session.get("user_id"), details={"email": _audit_email(session["user_email"])})
     session.clear()
     return redirect(url_for("auth.login"))
 
@@ -310,6 +354,8 @@ def me():
     if not auth_enabled():
         return jsonify({"oauth_enabled": False, "authenticated": True})
     methods = {"password": True, "google": google_enabled()}
+    if email and session_expired():
+        email = None  # older than the absolute session lifetime: the session was just cleared
     if not email:
         return jsonify({"oauth_enabled": True, "authenticated": False, "auth": methods}), 401
     user = db.session.execute(db.select(User).where(User.email == email)).scalar_one_or_none()
@@ -334,8 +380,13 @@ def change_my_password():
     if not isinstance(current, str) or not isinstance(new, str):
         return _error("Invalid body", "invalid_body", 400)
     if user.password_hash:
-        # same counter + lock as sign-in: a stolen session cannot guess the real password
+        # same counter + lock + hard throttle as sign-in: a stolen session cannot guess the real password
+        ip = get_client_ip()
+        if _refuse_if_throttled(ip, user.email):
+            return _error(_POLICY_MESSAGES["throttled"], "throttled", 429)
         check = pw.check_current(user, current)
+        if check != "ok":
+            pw.record_failure(ip, user.email)
         if check == "locked":
             return _error(_POLICY_MESSAGES["account_locked"], "account_locked", 423)
         if check == "wrong":

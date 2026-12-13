@@ -595,11 +595,13 @@ def test_capture_ip_and_user_agent_untrusted_ignores_xff(app, monkeypatch):
     assert e.user_agent == "UnitTest/1.0"
 
 
-def test_capture_ip_trusted_uses_first_xff(app, monkeypatch):
+def test_capture_ip_never_parses_xff_itself(app, monkeypatch):
+    """AUTH-1: X-Forwarded-For is only honoured by ProxyFix (rightmost-N, see test_security_auth_proxy); the audit log
+    reads request.remote_addr, so even TRUSTED_PROXY plus a forged leftmost entry cannot change the stored address."""
     monkeypatch.setenv("TRUSTED_PROXY", "1")
     e = _record(app, {"X-Forwarded-For": "1.2.3.4, 10.1.1.1"})
-    assert e.source_ip == "1.2.3.4"
-    e = _record(app)  # trusted but no XFF header -> remote_addr
+    assert e.source_ip == "10.0.0.5"
+    e = _record(app)
     assert e.source_ip == "10.0.0.5"
 
 
@@ -622,10 +624,10 @@ def test_trusted_xff_garbage_falls_back_to_remote_addr_or_null(app, monkeypatch)
 
 def test_valid_ipv4_ipv6_pass_through(app, monkeypatch):
     monkeypatch.setenv("TRUSTED_PROXY", "1")
-    assert _record(app, {"X-Forwarded-For": " 203.0.113.9 "}).source_ip == "203.0.113.9"
-    assert _record(app, {"X-Forwarded-For": "2001:db8::1"}).source_ip == "2001:db8::1"
-    assert _record(app, {"X-Forwarded-For": "[2001:db8::2]"}).source_ip == "2001:db8::2"
-    assert _record(app, {"X-Forwarded-For": "fe80::1%eth0"}).source_ip == "fe80::1"
+    assert _record(app, addr="203.0.113.9").source_ip == "203.0.113.9"
+    assert _record(app, addr="2001:db8::1").source_ip == "2001:db8::1"
+    assert _record(app, addr="[2001:db8::2]").source_ip == "2001:db8::2"
+    assert _record(app, addr="fe80::1%eth0").source_ip == "fe80::1"
 
 
 def test_user_agent_bidi_chars_stripped(app):

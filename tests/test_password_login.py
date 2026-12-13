@@ -143,18 +143,16 @@ def test_lockout_after_five_failures_then_admin_reset_unlocks(c):
     assert _login(c, "a@example.com", GOOD).headers["Location"].endswith("/")
 
 
-def test_ip_throttle_is_advisory(c, monkeypatch):
-    """A flooding address gets the throttle message and no audit rows, but a CORRECT password still signs in
-    (behind a shared proxy IP a hard block would lock everybody out)."""
-    monkeypatch.setattr(pw, "IP_MAX_FAILURES", 3)
+def test_ip_throttle_is_hard(c, monkeypatch):
+    """A flooding address+email pair is refused WITHOUT a password check: even the CORRECT password no longer signs in."""
+    monkeypatch.setattr(pw, "PAIR_MAX_FAILURES", 3)
     _user()
     for _ in range(3):
-        _login(c, "nobody@example.com", "whatever password")
-    rows_before = len(_actions())
-    r = _login(c, "nobody@example.com", "whatever password")
+        _login(c, "a@example.com", "whatever password")
+    r = _login(c, "a@example.com", GOOD)
     assert r.headers["Location"].endswith("error=throttled")
-    assert len(_actions()) == rows_before  # no audit row for a throttled address
-    assert _login(c, "a@example.com", GOOD).headers["Location"].endswith("/")
+    with c.session_transaction() as s:
+        assert "user_email" not in s
 
 
 def test_non_ascii_csrf_is_a_clean_refusal(c):
@@ -367,7 +365,9 @@ def test_app_token_cannot_set_passwords(c, monkeypatch):
     target = _user(email="e@example.com", role="editor")
     monkeypatch.setattr(auth_service, "_APP_TOKEN", "test-token")
     r = c.post(f"/api/users/{target.id}/password", json={"password": GOOD2}, headers={"Authorization": "Bearer test-token"})
-    assert r.status_code == 403 and r.get_json()["code"] == "session_required"
+    # the bearer is capped at editor, so require_role already refuses it (the session_required check stays as a second line)
+    assert r.status_code == 403
+    assert db.session.execute(db.select(User).where(User.id == target.id)).scalar_one().must_change_password is False
 
 
 def test_malformed_stored_hash_is_a_failure_not_a_crash(c):

@@ -50,7 +50,7 @@ def test_client_routes_get_the_html_shell_without_cache(client, dist, path):
     resp = client.get(path)
     assert resp.status_code == 200
     assert b"<title>spa</title>" in resp.data
-    assert "no-cache" in resp.headers["Cache-Control"]
+    assert resp.headers["Cache-Control"] == "no-store"  # the shell is never stored (AUTH-9)
 
 
 def test_bare_app_redirects_to_the_slash_form(client, dist):

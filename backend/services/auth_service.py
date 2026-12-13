@@ -9,6 +9,8 @@ from __future__ import annotations
 import hmac
 import logging
 import os
+import sys
+import time
 from datetime import UTC, datetime
 from functools import wraps
 
@@ -23,6 +25,11 @@ _log = logging.getLogger(__name__)
 # Role hierarchy: higher index = more permissive
 _ROLE_ORDER: dict[str, int] = {"viewer": 0, "editor": 1, "admin": 2}
 
+# The APP_TOKEN bearer (scripts / CI) is a shared, never-expiring secret: it can never act as admin.
+BEARER_MAX_ROLE = "editor"
+# A signed-in session ends this long after sign-in, however active it is (the cookie itself is refreshed on every request).
+SESSION_MAX_AGE_SECONDS = 12 * 3600
+
 # Cached at module load — these are static env config, not request-time values.
 _AUTH_ENABLED: bool = os.environ.get("AUTH_DISABLED", "").strip().lower() not in ("1", "true", "yes")
 _APP_TOKEN: str = os.environ.get("APP_TOKEN", "")
@@ -33,21 +40,40 @@ def auth_enabled() -> bool:
     return _AUTH_ENABLED
 
 
+def production_mode_reason() -> str | None:
+    """Why this process counts as a production run, or None (tests / local scripts / a dev run).
+
+    Production = a production database is configured (DATABASE_URL), Cloud Run (K_SERVICE) or gunicorn. One detection
+    shared by the AUTH_DISABLED refusal and the strong-SECRET_KEY start-up check (app.py).
+    """
+    if os.environ.get("DATABASE_URL"):
+        return "DATABASE_URL is set (production)"
+    if os.environ.get("K_SERVICE"):
+        return "K_SERVICE is set (Cloud Run)"
+    if "gunicorn" in os.environ.get("SERVER_SOFTWARE", "").lower() or "gunicorn" in (sys.argv[0] if sys.argv else "").lower():
+        return "running under gunicorn"
+    return None
+
+
+def auth_disabled_refusal() -> str | None:
+    """Why AUTH_DISABLED=1 must be refused in this process, or None when it is allowed (same detection as production_mode_reason)."""
+    return production_mode_reason()
+
+
 def google_enabled() -> bool:
     """Google sign-in is offered when GOOGLE_CLIENT_ID is set (read at call time)."""
     return bool(os.environ.get("GOOGLE_CLIENT_ID"))
 
 
 def get_or_create_user(email: str) -> User | None:
-    """Return the DB User for *email*, creating an Admin if bootstrap applies.
+    """Return the DB User for *email*, creating the first Admin if the bootstrap rule applies.
 
     Bootstrap rules (checked only when the user does NOT already exist):
-    - If the Users table is empty → first login gets Admin automatically.
-      If INITIAL_ADMIN_EMAIL is set it acts as a filter: only that specific
-      email may claim the bootstrap slot; all others are rejected until the
-      designated admin logs in first and then adds them via the UI.
-    - If the table already has users → the email must already be in the DB
-      (added by an admin). No auto-promotion. Return None to reject.
+    - The Users table is empty AND INITIAL_ADMIN_EMAIL is set AND equals this email (case-insensitive) -> Admin.
+      Without INITIAL_ADMIN_EMAIL nobody becomes admin through Google sign-in: anyone with an account in the allowed
+      domain could otherwise claim the first-admin slot of a fresh database. The first admin is then created with
+      scripts/set_password.py.
+    - Otherwise the email must already be in the DB (added by an admin). No auto-promotion. Return None to reject.
     """
     user = db.session.execute(
         db.select(User).where(User.email == email)
@@ -61,9 +87,7 @@ def get_or_create_user(email: str) -> User | None:
 
     if count == 0:
         initial_admin = os.environ.get("INITIAL_ADMIN_EMAIL", "").strip().lower()
-        if initial_admin and email.lower() != initial_admin:
-            # Table is empty but this isn't the designated first admin.
-            # Reject so the intended admin can claim the bootstrap slot.
+        if not initial_admin or email.strip().lower() != initial_admin:
             return None
         user = User(email=email, role="admin", created_at=datetime.now(UTC))
         db.session.add(user)
@@ -83,11 +107,40 @@ def get_or_create_user(email: str) -> User | None:
     return None
 
 
+def bearer_matches() -> bool:
+    """True when the request carries `Authorization: Bearer <APP_TOKEN>` (APP_TOKEN configured)."""
+    if not _APP_TOKEN:
+        return False
+    header = request.headers.get("Authorization", "")
+    return header.startswith("Bearer ") and hmac.compare_digest(header[7:].encode(), _APP_TOKEN.encode())
+
+
+def session_expired() -> bool:
+    """True (and the session is cleared) when a signed-in session is older than SESSION_MAX_AGE_SECONDS.
+
+    `login_at` is stamped at sign-in. A session without it (it predates this check) gets stamped on first sight, so it
+    is bounded too without forcing everybody to sign in again at the deploy.
+    """
+    if not session.get("user_email"):
+        return False
+    now = time.time()
+    try:
+        login_at = float(session.get("login_at"))
+    except (TypeError, ValueError):
+        session["login_at"] = int(now)
+        return False
+    if now - login_at > SESSION_MAX_AGE_SECONDS or login_at > now + 300:
+        session.clear()
+        return True
+    return False
+
+
 def require_role(min_role: str):
     """Decorator that enforces a minimum role level on a route.
 
     No-op when sign-in is disabled (AUTH_DISABLED=1, tests / local scripts only).
-    APP_TOKEN bearer grants implicit admin access even in OAuth mode.
+    A valid APP_TOKEN bearer (scripts / CI) is capped at BEARER_MAX_ROLE ("editor"): admin routes answer 403 for it.
+    A signed-in session older than SESSION_MAX_AGE_SECONDS is ended here (absolute lifetime, activity does not extend it).
     """
     def decorator(f):
         @wraps(f)
@@ -95,20 +148,24 @@ def require_role(min_role: str):
             if not _AUTH_ENABLED:
                 return f(*args, **kwargs)
 
-            # APP_TOKEN bearer bypass (for scripts / CI)
-            if _APP_TOKEN:
-                auth_header = request.headers.get("Authorization", "")
-                if auth_header.startswith("Bearer ") and hmac.compare_digest(
-                    auth_header[7:].encode(), _APP_TOKEN.encode()
-                ):
-                    _log.warning(
-                        "APP_TOKEN bypass used on role-gated route",
-                        extra={"route": request.path, "method": request.method},
-                    )
-                    return f(*args, **kwargs)
-
-            user_email = session.get("user_email", "")
             is_api = request.path.startswith("/api/")
+
+            # APP_TOKEN bearer (for scripts / CI): never above BEARER_MAX_ROLE
+            if bearer_matches():
+                if _ROLE_ORDER.get(min_role, 0) > _ROLE_ORDER[BEARER_MAX_ROLE]:
+                    _log.warning("APP_TOKEN refused on a %s route", min_role,
+                                 extra={"route": request.path, "method": request.method})
+                    if is_api:
+                        return jsonify({"error": "Forbidden"}), 403
+                    return redirect(url_for("auth.error", reason="forbidden"))
+                _log.warning(
+                    "APP_TOKEN used on role-gated route",
+                    extra={"route": request.path, "method": request.method},
+                )
+                return f(*args, **kwargs)
+
+            session_expired()  # an expired session is cleared here, so it falls into the "not signed in" branch
+            user_email = session.get("user_email", "")
             if not user_email:
                 if is_api:
                     return jsonify({"error": "Unauthorized"}), 401

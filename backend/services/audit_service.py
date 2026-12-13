@@ -103,8 +103,8 @@ def resolve_actor() -> tuple[str, str]:
         return str(email), str(session.get("user_role") or "unknown")
     app_token = os.environ.get("APP_TOKEN", "")
     header = request.headers.get("Authorization", "")
-    if app_token and header.startswith("Bearer ") and hmac.compare_digest(header[7:], app_token):
-        return "app-token", "admin"
+    if app_token and header.startswith("Bearer ") and hmac.compare_digest(header[7:].encode(), app_token.encode()):
+        return "app-token", "editor"  # the bearer is capped at editor (auth_service.BEARER_MAX_ROLE)
     return "anonymous", "unknown"
 
 

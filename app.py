@@ -23,6 +23,7 @@ from collections import defaultdict
 from datetime import timedelta
 from pathlib import Path
 from typing import Dict
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from flask import (
@@ -67,17 +68,34 @@ app = Flask(
 # Secret key — required for signed sessions (OAuth mode)
 # ---------------------------------------------------------------------------
 
+_SECRET_PLACEHOLDERS = {"your-generated-secret-key", "change-me", "changeme", "dev", "secret"}
+_MIN_SECRET_LENGTH = 32
+
+
+def _check_production_secret(secret: str) -> None:
+    """Production (DATABASE_URL, Cloud Run or gunicorn: auth_service.production_mode_reason) refuses to start with a missing,
+    short or placeholder SECRET_KEY: a guessable key lets anybody forge a signed session cookie (and so any role)."""
+    if not secret:
+        raise RuntimeError("Production start-up blocked: SECRET_KEY is not set. Set it to a random value of at least "
+                           f"{_MIN_SECRET_LENGTH} characters (e.g. python -c \"import secrets; print(secrets.token_hex(32))\").")
+    if len(secret) < _MIN_SECRET_LENGTH or secret.strip().lower() in _SECRET_PLACEHOLDERS:
+        raise RuntimeError("Production start-up blocked: SECRET_KEY is too short or a known placeholder. Use a random value "
+                           f"of at least {_MIN_SECRET_LENGTH} characters.")
+
+
 _secret_key = os.environ.get("SECRET_KEY", "")
-if not _secret_key:
+from backend.services.auth_service import production_mode_reason as _production_mode_reason
+if _production_mode_reason():
+    _check_production_secret(_secret_key)
+elif not _secret_key:
     _secret_key = secrets.token_hex(32)
-    if os.environ.get("DATABASE_URL"):
-        _log.critical(
-            "SECRET_KEY not set in production — all sessions will be invalidated on every restart. "
-            "Set SECRET_KEY to a stable random value."
-        )
-    else:
-        _log.warning("SECRET_KEY not set — sessions will be invalidated on restart. Set SECRET_KEY in production.")
+    _log.warning("SECRET_KEY not set — sessions will be invalidated on restart. Set SECRET_KEY in production.")
 app.config["SECRET_KEY"] = _secret_key
+
+# Behind a reverse proxy (TRUSTED_PROXY=<hops>): real client IP + scheme from the proxy's X-Forwarded-* entries (ProxyFix).
+from backend.services.client_ip import install_proxy_fix
+from backend.services.retention import cleanup_days
+install_proxy_fix(app)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 # SameSite=Strict breaks OAuth (state cookie not sent on cross-site callback redirect).
 # Use Lax when OAuth is enabled; Strict otherwise (APP_TOKEN-only mode).
@@ -260,11 +278,13 @@ else:
 
 # Sign-in is always required (local password and/or Google). AUTH_DISABLED=1 restores the old open mode for the
 # test suite and local check scripts only, and is refused in production (DATABASE_URL set).
+from backend.services.auth_service import auth_disabled_refusal as _auth_disabled_refusal
 from backend.services.auth_service import auth_enabled as _auth_enabled
 if not _auth_enabled():
-    if os.environ.get("DATABASE_URL"):
+    _refusal = _auth_disabled_refusal()
+    if _refusal:
         raise RuntimeError(
-            "Production start-up blocked: AUTH_DISABLED is set. It turns sign-in off and is for tests / local scripts only."
+            f"Production start-up blocked: AUTH_DISABLED is set ({_refusal}). It turns sign-in off and is for tests / local scripts only."
         )
     _log.warning("AUTH_DISABLED is set: sign-in is OFF and every user is treated as admin (tests / local scripts only)")
 
@@ -329,33 +349,91 @@ def check_rate_limit() -> bool:
 
 
 def check_auth() -> bool:
-    """Return True if auth passes (no token set = open access)."""
+    """Return True if the APP_TOKEN bearer is valid (no token set = open access).
+
+    Only the `Authorization: Bearer` header is accepted. The old `?token=` query parameter was removed: a token in a URL
+    ends up in access logs, browser history and Referer headers.
+    """
     if not APP_TOKEN:
         return True
     header = request.headers.get("Authorization", "")
     if header.startswith("Bearer "):
         return hmac.compare_digest(header[7:].encode(), APP_TOKEN.encode())
-    # Fallback for browser-initiated GET downloads (<a href> can't set headers).
-    # Only honoured on GET so the token is not exposed on mutating endpoints.
-    # Accepted risk: token appears in server access logs and browser history.
-    # Mitigation: restricted to GET, no mutation possible, token is long-lived (env var).
-    if request.method == "GET":
-        token = request.args.get("token", "")
-        if token:
-            if hmac.compare_digest(token.encode(), APP_TOKEN.encode()):
-                _log.warning("APP_TOKEN supplied via URL query param on %s (accepted risk: visible in logs)", request.path)
-                return True
-            return False
     return False
 
 
 _OPEN_PREFIXES = ("/auth/", "/static/", "/assets/")
 _OPEN_PATHS = {"/api/health", "/api/me"}
 
+# The APP_TOKEN bearer may never reach user management or the admin API (it is capped at editor in require_role too).
+_BEARER_FORBIDDEN_EXACT = {"/api/users", "/api/admin"}
+_BEARER_FORBIDDEN_PREFIXES = ("/api/users/", "/api/admin/")
+
+# Failed bearer attempts: BEARER_FAIL_MAX per minute per client address, then 429 (even for the right token).
+BEARER_FAIL_MAX = 10
+from backend.services.password_service import SlidingWindow as _SlidingWindow
+_bearer_failures = _SlidingWindow(60)
+
+
+def _has_bearer_header() -> bool:
+    return request.headers.get("Authorization", "").startswith("Bearer ")
+
+
+def _bearer_gate():
+    """None when the bearer is valid; else a 429 (too many failures from this address) or 401 response.
+    A failed attempt is counted BEFORE the 401 is returned."""
+    key = _get_client_key()
+    if _bearer_failures.count(key) >= BEARER_FAIL_MAX:
+        _log.warning("Too many failed APP_TOKEN attempts from %s", key)
+        return jsonify({"error": "Too many failed attempts"}), 429
+    if check_auth():
+        return None
+    _bearer_failures.add(key)
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Unauthorized"}), 401
+    return Response("Unauthorized", 401, {"WWW-Authenticate": "Bearer"})
+
+
+def _origin_matches_host(origin: str) -> bool:
+    """Same-origin test for the Origin header against this request's own scheme and host.
+
+    Host and port must match exactly. An https page whose request arrives as http (TLS ended at a proxy that is not
+    declared with TRUSTED_PROXY) is accepted; an http origin against an https request is not.
+    """
+    try:
+        o, h = urlsplit(origin), urlsplit(request.host_url)
+    except ValueError:
+        return False
+    if not o.scheme or not o.netloc or o.netloc.lower() != h.netloc.lower():
+        return False
+    return o.scheme == h.scheme or (o.scheme == "https" and h.scheme == "http")
+
+
+@app.before_request
+def csrf_guard():
+    """Cross-site request forgery guard for the session-cookie API and the sign-in forms.
+
+    State-changing requests (POST/PUT/PATCH/DELETE) on /api/* and /auth/* are refused when the browser says they are
+    cross-site (Sec-Fetch-Site) or when their Origin is not this site. Requests carrying neither header (curl, scripts,
+    the test client) pass; the sign-in forms additionally carry their own CSRF token.
+    """
+    if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
+        return None
+    if not (request.path.startswith("/api/") or request.path.startswith("/auth/")):
+        return None
+    if request.headers.get("Sec-Fetch-Site", "").strip().lower() == "cross-site":
+        return jsonify({"error": "Cross-site request refused"}), 403
+    origin = request.headers.get("Origin")
+    if origin is not None and not _origin_matches_host(origin.strip()):
+        return jsonify({"error": "Cross-site request refused"}), 403
+    return None
+
 
 @app.before_request
 def enforce_auth():
     """Authentication gate and rate limiter."""
+    from backend.services.auth_service import session_expired
+
     path = request.path
 
     # Always open paths
@@ -364,10 +442,14 @@ def enforce_auth():
 
     if _auth_enabled():
         # Sign-in mode: accept a session or the APP_TOKEN bearer (bearer only if a token is configured)
-        if session.get("user_email"):
-            pass  # session OK
-        elif APP_TOKEN and check_auth():
-            pass  # APP_TOKEN bearer OK (CI/scripts only)
+        if session.get("user_email") and not session_expired():
+            pass  # session OK (a session older than 12 h is cleared by session_expired and falls through to 401)
+        elif APP_TOKEN and _has_bearer_header():
+            denied = _bearer_gate()  # CI/scripts only
+            if denied is not None:
+                return denied
+            if path in _BEARER_FORBIDDEN_EXACT or path.startswith(_BEARER_FORBIDDEN_PREFIXES):
+                return jsonify({"error": "Forbidden"}), 403
         else:
             # Not authenticated
             if path.startswith("/api/"):
@@ -375,11 +457,16 @@ def enforce_auth():
             return redirect("/auth/login")
     else:
         # AUTH_DISABLED (tests / local scripts): classic APP_TOKEN gate
-        if APP_TOKEN and not check_auth():
-            return Response("Unauthorized", 401, {"WWW-Authenticate": "Bearer"})
+        if APP_TOKEN:
+            if _has_bearer_header():
+                denied = _bearer_gate()
+                if denied is not None:
+                    return denied
+            else:
+                return Response("Unauthorized", 401, {"WWW-Authenticate": "Bearer"})
 
     # Rate limiting on mutating endpoints only
-    if request.method in ("POST", "DELETE", "PATCH"):
+    if request.method in ("POST", "PUT", "DELETE", "PATCH"):
         if not check_rate_limit():
             return jsonify({"error": "Rate limit exceeded"}), 429
 
@@ -395,7 +482,10 @@ _CSP = (
     "connect-src 'self'; "
     "frame-src 'none'; "
     "object-src 'none'; "
-    "base-uri 'self'"
+    "base-uri 'self'; "
+    "frame-ancestors 'self'; "
+    # the sign-in forms post to this origin; the Google redirect is a plain navigation (a link + 302), not a form
+    "form-action 'self'"
 )
 
 
@@ -405,10 +495,13 @@ def set_security_headers(response):
     response.headers["Content-Security-Policy"] = _CSP
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
-    response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    # Cache control for API responses
-    if request.path.startswith("/api/"):
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    if request.is_secure:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    # Cache control: API answers and the sign-in pages (forms with tokens) must never be stored
+    if request.path.startswith("/api/") or request.path.startswith("/auth/"):
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -485,13 +578,15 @@ def serve_spa(path: str):
             resp = send_from_directory(FRONTEND_DIST, path)
             if path.startswith("assets/"):
                 resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            elif path == "index.html":
+                resp.headers["Cache-Control"] = "no-store"
             else:
                 resp.headers["Cache-Control"] = "no-cache"
             return resp
         if "." in path.rsplit("/", 1)[-1]:
             return Response("Not found", 404)
     resp = send_file(index_file)
-    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["Cache-Control"] = "no-store"  # the SPA shell is never stored (hashed /app/assets/* stay cacheable)
     return resp
 
 
@@ -520,7 +615,7 @@ def api_health():
 # Auto-cleanup: remove output files older than N days
 # ---------------------------------------------------------------------------
 
-CLEANUP_DAYS = int(os.environ.get("CLEANUP_DAYS", "30"))
+CLEANUP_DAYS = cleanup_days()  # same reader as the per-render PDF retention (routes/reports.py)
 
 
 def cleanup_old_files():
