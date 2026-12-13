@@ -1,0 +1,22 @@
+# Bandit configuration. CI runs:  bandit -c .bandit.yaml -r backend app.py -ll   (fails on MEDIUM and HIGH)
+# Triaged false positives (security audit 2026-12-13). Source files carry no "# nosec" comments by project rule.
+# Re-triage when a skipped check fires in new code: the skips are global, so they can mask a real future finding.
+skips:
+  # B104 hardcoded bind all interfaces: app.py uses 0.0.0.0 only for the container bind when sign-in is enforced
+  #      (127.0.0.1 otherwise); pipeline.py's match is the string "0.0.0.0" in a Wiz network-exposure source range.
+  - B104
+  # B310 urllib urlopen scheme audit: the Gemini endpoint is a hardcoded https URL; the Wiz auth URL comes from the
+  #      WIZI_AUTH_URL environment variable (operator-controlled, never from request data).
+  - B310
+  # B608 string-built SQL: f-strings interpolate only table/column/sequence names read from SQLAlchemy model metadata
+  #      or PRAGMA output (never request data); all values are bound parameters.
+  - B608
+  # B613 bidirectional control characters: _BIDI_RE in audit_service.py deliberately STRIPS these characters from
+  #      logged user agents (Trojan-Source style log spoofing defence); it is not hidden logic.
+  - B613
+  # B704 markupsafe.Markup: reports.py builds the @font-face CSS only from server-side constants and base64 font data.
+  - B704
+exclude_dirs:
+  - tests
+  - node_modules
+  - frontend

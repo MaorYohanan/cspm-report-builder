@@ -1,0 +1,24 @@
+# gitleaks configuration: the default ruleset plus allowlists for known non-secrets.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures, docs and placeholder values"
+paths = [
+  '''^tests/fixtures/''',
+  '''^frontend/src/test/''',
+  '''^package-lock\.json$''',
+  '''^frontend/package-lock\.json$''',
+  '''^requirements\.lock$''',
+]
+# Triaged 2026-12-13 as false positives (prose that mentions api keys in docs, and a fake "test-api-key" in a unit test).
+commits = [
+  "69adb2816ca8eb7d5a790b96ac3f10d8cde28656",
+  "a714d88c1c6950434eff72b9ea7e9bbee7a4c8b2",
+  "d6c4a3a92465d39c6e76b22fdaa1013597d5222c",
+  "6068296efe2461646202911edaa6b8a207c2acc3",
+]
+regexes = [
+  '''(?i)your[_-]?(api[_-]?key|secret|token)[_-]?here''',
+  '''(?i)changeme''',
+]

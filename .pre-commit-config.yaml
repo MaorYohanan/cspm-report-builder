@@ -1,0 +1,23 @@
+# Install once per clone:  pip install pre-commit && pre-commit install
+# NOTE: this does not touch .git/hooks/pre-push; `pre-commit install` only writes .git/hooks/pre-commit.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: author-email-allow-list
+        name: commit author email must be on the allow-list
+        description: Rejects commits authored with any address that is not allow-listed (keeps work addresses out of the public history).
+        language: system
+        entry: >-
+          sh -c 'e=$(git config user.email);
+          case "$e" in
+          yohanan200@gmail.com|90390882+MaorYohanan@users.noreply.github.com|metoraf.berserk@gmail.com) exit 0;;
+          *) echo "Commit blocked: author email \"$e\" is not on the allow-list (see .pre-commit-config.yaml)"; exit 1;;
+          esac'
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
