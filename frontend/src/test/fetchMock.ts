@@ -87,7 +87,9 @@ export function installFetchMock(initial: readonly MockRoute[] = []): FetchMock 
     const text = typeof payload === 'string' ? payload : payload === undefined ? '' : JSON.stringify(payload);
     const isJson = typeof payload !== 'string' && payload !== undefined && !binary;
     const defaults = binary ? { 'Content-Type': 'application/octet-stream' } : isJson ? { 'Content-Type': 'application/json' } : { 'Content-Type': 'text/html' };
-    return new Response(binary ? (payload as BodyInit) : text, { status: route.status ?? 200, headers: { ...defaults, ...route.headers } });
+    // A jsdom Blob is not an undici Blob: Node 22's Response rejects it (a "network error"), Node 24's accepts it. Hand over plain bytes.
+    const responseBody: BodyInit = payload instanceof Blob ? await payload.arrayBuffer() : binary ? (payload as BodyInit) : text;
+    return new Response(responseBody, { status: route.status ?? 200, headers: { ...defaults, ...route.headers } });
   };
 
   vi.stubGlobal('fetch', vi.fn(handler));
