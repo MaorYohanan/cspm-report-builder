@@ -35,8 +35,8 @@ function ExportSkeleton() {
 }
 
 /**
- * Step 4: export. One clear primary (the PDF card) beside a paper-like preview; secondary formats are quieter;
- * then save-as-version, server save / import and the PDFs the server stored.
+ * Step 4: export. Save-as-version comes first (BL-73), then the PDF card (the clear primary export) beside a paper-like preview;
+ * secondary formats are quieter; then server save / import and the PDFs the server stored.
  *
  * The options (language, severity sort, Golden 5, regression chapter) live ONLY in the report store (`useExportOptions`),
  * the same copy Details and Review read. The PDF generator is called as it is today: Golden 5 is the builder's automatic
@@ -161,6 +161,9 @@ export function Export() {
     >
       <StateGate onRetry={retry} skeleton={<ExportSkeleton />} empty={false}>
         <div className="flex min-w-0 flex-col gap-5">
+          <div id={SAVE_VERSION_ID} tabIndex={-1} className="scroll-mt-4 rounded-xl">
+            <VersionCard canWrite={canWrite} findings={est.findings} />
+          </div>
           <section aria-labelledby="pdf-card-h" className="rounded-xl border-2 border-accent bg-surface p-6 shadow-2">
             <header className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3">
@@ -288,9 +291,6 @@ export function Export() {
             </Banner>
           )}
           <FormatsCard disabled={noFindings} empty={reportFindings.length === 0} canWrite={canWrite} exporter={exporter} report={report} onOpenPreview={() => openPreview('preview')} />
-          <div id={SAVE_VERSION_ID} tabIndex={-1} className="scroll-mt-4 rounded-xl">
-            <VersionCard canWrite={canWrite} findings={est.findings} />
-          </div>
           <ServerCard canWrite={canWrite} />
           <HistoryCard entries={entries} />
         </div>
