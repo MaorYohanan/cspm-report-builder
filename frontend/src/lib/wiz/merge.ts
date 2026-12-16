@@ -15,6 +15,7 @@ import {
   uniqueTruthy,
   writeSecrPaths,
 } from './build/common';
+import { capEolLines, EOL_FULL_LINES_KEY, EOL_LINES_CAP, isEolComponentLine, isEolMoreLine } from './eolLines';
 import { itemListedResourceName, itemSubscriptionName, listedResourceName } from './extract';
 import type { WizNode, WizQueryTypeId } from './types';
 
@@ -81,7 +82,23 @@ export function premergeSecr(findings: LegacyFinding[]): number[] {
  */
 export function mergeEol(target: LegacyFinding, aggregate: EolAggregate, _ctx: BuildContext): void {
   void _ctx;
-  for (const line of aggregate.techLines) if (!target.technical.includes(line)) target.technical.push(line);
+  const stored = target[EOL_FULL_LINES_KEY];
+  const shown = target.technical.filter(isEolComponentLine);
+  const known = Array.isArray(stored) ? (stored as string[]) : shown; // BL-74: the whole list when the shown one was cut
+  const all = known.slice();
+  for (const line of aggregate.techLines) if (!all.includes(line)) all.push(line);
+  if (all.length <= EOL_LINES_CAP && !Array.isArray(stored)) {
+    for (const line of aggregate.techLines) if (!target.technical.includes(line)) target.technical.push(line);
+  } else {
+    // Over the cap: rewrite the component block (first N + "and N more") where it was, keep every other line
+    const at = target.technical.findIndex((l) => isEolComponentLine(l) || isEolMoreLine(l));
+    const rest = target.technical.filter((l) => !isEolComponentLine(l) && !isEolMoreLine(l));
+    const block = capEolLines(all, target.technical.some((l) => l.startsWith('Reference:')));
+    rest.splice(at < 0 ? 0 : at, 0, ...block);
+    target.technical = rest;
+    if (all.length > EOL_LINES_CAP) target[EOL_FULL_LINES_KEY] = all;
+    else delete target[EOL_FULL_LINES_KEY];
+  }
   const subs = ownerNames(target.owner);
   for (const s of aggregate.subscriptions) if (!subs.includes(s)) subs.push(s);
   target.owner = subs.filter(Boolean).join(', ');

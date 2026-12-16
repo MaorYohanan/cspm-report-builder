@@ -270,6 +270,61 @@ describe('EOL and inventory', () => {
     expect(api.aggregateEol([nameless], ctx('query')).techLines).toEqual([]);
     expect(api.aggregateEol([nameless], ctx('bulk')).techLines).toEqual(['- .']);
   });
+  describe('BL-74: supply-chain packages join, long lists are cut', () => {
+    const ssc = (id: string, pkg: string, ver: string, res = 'repo-1'): WizItem => ({ queryType: 'softwareSupplyChainFindings', node: { id, severity: 'HIGH', packageName: pkg, packageVersion: ver, resource: { name: res, cloudAccount: { name: 'sub-001', externalId: 'ext-001' } } } });
+    const many = (n: number): WizItem[] => Array.from({ length: n }, (_v, i) => eol(`e-${i}`, `Tech ${i}`, `vm-${i}`));
+
+    it('one line per package version, the same package on many resources once, no Reference when only packages', () => {
+      const a = api.aggregateEol([ssc('1', 'lodash', '4.0.0', 'r1'), ssc('2', 'lodash', '4.0.0', 'r2'), ssc('3', 'axios', '0.1.0')], ctx('bulk'));
+      expect(a.techLines).toEqual(['- lodash 4.0.0.', '- axios 0.1.0.']);
+      expect(a.finding.title).toBe('רכיבים בסוף חיים (End of Life)');
+      expect(a.finding.description).toBe('זוהו 3 רכיבים שהגיעו לסוף תמיכה (EOL)');
+      expect(a.finding.technical).toEqual(['- lodash 4.0.0.', '- axios 0.1.0.', 'Subscription: sub-001']);
+    });
+    it('EOL and packages together: the Wiz link stays (built from the EOL nodes)', () => {
+      const a = api.aggregateEol([eol('1', 'Ubuntu', 'vm-1'), ssc('2', 'lodash', '4.0.0')], ctx('bulk'));
+      expect(a.techLines).toHaveLength(2);
+      expect(a.finding.technical.at(-1)).toMatch(/^Reference: https:\/\/app\.wiz\.io\/findings\/end-of-life-findings/);
+    });
+    it('exactly 20 components are all shown', () => {
+      const a = api.aggregateEol(many(20), ctx('bulk'));
+      expect(a.finding.technical.filter((l) => l.startsWith('- '))).toHaveLength(20);
+      expect(a.finding._eolLines).toBeUndefined();
+    });
+    it('more than 20: the first 20, an "and N more" line pointing at the link, the full list kept in _eolLines', () => {
+      const a = api.aggregateEol(many(29), ctx('bulk'));
+      const t = a.finding.technical;
+      expect(t.slice(0, 20)).toEqual(a.techLines.slice(0, 20));
+      expect(t[20]).toBe('- ועוד 9 רכיבים (הרשימה המלאה בקישור Reference).');
+      expect(t[21]).toBe('Subscription: sub-001');
+      expect(t.at(-1)).toMatch(/^Reference: /);
+      expect(a.finding._eolLines).toEqual(a.techLines);
+      expect(a.finding.description).toBe('זוהו 29 רכיבים שהגיעו לסוף תמיכה (EOL)');
+    });
+    it('more than 20 without a link: the marker does not mention one', () => {
+      const pkgs = Array.from({ length: 22 }, (_v, i) => ssc(`s-${i}`, `pkg${i}`, '1.0.0'));
+      const a = api.aggregateEol(pkgs, ctx('bulk'));
+      expect(a.finding.technical[20]).toBe('- ועוד 2 רכיבים.');
+      expect(a.finding.technical.some((l) => l.startsWith('Reference:'))).toBe(false);
+    });
+    it('mergeEol into a cut finding re-counts from the full list and keeps the other lines in place', () => {
+      const first = api.aggregateEol(many(25), ctx('bulk'));
+      const target = first.finding;
+      const more = api.aggregateEol([eol('n-1', 'Brand New', 'vm-x'), eol('e-3', 'Tech 3', 'vm-3')], ctx('bulk'));
+      api.mergeEol(target, more, ctx('bulk'));
+      expect(target.technical.filter((l) => l.startsWith('- ועוד'))).toEqual(['- ועוד 6 רכיבים (הרשימה המלאה בקישור Reference).']);
+      expect(target.technical.filter((l) => l.startsWith('- ') && !l.startsWith('- ועוד'))).toHaveLength(20);
+      expect(target._eolLines).toHaveLength(26);
+      expect(target.technical.at(-1)).toMatch(/^Reference: /);
+      expect(target.technical.at(-2)).toBe('Subscription: sub-001');
+    });
+    it('mergeEol that crosses the cap cuts a previously complete list', () => {
+      const target = api.aggregateEol(many(18), ctx('bulk')).finding;
+      api.mergeEol(target, api.aggregateEol(many(25).slice(18).map((i, n) => ({ ...i, node: { ...(i.node as object), detailedName: `Other ${n}`, technology: { name: `Other ${n}` } } })), ctx('bulk')), ctx('bulk'));
+      expect(target._eolLines).toHaveLength(25);
+      expect(target.technical[20]).toBe('- ועוד 5 רכיבים (הרשימה המלאה בקישור Reference).');
+    });
+  });
   it('aggregate: no account id -> no Reference line', () => {
     const a = api.aggregateEol([{ queryType: 'endOfLifeFindings', node: { id: 'x', technology: { name: 'X' }, vulnerableAsset: { name: 'vm', subscriptionName: 'sub-009' } } }], ctx('bulk'));
     expect(a.finding.technical.some((l) => l.startsWith('Reference:'))).toBe(false);

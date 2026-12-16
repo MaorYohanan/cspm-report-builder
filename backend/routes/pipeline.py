@@ -982,7 +982,16 @@ def _aggregate_vulns(vuln_nodes: list, ext_ids_by_name: dict | None = None) -> d
 
 # BL-74: the one combined End of Life finding (same title as the browser import, frontend/src/lib/wiz/build/eol.ts)
 EOL_AGG_TITLE = "רכיבים בסוף חיים (End of Life)"
-_EOL_QTYPES = ("endOfLifeFindings", "inventoryFindings")
+_EOL_QTYPES = ("endOfLifeFindings", "inventoryFindings", "softwareSupplyChainFindings")
+EOL_LINES_CAP = 20  # twin of frontend/src/lib/wiz/eolLines.ts: component lines shown before "- ועוד N רכיבים"
+
+
+def _cap_eol_lines(lines: list, has_reference: bool) -> list:
+    if len(lines) <= EOL_LINES_CAP:
+        return list(lines)
+    more = len(lines) - EOL_LINES_CAP
+    tail = f"- ועוד {more} רכיבים" + (" (הרשימה המלאה בקישור Reference)" if has_reference else "") + "."
+    return list(lines[:EOL_LINES_CAP]) + [tail]
 
 
 def _eol_subscription_name(node: dict) -> str:
@@ -995,7 +1004,7 @@ def _eol_subscription_name(node: dict) -> str:
 
 
 def _aggregate_eol(eol_nodes: list, ext_ids_by_name: dict | None = None) -> dict:
-    """BL-74: combine every end-of-life / inventory node into ONE EOLM finding, like VULN (``_aggregate_vulns``).
+    """BL-74: combine every end-of-life / inventory / supply-chain node into ONE EOLM finding, like VULN (``_aggregate_vulns``).
 
     Mirrors ``aggregateEol`` of the browser bulk import (a line per component, a Subscription line, the Wiz Reference
     last) so a scan and an import produce the same finding. ``_nodeCount`` on a node (set by the scan loop) is how many
@@ -1019,6 +1028,9 @@ def _aggregate_eol(eol_nodes: list, ext_ids_by_name: dict | None = None) -> dict
             rule = node.get("rule") or {}
             name = rule.get("name") or node.get("name") or ""
             line = f"- {name}" + (f" ({res['name']})" if res.get("name") else "") + "."
+        elif node.get("queryType") == "softwareSupplyChainFindings":
+            name = (node.get("packageName") or node.get("name") or "") + (f" {node['packageVersion']}" if node.get("packageVersion") else "")
+            line = f"- {name}."
         else:
             tech = node.get("technology") or {}
             name = node.get("detailedName") or tech.get("name") or node.get("name") or ""
@@ -1035,10 +1047,12 @@ def _aggregate_eol(eol_nodes: list, ext_ids_by_name: dict | None = None) -> dict
             if c not in contributing:
                 contributing.append(c)
 
-    technical = list(tech_lines)
+    # the Wiz link is the end-of-life view of the account(s): built from the EOL / inventory nodes only
+    link_nodes = [n for n in eol_nodes if n.get("queryType") != "softwareSupplyChainFindings"]
+    ref = _reference_line("endOfLifeFindings", link_nodes, contributing, ext_ids_by_name) if link_nodes else None
+    technical = _cap_eol_lines(tech_lines, ref is not None)
     if subscriptions:
         technical.append(f"Subscription: {', '.join(subscriptions)}")
-    ref = _reference_line("endOfLifeFindings", eol_nodes, contributing, ext_ids_by_name)
     if ref:
         technical.append(ref)
 
@@ -1069,6 +1083,8 @@ def _aggregate_eol(eol_nodes: list, ext_ids_by_name: dict | None = None) -> dict
         out["_pipelineScan"] = True
     if len(contributing) > 1:
         out["_sourceSubscriptions"] = list(contributing)
+    if len(tech_lines) > EOL_LINES_CAP:
+        out["_eolLines"] = list(tech_lines)  # the whole list, as the browser keeps it when the shown one is cut
     return out
 
 
@@ -1418,7 +1434,7 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
             # tidy VULN finding instead of hundreds of individual CVE rows.
             vuln_raw = [f for f in raw_findings if f.get("queryType") == "vulnerabilityFindings"]
             other_raw = [f for f in raw_findings if f.get("queryType") != "vulnerabilityFindings"]
-            # BL-74: every end-of-life / inventory node becomes ONE EOLM finding too (as in the browser import)
+            # BL-74: every end-of-life / inventory / supply-chain node becomes ONE EOLM finding too (as in the browser import)
             eol_raw = [f for f in other_raw if f.get("queryType") in _EOL_QTYPES]
             other_raw = [f for f in other_raw if f.get("queryType") not in _EOL_QTYPES]
             findings_to_store = (other_raw

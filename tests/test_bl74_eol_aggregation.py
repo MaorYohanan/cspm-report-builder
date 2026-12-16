@@ -11,7 +11,7 @@ from backend.database import db
 from backend.models import ExcludeRule, Finding, Product, ReportSnapshot
 from backend.routes import pipeline as pl
 from tests.test_bl24_carry_forward import SUB, _mem, _product, _snap
-from tests.test_bl37_pipeline_exclude_rules import _scan
+from tests.test_bl37_pipeline_exclude_rules import _FakeWiz, _scan
 
 TITLE = "רכיבים בסוף חיים (End of Life)"
 
@@ -42,14 +42,14 @@ def _rows(app, monkeypatch, nodes_by_type):
     return rows
 
 
-def _eolm(rows):
-    return [r for r in rows if r["title"] == TITLE]
+def _only(rows):
+    assert len(rows) == 1, [r["title"] for r in rows]
+    return rows[0]
 
 
 def test_many_technologies_become_one_finding(app, monkeypatch):
     rows = _rows(app, monkeypatch, {"endOfLifeFindings": [_eol(0), _eol(1, sev="CRITICAL"), _eol(2, date="")]})
-    assert len(rows) == 1
-    f = rows[0]
+    f = _only(rows)
     assert f["category"] == "EOLM" and f["title"] == TITLE and f["severity"] == "critical"
     assert f["technical"][:3] == ["- Ubuntu 18.00, EOL date 2024-04-30.", "- Ubuntu 18.01, EOL date 2024-04-30.", "- Ubuntu 18.02."]
     assert f["technical"][-1] == f"Subscription: {SUB}"
@@ -79,11 +79,36 @@ def test_default_severity_is_medium_and_never_lower(app, monkeypatch):
     assert f["severity"] == "medium"                    # the browser aggregate starts at medium
 
 
-def test_supply_chain_findings_stay_separate_and_ids_do_not_clash(app, monkeypatch):
-    rows = _rows(app, monkeypatch, {"endOfLifeFindings": [_eol(0), _eol(1)], "softwareSupplyChainFindings": [_ssc(1), _ssc(2)]})
-    assert len(rows) == 3 and len(_eolm(rows)) == 1
-    ids = [r["id"] for r in rows if r["category"] == "EOLM"]
-    assert len(ids) == len(set(ids)) == 3 and all(i.startswith("EOLM-") for i in ids)
+def test_supply_chain_packages_join_the_same_finding(app, monkeypatch):
+    rows = _rows(app, monkeypatch, {"endOfLifeFindings": [_eol(0)], "softwareSupplyChainFindings": [_ssc(1), _ssc(2), _ssc(2)]})
+    f = _only(rows)
+    assert f["technical"][:3] == ["- Ubuntu 18.00, EOL date 2024-04-30.", "- pkg1 1.0.", "- pkg2 1.0."]
+    assert f["description"] == "זוהו 4 רכיבים שהגיעו לסוף תמיכה (EOL)"       # 1 EOL + 3 package nodes (two of them the same package)
+
+
+def test_only_packages_means_no_wiz_link(app, monkeypatch):
+    f = _only(_rows(app, monkeypatch, {"softwareSupplyChainFindings": [_ssc(1)]}))
+    assert f["technical"] == ["- pkg1 1.0.", f"Subscription: {SUB}"] and not any(l.startswith("Reference:") for l in f["technical"])
+
+
+def test_a_long_list_is_cut_and_the_wiz_link_carries_the_rest(app, monkeypatch):
+    monkeypatch.setattr(_FakeWiz, "resolve_subscription", lambda self, name: {"ids": ["id1"], "externalIds": ["acct-1"], "names": [name]})
+    f = _only(_rows(app, monkeypatch, {"endOfLifeFindings": [_eol(i, name=f"Tech {i:02d}") for i in range(29)]}))
+    t = f["technical"]
+    assert t[:20] == [f"- Tech {i:02d}, EOL date 2024-04-30." for i in range(20)]
+    assert t[20] == "- ועוד 9 רכיבים (הרשימה המלאה בקישור Reference)."
+    assert t[21] == f"Subscription: {SUB}" and t[22].startswith("Reference: https://app.wiz.io/findings/end-of-life-findings")
+    assert len(f["_eolLines"]) == 29 and f["description"] == "זוהו 29 רכיבים שהגיעו לסוף תמיכה (EOL)"
+
+
+def test_exactly_twenty_lines_are_not_cut(app, monkeypatch):
+    f = _only(_rows(app, monkeypatch, {"endOfLifeFindings": [_eol(i, name=f"Tech {i:02d}") for i in range(20)]}))
+    assert len([l for l in f["technical"] if l.startswith("- ")]) == 20 and "_eolLines" not in f
+
+
+def test_a_cut_list_without_any_link_does_not_mention_one(app, monkeypatch):
+    f = _only(_rows(app, monkeypatch, {"softwareSupplyChainFindings": [_ssc(i) for i in range(22)]}))
+    assert f["technical"][20] == "- ועוד 2 רכיבים."
 
 
 def test_no_eol_nodes_no_eol_finding(app, monkeypatch):
