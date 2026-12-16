@@ -76,6 +76,81 @@ describe('shared vectors of tests/test_pod_namespace.py (MATCH_VECTORS, title_na
   }
 });
 
+describe('multi-value pair rules (twin of tests/test_multi_value_filter_rules.py)', () => {
+  const TITLE = 'Private Key in Certificates and Keys';
+  const kubelet = '/var/lib/kubelet/pki/kubelet-server-';
+  const efs = '/var/amazon/efs/privateKey.pem';
+  const wire = (type: WizRuleType, operator: WizRuleOperator, title: string, second: unknown): WizRuleInput => ({ type, operator, pattern: JSON.stringify({ title, [WIZ_PAIR_KEYS[type as keyof typeof WIZ_PAIR_KEYS]]: second }), active: true });
+  const values = [
+    { operator: 'contains', value: kubelet },
+    { operator: 'contains', value: efs },
+  ];
+  const rule = wire('title_path', 'contains', TITLE, values);
+
+  it('matches when ANY path of the finding matches ANY value, and the title still has to match', () => {
+    expect(isExcludedByRules([rule], TITLE, 'SECR', [`${kubelet}2026.pem`], null)).toBe(true);
+    expect(isExcludedByRules([rule], TITLE, 'SECR', ['/etc/ssl/other.pem', efs], null)).toBe(true);
+    expect(isExcludedByRules([rule], TITLE, 'SECR', ['/etc/ssl/other.pem'], null)).toBe(false);
+    expect(isExcludedByRules([rule], TITLE, 'SECR', [], null)).toBe(false);
+    expect(isExcludedByRules([rule], 'Something else', 'SECR', [efs], null)).toBe(false);
+  });
+
+  it('each value uses its own method; the title uses the rule method', () => {
+    const mixed = wire('title_path', 'contains', TITLE, [
+      { operator: 'startsWith', value: '/var/lib' },
+      { operator: 'regex', value: '\\.pem$' },
+      { operator: 'contains', value: '/zzz/' },
+    ]);
+    expect(isExcludedByRules([mixed], TITLE, 'SECR', ['/var/lib/x.txt'], null)).toBe(true);
+    expect(isExcludedByRules([mixed], TITLE, 'SECR', ['/opt/key.PEM'], null)).toBe(true);
+    expect(isExcludedByRules([mixed], TITLE, 'SECR', ['/opt/a/zzz/b'], null)).toBe(true);
+    expect(isExcludedByRules([mixed], TITLE, 'SECR', ['/opt/key.txt'], null)).toBe(false);
+    expect(isExcludedByRules([mixed], TITLE, 'SECR', ['/x/var/lib/y'], null)).toBe(false); // startsWith is not contains
+    const startsTitle = wire('title_path', 'startsWith', 'private key', [{ operator: 'contains', value: '.pem' }]);
+    expect(isExcludedByRules([startsTitle], 'Private Key found', 'SECR', ['/a/b.pem'], null)).toBe(true);
+    expect(isExcludedByRules([startsTitle], 'A Private Key found', 'SECR', ['/a/b.pem'], null)).toBe(false);
+  });
+
+  it('works for resource and namespace rules', () => {
+    const res = wire('title_resource', 'contains', 't', [{ operator: 'contains', value: 'nomatch' }, { operator: 'startsWith', value: 'role' }]);
+    expect(isExcludedByRules([res], 't', 'c', [], 'role-x')).toBe(true);
+    expect(isExcludedByRules([res], 't', 'c', [], 'zzz')).toBe(false);
+    const ns = wire('title_namespace', 'contains', 't', [{ operator: 'regex', value: '^kube-' }, { operator: 'contains', value: 'prod' }]);
+    expect(isExcludedByRules([ns], 't', 'c', [], null, 'prod-1')).toBe(true);
+    expect(isExcludedByRules([ns], 't', 'c', [], null, 'dev')).toBe(false);
+    expect(isExcludedByRules([ns], 't', 'c', [], null, null)).toBe(false);
+  });
+
+  it('reads the structured `seconds` field exactly like the wire list', () => {
+    const structured: WizRuleInput = { type: 'title_path', operator: 'contains', pattern: TITLE, path: kubelet, seconds: values as WizRuleInput['seconds'], active: true };
+    expect(isExcludedByRules([structured], TITLE, 'SECR', [efs], null)).toBe(true);
+    expect(parseRulePair(structured)?.seconds).toEqual(values);
+    expect(parseRulePair(rule)?.seconds).toEqual(values);
+    // a legacy single value takes the rule's method
+    expect(parseRulePair(wire('title_path', 'regex', 't', 'x$'))?.seconds).toEqual([{ operator: 'regex', value: 'x$' }]);
+  });
+
+  it.each([
+    ['empty list', []],
+    ['missing value', [{ operator: 'contains' }]],
+    ['unknown method', [{ operator: 'nope', value: 'x' }]],
+    ['blank value', [{ operator: 'contains', value: ' ' }]],
+    ['extra key', [{ operator: 'contains', value: 'x', extra: 1 }]],
+    ['not an object', ['x']],
+    ['over 20 values', Array.from({ length: 21 }, () => ({ operator: 'contains', value: 'x' }))],
+  ])('a malformed list (%s) matches nothing, like the server skipping it', (_name, bad) => {
+    const r = wire('title_path', 'contains', TITLE, bad);
+    expect(parseRulePair(r)).toBeNull();
+    expect(isExcludedByRules([r], TITLE, 'SECR', [efs, 'x'], null)).toBe(false);
+  });
+
+  it('an invalid regex in ONE value makes the whole rule match nothing (the server skips the rule), without throwing', () => {
+    const r = wire('title_path', 'contains', TITLE, [{ operator: 'regex', value: '(' }, { operator: 'contains', value: efs }]);
+    expect(isExcludedByRules([r], TITLE, 'SECR', [efs], null)).toBe(false);
+    expect(isExcludedByRules([r], TITLE, 'SECR', ['/other'], null)).toBe(false);
+  });
+});
+
 describe('legacy quirks the port keeps', () => {
   const pair = (type: WizRuleType, title: string, second: string, operator: WizRuleOperator = 'contains'): WizRuleInput => ({ type, operator, pattern: JSON.stringify({ title, [WIZ_PAIR_KEYS[type as keyof typeof WIZ_PAIR_KEYS]]: second }), active: true });
 
@@ -224,7 +299,7 @@ describe('legacy parity: exclude_rules.js vs the port on a case table', () => {
     for (const r of rules) {
       const l = legacy.parseRulePair(toLegacy(r));
       const p = r.type in WIZ_PAIR_KEYS ? parseRulePair(r) : null;
-      expect(p, `${r.type}/${r.pattern}`).toEqual(l);
+      expect(p && { title: p.title, second: p.second }, `${r.type}/${r.pattern}`).toEqual(l); // the legacy function knows one second pattern; `seconds` is the extension
     }
     for (const item of [null, {}, { path: '/a' }, { filePath: '/b', fileDetails: { path: '/c' } }, { path: '', fileDetails: null }, { path: 5 }]) {
       expect(getWiziItemPaths(item as WizNode | null)).toEqual(legacy.getWiziItemPaths(item));

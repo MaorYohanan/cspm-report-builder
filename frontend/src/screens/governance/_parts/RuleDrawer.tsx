@@ -9,6 +9,7 @@ import { Drawer, confirm, toast } from '../../../kit/overlays';
 import { FINDINGS, RULE_OPERATORS, RULE_TYPES, WIZ_QUERY_TYPES, type FilterRule, type RuleOperator, type StoredRuleType } from '../../../mocks';
 import { GIcon } from './common/GIcon';
 import { Mono } from './common/bits';
+import { RuleValuesEditor } from './RuleValuesEditor';
 import { EMPTY_DRAFT, draftOf, hasErrors, isLegacyPath, isPair, previewRule, secondKeyOf, validateDraft, type DraftErrors, type RuleDraft } from './rules';
 
 export interface RuleDrawerProps {
@@ -38,7 +39,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
   const [saving, setSaving] = useState(false);
   const [enabling, setEnabling] = useState(false);
   const patternRef = useRef<HTMLInputElement>(null);
-  const secondRef = useRef<HTMLInputElement>(null);
+  const valuesRef = useRef<HTMLDivElement>(null);
 
   if (seen !== session) {
     setSeen(session);
@@ -63,6 +64,9 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
     setConflict(null);
     setServerErrors({});
   };
+  /** Switching to a pair type starts with one empty value on the rule's method; switching away drops the values. */
+  const changeType = (type: StoredRuleType) =>
+    patch({ type, seconds: isPair(type) ? (draft.seconds.length ? draft.seconds : [{ operator: draft.operator, value: '' }]) : [] });
 
   const requestClose = async (next: boolean) => {
     if (next || !dirty || saving) return onOpenChange(next);
@@ -80,7 +84,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
     const fields = ruleFieldErrors(e, pair);
     if (fields) {
       setServerErrors(fields);
-      (fields.pattern || fields.type || fields.operator ? patternRef : secondRef).current?.focus();
+      (fields.pattern || fields.type || fields.operator ? patternRef : valuesRef).current?.querySelector('input')?.focus();
       return;
     }
     toast.error(t(messageKeyOf(e)));
@@ -90,7 +94,7 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
     if (saving) return;
     setTouched({ pattern: true, second: true });
     if (hasErrors(errors)) {
-      (errors.pattern ? patternRef : secondRef).current?.focus();
+      (errors.pattern ? patternRef : valuesRef).current?.querySelector('input')?.focus();
       return;
     }
     setSaving(true);
@@ -116,14 +120,19 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
   const errText = (problem: DraftErrors['pattern'], shown: boolean) => (problem && shown ? t(`scr.gov-filter-rules.err.${problem}` as MessageKey) : undefined);
   const legacy = isLegacyPath(draft.type);
   const patternLabel = draft.type === 'category' ? t('scr.gov-filter-rules.field.category') : legacy ? t('scr.gov-filter-rules.field.path') : t('scr.gov-filter-rules.field.title');
-  const secondLabel = secondKey ? t(`scr.gov-filter-rules.field.${secondKey}` as MessageKey) : '';
-  const placeholderFor = (op: RuleOperator, kind: 'title' | 'category' | 'path' | 'resource' | 'namespace') => {
-    if (op === 'regex') return kind === 'namespace' ? '^(kube-system|default)$' : kind === 'category' ? '^(CSPM|KSPM)$' : '^Default network (exists|found)$';
-    return { title: 'Default network exists', category: 'EOLM', path: 'docs/', resource: 'bastion-', namespace: 'kube-' }[kind];
+  const placeholderFor = (op: RuleOperator, kind: 'title' | 'category' | 'path') => {
+    if (op === 'regex') return kind === 'category' ? '^(CSPM|KSPM)$' : '^Default network (exists|found)$';
+    return { title: 'Default network exists', category: 'EOLM', path: 'docs/' }[kind];
   };
+  const pairListError =
+    errors.second && (touched.second || errors.second === 'pairTooLong' || errors.second === 'tooManyValues')
+      ? t(`scr.gov-filter-rules.err.${errors.second}` as MessageKey)
+      : serverErrors.second
+        ? t(serverErrors.second)
+        : undefined;
 
   // The preview runs over the DEMO findings (the report workspace is not read here): live data must not claim a match count from them.
-  const preview = useMemo(() => (live || hasErrors(errors) || !draft.pattern.trim() || (pair && !draft.second.trim()) ? null : previewRule(draft, FINDINGS)), [live, draft, errors, pair]);
+  const preview = useMemo(() => (live || hasErrors(errors) || !draft.pattern.trim() || (pair && draft.seconds.some((s) => !s.value.trim())) ? null : previewRule(draft, FINDINGS)), [live, draft, errors, pair]);
 
   return (
     <Drawer
@@ -174,12 +183,12 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
           <Field label={t('scr.gov-filter-rules.drawer.type')} hint={t(`scr.gov-filter-rules.typeHint.${draft.type}` as MessageKey)} error={serverErrors.type ? t(serverErrors.type) : undefined}>
             <Select
               value={draft.type}
-              onValueChange={(v) => patch({ type: v as StoredRuleType })}
+              onValueChange={(v) => changeType(v as StoredRuleType)}
               options={typeOptions.map((v) => ({ value: v, label: t(`scr.gov-filter-rules.type.${v}` as MessageKey) }))}
             />
           </Field>
 
-          <Field label={t('scr.gov-filter-rules.drawer.operator')} hint={t(`scr.gov-filter-rules.opHint.${draft.operator}` as MessageKey)} error={serverErrors.operator ? t(serverErrors.operator) : undefined}>
+          <Field label={pair ? t('scr.gov-filter-rules.drawer.operatorTitle') : t('scr.gov-filter-rules.drawer.operator')} hint={t(`scr.gov-filter-rules.opHint.${draft.operator}` as MessageKey)} error={serverErrors.operator ? t(serverErrors.operator) : undefined}>
             <SegmentedControl
               aria-label={t('scr.gov-filter-rules.drawer.operator')}
               value={draft.operator}
@@ -205,29 +214,23 @@ export function RuleDrawer({ open, session, onOpenChange, rule, rules, onSave, o
           </Field>
 
           {pair && secondKey && (
-            <Field
-              label={secondLabel}
-              required
-              error={errText(errors.second, touched.second) ?? (serverErrors.second ? t(serverErrors.second) : undefined)}
-              hint={secondKey === 'path' ? t('scr.gov-filter-rules.drawer.pathHint', { count: n(pathTypes), total: n(WIZ_QUERY_TYPES.length) }) : t('scr.gov-filter-rules.drawer.pairHint')}
-            >
-              <Input
-                ref={secondRef}
-                dir="ltr"
-                spellCheck={false}
-                autoComplete="off"
-                autoCapitalize="off"
-                className="font-mono text-start"
-                placeholder={placeholderFor(draft.operator, secondKey)}
-                value={draft.second}
-                onChange={(e) => patch({ second: e.target.value })}
-                onBlur={() => setTouched((x) => ({ ...x, second: true }))}
+            <div ref={valuesRef} className="flex flex-col gap-1.5">
+              <RuleValuesEditor
+                kind={secondKey}
+                values={draft.seconds}
+                onChange={(seconds) => patch({ seconds })}
+                defaultOperator={draft.operator}
+                problems={errors.values}
+                showErrors={touched.second}
+                listError={pairListError}
+                onBlurValue={() => setTouched((x) => ({ ...x, second: true }))}
               />
-            </Field>
+              {secondKey === 'path' && <p className="text-xs text-muted">{t('scr.gov-filter-rules.drawer.pathHint', { count: n(pathTypes), total: n(WIZ_QUERY_TYPES.length) })}</p>}
+            </div>
           )}
         </section>
 
-        {!live && <PreviewCard preview={preview} pending={(errors.pattern && errors.pattern !== 'empty') || (errors.second && errors.second !== 'empty') ? 'invalid' : 'empty'} />}
+        {!live && <PreviewCard preview={preview} pending={[errors.pattern, errors.second, ...errors.values].some((p) => p !== null && p !== 'empty') ? 'invalid' : 'empty'} />}
 
         <section className="flex flex-col gap-4" aria-label={t('scr.gov-filter-rules.drawer.optionsSection')}>
           <Switch label={t('scr.gov-filter-rules.drawer.active')} description={t('scr.gov-filter-rules.drawer.activeHint')} checked={draft.active} onCheckedChange={(v) => patch({ active: v })} />

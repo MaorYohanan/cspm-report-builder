@@ -233,6 +233,15 @@ drops `ck_memory_source` without `IF EXISTS`, so it fails if the constraint was 
 Local SQLite dev databases: stop the app, back up `app.db` **with** its `-wal` and `-shm` files, then run
 `python -m alembic upgrade head`.
 
+### Multi-value filter rules (Alembic c42e5a7d9b18)
+
+A filter rule can list several path / resource / namespace values, so the pattern column no longer fits 500 characters. Before deploying this image, run on the Cloud SQL PostgreSQL instance
+(or `python -m alembic upgrade head`; SQLite needs nothing):
+
+```sql
+ALTER TABLE exclude_rules ALTER COLUMN pattern TYPE TEXT;
+```
+
 ### Milestone 2.1 — Pipeline Dashboard
 
 Before deploying this image, run the following on the Cloud SQL PostgreSQL instance:

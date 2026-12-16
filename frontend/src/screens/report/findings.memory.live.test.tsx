@@ -451,6 +451,49 @@ describe('add filter rule from a finding (live: the real hook)', () => {
     expect(api.calls.filter((c) => c.path === MEM)).toEqual([]);
   });
 
+  it('"title and resource" lists the finding\'s resources as choices (first one prefilled) and sends the edited value in the legacy shape', async () => {
+    seedDoc([finding('CSPM-001', { technical: ['Resource: vm-alpha-01, vm-alpha-02 ועוד 3...', 'Reference: [Wiz](https://example.invalid/x)'], _resources: ['vm-alpha-01', 'vm-alpha-02', 'vm-alpha-03', 'vm-alpha-04', 'vm-alpha-05'] })]);
+    const { user } = setup('/report/findings?finding=CSPM-001', [{ method: 'POST', url: RULES, status: 201, body: { rule: { ...NEW_RULE, field: 'title_resource' } } }, listRoute]);
+    await grid();
+    const dialog = await openRuleDialog(user);
+    expect(within(dialog).queryByTestId('rule-second-0')).toBeNull();
+    await user.click(within(dialog).getByRole('radio', { name: new RegExp(T('scr.report-findings.rule.type.titleResource')) }));
+    const field = within(dialog).getByTestId('rule-second-0');
+    expect(field).toHaveValue('vm-alpha-01');
+    expect(within(within(dialog).getByTestId('rule-second-suggestions')).getAllByRole('button')).toHaveLength(4); // the used one is not offered again
+    await user.clear(field);
+    await user.type(field, 'vm-alpha-');
+    await user.click(within(dialog).getByRole('button', { name: T('scr.report-findings.rule.create') }));
+    await waitFor(() => expect(api.callsTo('POST', RULES)).toHaveLength(1));
+    const body = api.callsTo('POST', RULES)[0]?.body as { field: string; operator: string; pattern: string };
+    expect(body.field).toBe('title_resource');
+    expect(JSON.parse(body.pattern).resource).toBe('vm-alpha-'); // one value on the rule's own method: the legacy string shape
+  });
+
+  it('a rule can take several of the finding\'s values, each with its own method: the pattern carries the whole list', async () => {
+    seedDoc([finding('CSPM-001', { technical: ['Path: /var/lib/kubelet/pki/kubelet-server-1.pem, /var/amazon/efs/privateKey.pem', 'Reference: [Wiz](https://example.invalid/x)'] })]);
+    const { user } = setup('/report/findings?finding=CSPM-001', [{ method: 'POST', url: RULES, status: 201, body: { rule: { ...NEW_RULE, field: 'title_path' } } }, listRoute]);
+    await grid();
+    const dialog = await openRuleDialog(user);
+    await user.click(within(dialog).getByRole('radio', { name: new RegExp(T('scr.report-findings.rule.type.titlePath')) }));
+    const first = within(dialog).getByTestId('rule-second-0');
+    expect(first).toHaveValue('/var/lib/kubelet/pki/kubelet-server-1.pem');
+    await user.clear(first);
+    await user.type(first, '/var/lib/kubelet/pki/kubelet-server-');
+    await user.click(within(within(dialog).getByTestId('rule-second-suggestions')).getByRole('button', { name: '/var/amazon/efs/privateKey.pem' }));
+    expect(within(dialog).getByTestId('rule-second-1')).toHaveValue('/var/amazon/efs/privateKey.pem');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Method of value 2' }));
+    await user.click(await screen.findByRole('option', { name: T('scr.gov-filter-rules.op.contains') }));
+    await user.click(within(dialog).getByRole('button', { name: T('scr.report-findings.rule.create') }));
+    await waitFor(() => expect(api.callsTo('POST', RULES)).toHaveLength(1));
+    const body = api.callsTo('POST', RULES)[0]?.body as { field: string; operator: string; pattern: string };
+    expect(body.field).toBe('title_path');
+    expect(JSON.parse(body.pattern).path).toEqual([
+      { operator: body.operator, value: '/var/lib/kubelet/pki/kubelet-server-' },
+      { operator: 'contains', value: '/var/amazon/efs/privateKey.pem' },
+    ]);
+  });
+
   it('a 409 duplicate shows the existing rule under the form and the dialog stays open; the finding is untouched', async () => {
     seedDoc(FINDINGS());
     const existing = { id: 2, field: 'title', operator: 'startsWith', pattern: 'Synthetic CSPM-001', active: true, created_at: '2026-01-03T09:00:00' };

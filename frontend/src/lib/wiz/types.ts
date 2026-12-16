@@ -83,6 +83,8 @@ export interface WizRuleInput {
   path?: string | undefined;
   resource?: string | undefined;
   namespace?: string | undefined;
+  /** A multi-value pair rule: every second value with its own method (any may match). Absent = the single `path | resource | namespace` text on the rule's own method. */
+  seconds?: ReadonlyArray<{ operator: WizRuleOperator; value: string }> | undefined;
   active: boolean;
   malformed?: boolean | undefined;
 }

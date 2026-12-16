@@ -9,7 +9,7 @@ import { SCAN_FREQUENCIES, type ScanFrequency } from '../../lib/productRules';
 import { MEMORY_SOURCES, type MemorySource } from '../../lib/memoryKinds';
 import type { ScanStatus } from '../../kit/data';
 import type { AuditDetails } from '../../lib/auditVocabulary';
-import { SEVERITIES, CATEGORIES, RULE_OPERATORS, type Category, type LibraryKind, type RuleOperator, type StoredRuleType } from '../../mocks/types';
+import { SEVERITIES, CATEGORIES, MAX_RULE_VALUES, RULE_OPERATORS, type Category, type LibraryKind, type RuleOperator, type RuleValue, type StoredRuleType } from '../../mocks/types';
 import type { Severity } from '../../lib/syntheticFindings';
 import type { ApiError } from '../errors';
 import type {
@@ -388,11 +388,25 @@ export const RULE_FIELD_BY_TYPE: Readonly<Record<StoredRuleType, ApiRuleField>> 
 export type PairKey = 'resource' | 'path' | 'namespace';
 const PAIR_KEY_BY_TYPE: Readonly<Partial<Record<StoredRuleType, PairKey>>> = { 'title+resource': 'resource', 'title+path': 'path', 'title+namespace': 'namespace' };
 
-/** The JSON text a pair rule stores in `pattern`: `{"title": ..., "<second>": ...}` (what the legacy rule dialog and the server both use). */
-export const serialisePair = (key: PairKey, title: string, second: string): string => JSON.stringify({ title, [key]: second });
+/**
+ * The JSON text a pair rule stores in `pattern`. ONE value on the rule's own method keeps the legacy shape `{"title": ..., "<second>": "text"}` (so existing rules, their
+ * duplicate check and older clients are untouched); anything else is `{"title": ..., "<second>": [{"operator": ..., "value": ...}, ...]}` (the server: any value may match).
+ */
+export function serialisePair(key: PairKey, title: string, seconds: readonly RuleValue[], ruleOperator: RuleOperator): string {
+  const values = seconds.map((s) => ({ operator: s.operator, value: s.value.trim() }));
+  const [only] = values;
+  if (values.length === 1 && only && only.operator === ruleOperator) return JSON.stringify({ title, [key]: only.value });
+  return JSON.stringify({ title, [key]: values });
+}
 
-/** Inverse of `serialisePair`; null unless the JSON has EXACTLY the keys `title` and `key`, both non-blank strings (the server's own check). */
-export function parsePair(key: PairKey, pattern: string): { title: string; second: string } | null {
+/** True when the second values need the list shape (see `serialisePair`): several values, or one that does not use the rule's method. */
+export const isExtendedSeconds = (seconds: readonly RuleValue[], ruleOperator: RuleOperator): boolean => seconds.length !== 1 || seconds[0]?.operator !== ruleOperator;
+
+/**
+ * Inverse of `serialisePair`; null unless the JSON has EXACTLY the keys `title` and `key`, the title a non-blank string and the second part a non-blank string (legacy: it takes
+ * `ruleOperator`) or a list of 1..20 `{operator, value}` objects with a known operator and a non-blank value (the server's own check).
+ */
+export function parsePair(key: PairKey, pattern: string, ruleOperator: RuleOperator): { title: string; seconds: RuleValue[] } | null {
   let parts: unknown;
   try {
     parts = JSON.parse(pattern);
@@ -405,8 +419,19 @@ export function parsePair(key: PairKey, pattern: string): { title: string; secon
   if (keys.length !== 2 || !keys.includes('title') || !keys.includes(key)) return null;
   const title = obj.title;
   const second = obj[key];
-  if (typeof title !== 'string' || typeof second !== 'string' || !title.trim() || !second.trim()) return null;
-  return { title, second };
+  if (typeof title !== 'string' || !title.trim()) return null;
+  if (typeof second === 'string') return second.trim() ? { title, seconds: [{ operator: ruleOperator, value: second }] } : null;
+  if (!Array.isArray(second) || second.length < 1 || second.length > MAX_RULE_VALUES) return null;
+  const seconds: RuleValue[] = [];
+  for (const entry of second as unknown[]) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
+    const e = entry as Record<string, unknown>;
+    const ek = Object.keys(e);
+    if (ek.length !== 2 || !ek.includes('operator') || !ek.includes('value')) return null;
+    if (typeof e.operator !== 'string' || !(RULE_OPERATORS as readonly string[]).includes(e.operator) || typeof e.value !== 'string' || !e.value.trim()) return null;
+    seconds.push({ operator: e.operator as RuleOperator, value: e.value });
+  }
+  return { title, seconds };
 }
 
 export function adaptExcludeRule(r: ExcludeRuleRaw): FilterRuleLive {
@@ -417,9 +442,10 @@ export function adaptExcludeRule(r: ExcludeRuleRaw): FilterRuleLive {
   if (!type || !operator) return { ...base, type: type ?? 'title', operator: operator ?? 'contains', pattern: r.pattern, malformed: true };
   const key = PAIR_KEY_BY_TYPE[type];
   if (!key) return { ...base, type, operator, pattern: r.pattern };
-  const pair = parsePair(key, r.pattern);
+  const pair = parsePair(key, r.pattern, operator);
   if (!pair) return { ...base, type, operator, pattern: r.pattern, [key]: '', malformed: true };
-  return { ...base, type, operator, pattern: pair.title, [key]: pair.second };
+  // `path | resource | namespace` is always the first value's text; `seconds` only when the rule is not the legacy single value on its own method.
+  return { ...base, type, operator, pattern: pair.title, [key]: pair.seconds[0]?.value ?? '', ...(isExtendedSeconds(pair.seconds, operator) ? { seconds: pair.seconds } : {}) };
 }
 
 export const adaptExcludeRules = (rows: readonly ExcludeRuleRaw[]): FilterRuleLive[] => rows.map(adaptExcludeRule);
@@ -431,7 +457,7 @@ export function ruleInputToRaw(input: FilterRuleInput): ExcludeRuleRequest {
   return {
     field: RULE_FIELD_BY_TYPE[input.type],
     operator: input.operator,
-    pattern: key ? serialisePair(key, pattern, input.second.trim()) : pattern,
+    pattern: key ? serialisePair(key, pattern, input.seconds, input.operator) : pattern,
     active: input.active,
   };
 }

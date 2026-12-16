@@ -136,8 +136,8 @@ describe('create / edit through the drawer', () => {
     await user.click(within(rowOf(4)).getByRole('button', { name: /^Edit the rule/ }));
     const dialog = await screen.findByRole('dialog', { name: T('scr.gov-filter-rules.drawer.editTitle') });
     expect(within(dialog).getByRole('textbox', { name: /Title pattern/ })).toHaveValue('Example title');
-    expect(within(dialog).getByRole('textbox', { name: /Path pattern/ })).toHaveValue('example/');
-    fireEvent.change(within(dialog).getByRole('textbox', { name: /Path pattern/ }), { target: { value: 'docs/' } });
+    expect(within(dialog).getByRole('textbox', { name: /^Path 1$/ })).toHaveValue('example/');
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /^Path 1$/ }), { target: { value: 'docs/' } });
     await user.click(within(dialog).getByRole('button', { name: T('scr.ga.save') }));
     expect(await screen.findByText(T('scr.gov-filter-rules.toast.updated'))).toBeInTheDocument();
     expect(api.callsTo('PUT', `${URL_LIST}/4`)[0]!.body).toEqual({ field: 'title_path', operator: 'startsWith', pattern: '{"title":"Example title","path":"docs/"}', active: true });
@@ -167,7 +167,7 @@ describe('create / edit through the drawer', () => {
     await user.click(await screen.findByRole('option', { name: T('scr.gov-filter-rules.type.title+path') }));
     await user.click(within(dialog).getByRole('radio', { name: 'Regex' }));
     fireEvent.change(within(dialog).getByRole('textbox', { name: /Title pattern/ }), { target: { value: 'abc' } });
-    fireEvent.change(within(dialog).getByRole('textbox', { name: /Path pattern/ }), { target: { value: 'def' } });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /^Path 1$/ }), { target: { value: 'def' } });
     await user.click(within(dialog).getByRole('button', { name: T('scr.gov-filter-rules.drawer.create') }));
     await waitFor(() => expect(within(dialog).getAllByText(T('scr.api.err.code.regex_unsafe'))).toHaveLength(2));
   });

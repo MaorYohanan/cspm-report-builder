@@ -882,33 +882,40 @@ def _pattern_problem(field: str, pattern: str, operator: str = None):
 
     The machine `code` is additive: the legacy UI keeps reading the `error` sentence (BL-63).
 
-    A 'title_resource' / 'title_path' / 'title_namespace' rule stores its two patterns as JSON in the
-    single pattern column: {"title": "...", "resource"|"path"|"namespace": "..."} — both must be
-    non-empty strings (no schema change).
+    A 'title_resource' / 'title_path' / 'title_namespace' rule stores its patterns as JSON in the single pattern
+    column: {"title": "...", "resource"|"path"|"namespace": X}. X is either one non-empty string (legacy: uses the
+    rule's operator) or a list of 1..20 {"operator": ..., "value": ...} objects, each with its OWN operator (a finding
+    matches when ANY value matches). The title always uses the rule's operator. A plain rule is capped at 500
+    characters, a pair rule's whole JSON at 4000 (the column is Text), and every single value at 500.
 
-    BL-37: for the 'regex' operator every pattern (both parts of a pair rule) must pass the
-    same static validator the server-side pipeline matcher uses (compile + ReDoS/dialect checks).
+    BL-37: every regex pattern (the title, and each value whose operator is regex) must pass the same static
+    validator the server-side pipeline matcher uses (compile + ReDoS/dialect checks).
     """
+    from backend.services.exclude_matching import (
+        MAX_PAIR_PATTERN_LEN, MAX_PATTERN_LEN, pair_second_values, regex_error)
     if not pattern:
         return 'pattern_empty', 'pattern must be non-empty'
-    if len(pattern) > 500:
-        return 'pattern_too_long', 'pattern must be ≤500 characters'
-    if field in _PAIR_KEYS:
+    pair = field in _PAIR_KEYS
+    if len(pattern) > (MAX_PAIR_PATTERN_LEN if pair else MAX_PATTERN_LEN):
+        return 'pattern_too_long', f'pattern must be ≤{MAX_PAIR_PATTERN_LEN if pair else MAX_PATTERN_LEN} characters'
+    checks = [(operator, pattern)]            # (operator, text) of every pattern that must be valid
+    if pair:
         second = _PAIR_KEYS[field]
         try:
             parts = json.loads(pattern)
         except ValueError:
             parts = None
-        if (not isinstance(parts, dict) or set(parts) != {'title', second}
-                or not all(isinstance(v, str) and v.strip() for v in parts.values())):
-            return 'pair_malformed', f'{field} pattern must be {{"title": ..., "{second}": ...}} with both non-empty'
-    if operator == 'regex':
-        from backend.services.exclude_matching import regex_error
-        parts = list(parts.values()) if field in _PAIR_KEYS else [pattern]
-        for part in parts:
-            reason = regex_error(part)
-            if reason:
-                return 'regex_unsafe', 'ביטוי רגולרי לא תקין או לא בטוח (קינון כמתים, חלופות תחת כמת, הסתכלות/הפניה לאחור או יותר מדי כמתים); פשטו את הביטוי'
+        values = pair_second_values(parts.get(second)) if isinstance(parts, dict) and set(parts) == {'title', second} else None
+        if (values is None or not isinstance(parts.get('title'), str) or not parts['title'].strip()
+                or not all(value.strip() for _op, value in values)):
+            return 'pair_malformed', (f'{field} pattern must be {{"title": ..., "{second}": ...}} with both non-empty; '
+                                      f'"{second}" is a string or a list of up to 20 {{"operator", "value"}} objects')
+        if len(parts['title']) > MAX_PATTERN_LEN or any(len(value) > MAX_PATTERN_LEN for _op, value in values):
+            return 'pattern_too_long', f'the title and each value must be ≤{MAX_PATTERN_LEN} characters'
+        checks = [(operator, parts['title'])] + [(op or operator, value) for op, value in values]
+    for op, text in checks:
+        if op == 'regex' and regex_error(text):
+            return 'regex_unsafe', 'ביטוי רגולרי לא תקין או לא בטוח (קינון כמתים, חלופות תחת כמת, הסתכלות/הפניה לאחור או יותר מדי כמתים); פשטו את הביטוי'
     return None
 
 
@@ -923,11 +930,26 @@ def _find_duplicate(field: str, operator: str, pattern: str, exclude_id=None):
 
     Matching is case-insensitive, so 'Dynatrace' and 'dynatrace' are the same rule.
     """
-    wanted = pattern.strip().lower()
+    wanted = _canonical_pattern(field, operator, pattern)
     for r in ExcludeRule.query.filter_by(field=field, operator=operator).all():
-        if r.id != exclude_id and (r.pattern or '').strip().lower() == wanted:
+        if r.id != exclude_id and _canonical_pattern(field, operator, r.pattern or '') == wanted:
             return r
     return None
+
+
+def _canonical_pattern(field: str, operator: str, pattern: str):
+    """Identity of a rule's pattern for duplicate detection (case-insensitive).
+
+    A pair rule is compared by its PARSED content, so the legacy string form, a one-element list on the rule's operator,
+    other key order or spacing are the same rule; the order of several values still matters. Anything unparseable falls
+    back to the plain lower-cased text."""
+    text = pattern.strip().lower()
+    if field in _PAIR_KEYS:
+        from backend.services.exclude_matching import _parse_pair
+        pair = _parse_pair(pattern, _PAIR_KEYS[field])
+        if pair:
+            return (pair[0].strip().lower(), tuple(((op or operator), v.strip().lower()) for op, v in pair[1]))
+    return text
 
 
 def _duplicate_response(rule: ExcludeRule):

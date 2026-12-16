@@ -60,7 +60,9 @@ VALID_OPERATORS = frozenset({"startsWith", "contains", "regex"})
 # pair field -> key of its second pattern in the JSON ``pattern``. Also imported by backend/routes/wiz.py.
 PAIR_KEYS = {"title_resource": "resource", "title_path": "path", "title_namespace": "namespace"}
 VALID_FIELDS = frozenset({"title", "category", "path"}) | frozenset(PAIR_KEYS)
-MAX_PATTERN_LEN = 500       # same cap the exclude-rule API enforces
+MAX_PATTERN_LEN = 500       # same cap the exclude-rule API enforces (one pattern; also each value of a pair rule)
+MAX_PAIR_PATTERN_LEN = 4000  # the whole JSON text of a pair rule (title + up to MAX_PAIR_VALUES values with their operators)
+MAX_PAIR_VALUES = 20         # second values in one pair rule
 MAX_MATCH_TEXT = 512        # regex haystack cap (ReDoS bound: the 3-wide-repeat worst case is cubic, ~0.2 s at 512 vs ~3 s at 1024)
 MAX_WIDE_REPEATS = 3        # wide (unbounded / large) repeats allowed in a ^-anchored regex
 MAX_WIDE_REPEATS_UNANCHORED = 2  # search() retries at every offset (one extra power of n)
@@ -382,14 +384,39 @@ def is_built_in_excluded(item: dict, qt: str) -> bool:
 
 # ── Rule compilation + matching ─────────────────────────────────────────────────
 
+def pair_second_values(raw):
+    """The second part of a pair rule as ``[(operator | None, value), ...]``, or None when malformed.
+
+    Two wire shapes (both live in the one ``pattern`` JSON, under the key path | resource | namespace):
+      * legacy: a non-empty string. One value that uses the RULE's operator -> ``[(None, value)]``.
+      * multi-value: a list of 1..MAX_PAIR_VALUES ``{"operator": ..., "value": ...}`` objects, each with its own operator.
+    A finding matches the second part when ANY value matches (OR).
+    """
+    if isinstance(raw, str):
+        return [(None, raw)] if raw else None
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_PAIR_VALUES:
+        return None
+    out = []
+    for entry in raw:
+        if not isinstance(entry, dict) or set(entry) != {"operator", "value"}:
+            return None
+        op, value = entry["operator"], entry["value"]
+        if not isinstance(op, str) or op not in VALID_OPERATORS or not isinstance(value, str) or not value.strip():
+            return None
+        out.append((op, value))
+    return out
+
+
 def _parse_pair(pattern: str, key: str):
+    """``(title, [(operator | None, value), ...])`` for a well-formed pair rule, else None."""
     try:
         p = json.loads(pattern)
     except (ValueError, TypeError):
         return None
-    if isinstance(p, dict) and isinstance(p.get("title"), str) and isinstance(p.get(key), str) \
-            and p["title"] and p[key]:
-        return p["title"], p[key]
+    if isinstance(p, dict) and isinstance(p.get("title"), str) and p["title"]:
+        values = pair_second_values(p.get(key))
+        if values:
+            return p["title"], values
     return None
 
 
@@ -520,10 +547,11 @@ class _Compiled:
     def matches(self, title: str, category: str, paths: list, resource, namespace=None) -> bool:
         lo = str.lower
         if self.field in PAIR_KEYS:
-            # title AND any value of the second kind; an empty value (no resource / no namespace) never matches
+            # title AND any value of the second kind matching ANY of the rule's second patterns (each with its own operator);
+            # an empty value (no resource / no namespace) never matches
             second = {"title_resource": [resource], "title_path": paths,
                       "title_namespace": [namespace]}[self.field]
-            return self.first(lo(title)) and any(self.second(lo(v)) for v in second if v)
+            return self.first(lo(title)) and any(m(lo(v)) for v in second if v for m in self.second)
         if self.field == "path":
             return any(self.first(lo(p)) for p in paths)
         return self.first(lo(title if self.field == "title" else category))
@@ -558,7 +586,8 @@ class ExcludeMatcher:
             pair = _parse_pair(pattern, PAIR_KEYS[field])
             if pair is None:
                 raise ValueError("invalid pair rule")
-            return _Compiled(field, _compile_one(operator, pair[0]), _compile_one(operator, pair[1]))
+            return _Compiled(field, _compile_one(operator, pair[0]),
+                             [_compile_one(op or operator, value) for op, value in pair[1]])
         return _Compiled(field, _compile_one(operator, pattern))
 
     def __len__(self) -> int:

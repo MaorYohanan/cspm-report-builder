@@ -643,7 +643,9 @@ def test_migration_chain_has_single_head_after_b23():
     # item h (2026-12-07) added f18c3e6a0b74 (report_snapshots.environment) on top of e17b2d5f9a63;
     # local password sign-in (2026-12-10) added a19d4f7b2c85 (users password columns) on top of that.
     # users session_epoch (2026-12-13) added b31d8e4a6c07 on top of a19d4f7b2c85.
-    assert script.get_heads() == ["b31d8e4a6c07"]
+    # filter rules (2026-12-16) added c42e5a7d9b18 (exclude_rules.pattern -> Text) on top of b31d8e4a6c07.
+    assert script.get_heads() == ["c42e5a7d9b18"]
+    assert script.get_revision("c42e5a7d9b18").down_revision == "b31d8e4a6c07"
     assert script.get_revision("b31d8e4a6c07").down_revision == "a19d4f7b2c85"
     assert script.get_revision("a19d4f7b2c85").down_revision == "f18c3e6a0b74"
     assert script.get_revision("f18c3e6a0b74").down_revision == "e17b2d5f9a63"

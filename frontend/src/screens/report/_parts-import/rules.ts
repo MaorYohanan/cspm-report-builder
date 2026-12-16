@@ -18,6 +18,7 @@ export function toWizRule(rule: FilterRuleLive): WizRuleInput {
     path: rule.path,
     resource: rule.resource,
     namespace: rule.namespace,
+    seconds: rule.seconds,
     active: rule.active,
     malformed: rule.malformed,
   };

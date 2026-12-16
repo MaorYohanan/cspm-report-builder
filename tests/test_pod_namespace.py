@@ -360,7 +360,10 @@ def test_malformed_title_namespace_patterns_are_rejected(real_client, pattern):
 
 
 def test_title_namespace_pattern_must_fit_the_column(real_client):
-    assert _create(real_client, pattern=_pair("t" * 300, "n" * 300)).status_code == 400
+    # The column is Text since multi-value rules: a pair rule may pass 500 characters, but not the 4000-character cap (one value is still <= 500).
+    assert _create(real_client, pattern=_pair("t" * 300, "n" * 300)).status_code == 201
+    assert _create(real_client, pattern=_pair("t" * 300, "n" * 501)).status_code == 400
+    assert _create(real_client, pattern=_pair("t" * 4000, "n" * 300)).status_code == 400
 
 
 def test_regex_safety_is_enforced_on_both_title_namespace_patterns(real_client):

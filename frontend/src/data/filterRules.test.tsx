@@ -17,7 +17,7 @@ afterEach(() => api?.restore());
 const recorded = () => fixtureBody<ExcludeRulesResponse>('exclude-rules');
 const LIST: MockRoute = { url: '/api/wizi/exclude-rules', body: recorded() };
 const ME: MockRoute = { url: '/api/me', body: { oauth_enabled: false, authenticated: true } };
-const input = { type: 'title' as const, operator: 'contains' as const, pattern: 'a new pattern', second: '', active: true };
+const input = { type: 'title' as const, operator: 'contains' as const, pattern: 'a new pattern', seconds: [], active: true };
 
 describe('useFilterRules: mock mode (the fixtures, the server\'s rules)', () => {
   it('is ready at once with the mock rules and never touches the network', async () => {
@@ -33,7 +33,7 @@ describe('useFilterRules: mock mode (the fixtures, the server\'s rules)', () => 
   it('create: a duplicate (case-insensitive) is 409 `duplicate` and names the existing rule; an unsafe regex is 400 `regex_unsafe`; empty is `pattern_empty`', async () => {
     api = installFetchMock([]);
     const { result } = renderHook(() => useFilterRules(), { wrapper: hookWrapper('mock').wrapper });
-    const dup = await rejection(result.current.actions.create({ type: 'category', operator: 'contains', pattern: 'eolm', second: '', active: true }));
+    const dup = await rejection(result.current.actions.create({ type: 'category', operator: 'contains', pattern: 'eolm', seconds: [], active: true }));
     expect(dup).toMatchObject({ status: 409, kind: 'conflict', code: 'duplicate', field: 'pattern' });
     expect(duplicateRuleId(dup)).toBe('rule-003');
     expect(await rejection(result.current.actions.create({ ...input, operator: 'regex', pattern: '(a+)+' }))).toMatchObject({ status: 400, code: 'regex_unsafe', field: 'pattern' });
@@ -90,7 +90,7 @@ describe('useFilterRules: live mode', () => {
     api = installFetchMock([{ method: 'POST', url: '/api/wizi/exclude-rules', status: 201, body: { rule: created } }, LIST, ME]);
     const { result } = renderHook(() => useFilterRules(), { wrapper: hookWrapper('live').wrapper });
     await waitFor(() => expect(result.current.status).toBe('ready'));
-    const rule = await act(() => result.current.actions.create({ type: 'title+resource', operator: 'startsWith', pattern: ' T ', second: ' r- ', active: true }));
+    const rule = await act(() => result.current.actions.create({ type: 'title+resource', operator: 'startsWith', pattern: ' T ', seconds: [{ operator: 'startsWith', value: ' r- ' }], active: true }));
     expect(rule).toMatchObject({ id: '20', type: 'title+resource', pattern: 'T', resource: 'r-', createdAt: '2026-12-02' });
     expect(api.callsTo('POST', '/api/wizi/exclude-rules')[0]!.body).toEqual({ field: 'title_resource', operator: 'startsWith', pattern: '{"title":"T","resource":"r-"}', active: true });
     await waitFor(() => expect(api.callsTo('GET', '/api/wizi/exclude-rules').length).toBeGreaterThan(1)); // invalidate.ruleChanged
@@ -147,7 +147,7 @@ describe('useFilterRules: live mode', () => {
       await toggle;
     });
     expect(api.callsTo('PUT', '/api/wizi/exclude-rules/2')[0]!.body).toEqual({ active: true });
-    await act(() => result.current.actions.update('2', { type: 'title', operator: 'contains', pattern: 'edited', second: '', active: true }));
+    await act(() => result.current.actions.update('2', { type: 'title', operator: 'contains', pattern: 'edited', seconds: [], active: true }));
     expect(api.callsTo('PUT', '/api/wizi/exclude-rules/2')[1]!.body).toEqual({ field: 'title', operator: 'contains', pattern: 'edited', active: true });
   });
 

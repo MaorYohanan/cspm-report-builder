@@ -139,15 +139,39 @@ describe('FilterRules', () => {
     expect(within(row).getByRole('button', { name: /Delete the rule vendor\// })).toBeInTheDocument();
   });
 
-  it('rejects a pair rule whose two patterns together exceed 500 characters (stored as one JSON text)', async () => {
+  it('rejects a pair rule whose title and values together exceed 4000 characters (stored as one JSON text); 600 characters are fine', async () => {
     const { user } = open('?open=new');
     const dialog = await screen.findByRole('dialog', { name: 'New filter rule' });
     await user.click(within(dialog).getByRole('combobox', { name: /Field type/ }));
     await user.click(await screen.findByRole('option', { name: 'Title + path' }));
-    fireEvent.change(within(dialog).getByRole('textbox', { name: /Title pattern/ }), { target: { value: 'a'.repeat(300) } });
-    fireEvent.change(within(dialog).getByRole('textbox', { name: /Path pattern/ }), { target: { value: 'b'.repeat(300) } });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Title pattern/ }), { target: { value: 'a'.repeat(400) } });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /^Path 1$/ }), { target: { value: 'b'.repeat(400) } });
+    expect(within(dialog).queryByText(/limited to 4000 characters/)).toBeNull(); // 800 characters: fine
+    for (let i = 2; i <= 12; i += 1) {
+      await user.click(within(dialog).getByRole('button', { name: 'Add value' }));
+      fireEvent.change(within(dialog).getByRole('textbox', { name: new RegExp(`^Path ${i}$`) }), { target: { value: String(i).padEnd(400, 'b') } });
+    }
+    expect(await within(dialog).findByText(/stored together as one JSON text, limited to 4000 characters/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Add rule' }));
-    expect(await within(dialog).findByText(/stored together as one JSON text, limited to 500 characters/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/limited to 4000 characters/)).toBeInTheDocument(); // still open
+  });
+
+  it('a pair rule takes several values, each with its own method: add and remove rows', async () => {
+    const { user } = open('?open=new');
+    const dialog = await screen.findByRole('dialog', { name: 'New filter rule' });
+    await user.click(within(dialog).getByRole('combobox', { name: /Field type/ }));
+    await user.click(await screen.findByRole('option', { name: 'Title + path' }));
+    expect(within(dialog).getAllByRole('textbox', { name: /^Path \d+$/ })).toHaveLength(1);
+    expect(within(dialog).getByRole('button', { name: 'Remove value 1' })).toBeDisabled(); // the last value cannot be removed
+    await user.click(within(dialog).getByRole('button', { name: 'Add value' }));
+    expect(within(dialog).getAllByRole('textbox', { name: /^Path \d+$/ })).toHaveLength(2);
+    await user.click(within(dialog).getByRole('combobox', { name: 'Method of value 2' }));
+    await user.click(await screen.findByRole('option', { name: 'Regex' }));
+    expect(within(dialog).getByRole('combobox', { name: 'Method of value 2' })).toHaveTextContent('Regex');
+    expect(within(dialog).getByRole('combobox', { name: 'Method of value 1' })).not.toHaveTextContent('Regex');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove value 1' }));
+    expect(within(dialog).getAllByRole('textbox', { name: /^Path \d+$/ })).toHaveLength(1);
+    expect(within(dialog).getByRole('combobox', { name: 'Method of value 1' })).toHaveTextContent('Regex'); // the surviving row kept its method
   });
 
   it('patterns are shown LTR and the pattern inputs of the drawer are dir=ltr (one for single, two for pair types)', async () => {
@@ -157,7 +181,7 @@ describe('FilterRules', () => {
     const dialog = await screen.findByRole('dialog', { name: 'New filter rule' });
     const single = within(dialog).getByRole('textbox', { name: /Title pattern/ });
     expect(single).toHaveAttribute('dir', 'ltr');
-    expect(within(dialog).queryByRole('textbox', { name: /Path pattern/ })).toBeNull();
+    expect(within(dialog).queryByRole('textbox', { name: /^Path 1$/ })).toBeNull();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
@@ -166,7 +190,7 @@ describe('FilterRules', () => {
     open('?open=rule-004');
     const dialog = await screen.findByRole('dialog', { name: 'Edit filter rule' });
     const title = within(dialog).getByRole('textbox', { name: /Title pattern/ });
-    const path = within(dialog).getByRole('textbox', { name: /Path pattern/ });
+    const path = within(dialog).getByRole('textbox', { name: /^Path 1$/ });
     expect(title).toHaveValue('Example credentials found');
     expect(path).toHaveValue('docs/');
     expect(title).toHaveAttribute('dir', 'ltr');

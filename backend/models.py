@@ -131,7 +131,7 @@ class ExcludeRule(db.Model):
     id         = db.Column(db.Integer, primary_key=True)
     field      = db.Column(db.String(20),  nullable=False)   # 'title' | 'category' | 'path' | 'title_resource' | 'title_path' | 'title_namespace' (max 20 chars)
     operator   = db.Column(db.String(20),  nullable=False)   # 'startsWith' | 'contains' | 'regex'
-    pattern    = db.Column(db.String(500), nullable=False)
+    pattern    = db.Column(db.Text, nullable=False)   # plain rule <= 500 chars; a pair rule is JSON <= 4000 (the API enforces both)
     active     = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 

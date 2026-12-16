@@ -36,6 +36,7 @@ import {
   adaptOrgTemplate,
   adaptOrgTemplates,
   adaptUsers,
+  isExtendedSeconds,
   parsePair,
   ruleInputToRaw,
   serialisePair,
@@ -336,26 +337,67 @@ describe('exclude rules', () => {
   });
 
   it('parsePair / serialisePair round-trip (also Hebrew and quotes) and accept any key order like the server', () => {
-    const text = serialisePair('namespace', 'כותרת "מצוטטת"', 'ns-1');
-    expect(parsePair('namespace', text)).toEqual({ title: 'כותרת "מצוטטת"', second: 'ns-1' });
-    expect(parsePair('namespace', '{"namespace":"b","title":"a"}')).toEqual({ title: 'a', second: 'b' });
-    expect(parsePair('path', '{"title":"a"}')).toBeNull();
+    const text = serialisePair('namespace', 'כותרת "מצוטטת"', [{ operator: 'contains', value: 'ns-1' }], 'contains');
+    expect(text).toBe('{"title":"כותרת \\"מצוטטת\\"","namespace":"ns-1"}'); // one value on the rule's own method keeps the legacy string shape
+    expect(parsePair('namespace', text, 'contains')).toEqual({ title: 'כותרת "מצוטטת"', seconds: [{ operator: 'contains', value: 'ns-1' }] });
+    expect(parsePair('namespace', '{"namespace":"b","title":"a"}', 'regex')).toEqual({ title: 'a', seconds: [{ operator: 'regex', value: 'b' }] });
+    expect(parsePair('path', '{"title":"a"}', 'contains')).toBeNull();
+  });
+
+  it('several values, or one on another method, are written as a list and read back (each value keeps its own method)', () => {
+    const seconds = [
+      { operator: 'contains' as const, value: ' /var/lib/kubelet/pki/kubelet-server- ' },
+      { operator: 'regex' as const, value: '\\.pem$' },
+    ];
+    const text = serialisePair('path', 'Private Key', seconds, 'contains');
+    expect(text).toBe('{"title":"Private Key","path":[{"operator":"contains","value":"/var/lib/kubelet/pki/kubelet-server-"},{"operator":"regex","value":"\\\\.pem$"}]}');
+    expect(parsePair('path', text, 'contains')?.seconds).toEqual([
+      { operator: 'contains', value: '/var/lib/kubelet/pki/kubelet-server-' },
+      { operator: 'regex', value: '\\.pem$' },
+    ]);
+    expect(serialisePair('path', 'T', [{ operator: 'regex', value: 'x' }], 'contains')).toBe('{"title":"T","path":[{"operator":"regex","value":"x"}]}');
+    expect(isExtendedSeconds([{ operator: 'contains', value: 'x' }], 'contains')).toBe(false);
+    expect(isExtendedSeconds([{ operator: 'contains', value: 'x' }], 'regex')).toBe(true);
+    expect(isExtendedSeconds(seconds, 'contains')).toBe(true);
+  });
+
+  it('a malformed value list makes the pair rule malformed (the server skips it at scan time)', () => {
+    const bad = (second: string) => parsePair('path', `{"title":"a","path":${second}}`, 'contains');
+    expect(bad('[]')).toBeNull();
+    expect(bad('[{"operator":"contains"}]')).toBeNull();
+    expect(bad('[{"operator":"nope","value":"x"}]')).toBeNull();
+    expect(bad('[{"operator":"contains","value":" "}]')).toBeNull();
+    expect(bad('[{"operator":"contains","value":"x","extra":1}]')).toBeNull();
+    expect(bad('["x"]')).toBeNull();
+    expect(bad(`[${Array.from({ length: 21 }, () => '{"operator":"contains","value":"x"}').join(',')}]`)).toBeNull();
+    expect(bad('5')).toBeNull();
+  });
+
+  it('adapts a multi-value rule: path is the first value, seconds the whole list; a legacy rule has no seconds', () => {
+    const base = { id: 9, field: 'title_path', operator: 'startsWith', active: true, created_at: '2026-12-02T10:00:00' };
+    const multi = adaptExcludeRule({ ...base, pattern: '{"title":"T","path":[{"operator":"contains","value":"/a"},{"operator":"regex","value":"b$"}]}' });
+    expect(multi).toMatchObject({ type: 'title+path', operator: 'startsWith', pattern: 'T', path: '/a', seconds: [{ operator: 'contains', value: '/a' }, { operator: 'regex', value: 'b$' }] });
+    const legacy = adaptExcludeRule({ ...base, pattern: '{"title":"T","path":"/a"}' });
+    expect(legacy).toMatchObject({ path: '/a' });
+    expect(legacy).not.toHaveProperty('seconds');
+    expect(adaptExcludeRule({ ...base, pattern: '{"title":"T","path":[{"operator":"regex","value":"/a"}]}' })).toMatchObject({ path: '/a', seconds: [{ operator: 'regex', value: '/a' }] });
   });
 
   it('every recorded rule survives adapt -> request body -> adapt (the drawer round trip)', () => {
     for (const raw of rulesRaw()) {
       const rule = adaptExcludeRule(raw);
       const second = rule.type === 'title+path' ? rule.path : rule.type === 'title+resource' ? rule.resource : rule.type === 'title+namespace' ? rule.namespace : '';
-      const body = ruleInputToRaw({ type: rule.type, operator: rule.operator, pattern: rule.pattern, second: second ?? '', active: rule.active });
+      const seconds = rule.seconds ?? (second ? [{ operator: rule.operator, value: second }] : []);
+      const body = ruleInputToRaw({ type: rule.type, operator: rule.operator, pattern: rule.pattern, seconds, active: rule.active });
       expect(body.field).toBe(raw.field);
       expect(adaptExcludeRule({ ...raw, ...body, id: raw.id, created_at: raw.created_at })).toEqual(rule);
     }
   });
 
   it('the request body trims, maps the type to the API field and serialises a pair into one JSON text', () => {
-    expect(ruleInputToRaw({ type: 'title', operator: 'contains', pattern: '  abc  ', second: 'ignored', active: true })).toEqual({ field: 'title', operator: 'contains', pattern: 'abc', active: true });
-    expect(ruleInputToRaw({ type: 'title+path', operator: 'startsWith', pattern: ' T ', second: ' p/ ', active: false })).toEqual({ field: 'title_path', operator: 'startsWith', pattern: '{"title":"T","path":"p/"}', active: false });
-    expect(ruleInputToRaw({ type: 'path', operator: 'regex', pattern: '^x$', second: '', active: true }).field).toBe('path');
+    expect(ruleInputToRaw({ type: 'title', operator: 'contains', pattern: '  abc  ', seconds: [{ operator: 'contains', value: 'ignored' }], active: true })).toEqual({ field: 'title', operator: 'contains', pattern: 'abc', active: true });
+    expect(ruleInputToRaw({ type: 'title+path', operator: 'startsWith', pattern: ' T ', seconds: [{ operator: 'startsWith', value: ' p/ ' }], active: false })).toEqual({ field: 'title_path', operator: 'startsWith', pattern: '{"title":"T","path":"p/"}', active: false });
+    expect(ruleInputToRaw({ type: 'path', operator: 'regex', pattern: '^x$', seconds: [], active: true }).field).toBe('path');
   });
 });
 

@@ -272,10 +272,20 @@ export const RULE_TYPES = ['title', 'category', 'title+path', 'title+resource', 
 export type RuleType = (typeof RULE_TYPES)[number];
 export const RULE_OPERATORS = ['startsWith', 'contains', 'regex'] as const;
 export type RuleOperator = (typeof RULE_OPERATORS)[number];
+/** Second values in one pair rule (server: exclude_matching.MAX_PAIR_VALUES). */
+export const MAX_RULE_VALUES = 20;
+/** The whole JSON text of a pair rule (server: MAX_PAIR_PATTERN_LEN; a plain rule stays at 500, so does each single value). */
+export const MAX_PAIR_PATTERN_LEN = 4000;
 
 /** The legacy plain path rule (`field = path`): created before `title_path` existed. The backend still matches, edits and deletes it; the UI never creates one. */
 export const LEGACY_RULE_TYPE = 'path' as const;
 export type StoredRuleType = RuleType | typeof LEGACY_RULE_TYPE;
+
+/** One second value of a pair rule (title + path / resource / namespace): its OWN method and its text. A finding matches the rule when ANY value matches. */
+export interface RuleValue {
+  operator: RuleOperator;
+  value: string;
+}
 
 /** Only what `ExcludeRule` stores (models.py): field, operator, pattern, active, created_at. No scope, note, author or hit counter. */
 export interface FilterRule {
@@ -287,6 +297,11 @@ export interface FilterRule {
   path?: string;
   resource?: string;
   namespace?: string;
+  /**
+   * Pair rules only, and only when the rule is NOT the legacy single value on the rule's own method: every second value with its own method.
+   * Absent = `[{ operator: rule.operator, value: path | resource | namespace }]` (use `secondValuesOf`). `path | resource | namespace` then holds the first value's text.
+   */
+  seconds?: RuleValue[];
   active: boolean;
   createdAt: string;
 }

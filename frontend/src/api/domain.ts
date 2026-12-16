@@ -9,7 +9,7 @@ import type { ScanFrequency } from '../lib/productRules';
 import type { VersionStatus } from '../lib/versioning';
 import type { Severity } from '../lib/syntheticFindings';
 import type { MemorySource } from '../lib/memoryKinds';
-import type { Category, LibraryKind, RuleOperator, StoredRuleType } from '../mocks/types';
+import type { Category, LibraryKind, RuleOperator, RuleValue, StoredRuleType } from '../mocks/types';
 import type { WizNode, WizQueryTypeId, WizResolvedSubscription } from '../lib/wiz/types';
 import type { ApiError } from './errors';
 
@@ -279,18 +279,20 @@ export interface FilterRuleLive {
   path?: string;
   resource?: string;
   namespace?: string;
+  /** See `FilterRule.seconds`: set only for a multi-value rule or one whose value uses another method than the rule. */
+  seconds?: RuleValue[];
   active: boolean;
   createdAt: string;
   /** Live only: a pair rule whose stored JSON is not `{title, <second>}`. The server skips such a rule at scan time (it is counted in `skipped_rules`). */
   malformed?: boolean;
 }
 
-/** What the rule drawer submits (same fields as the screen's `RuleDraft`): `second` is only used by the pair types. */
+/** What the rule drawer submits (same fields as the screen's `RuleDraft`): `seconds` is only used by the pair types (>= 1 value, each with its own method). */
 export interface FilterRuleInput {
   type: StoredRuleType;
   operator: RuleOperator;
   pattern: string;
-  second: string;
+  seconds: RuleValue[];
   active: boolean;
 }
 

@@ -17,7 +17,7 @@ import { ManageTable, TableSkeleton, type MColumn } from './_parts/common/Manage
 import { NoResults, ResultsBar, Toolbar, ViewerNote } from './_parts/common/bits';
 import { useFmt } from './_parts/common/format';
 import { useOpenParam, usePagedSorted, useRetry } from './_parts/common/hooks';
-import { isLegacyPath, ruleProblem, secondKeyOf, secondOf, type RuleDraft } from './_parts/rules';
+import { isLegacyPath, ruleProblem, secondKeyOf, secondValuesOf, type RuleDraft } from './_parts/rules';
 
 const TYPE_ORDER: readonly StoredRuleType[] = [...RULE_TYPES, 'path'];
 const SORTERS = {
@@ -32,10 +32,11 @@ export function FilterRules() {
   return <FilterRulesScreen key={state} />;
 }
 
-function PairLine({ label, value }: { label: string; value: string }) {
+function PairLine({ label, value, method }: { label: string; value: string; method?: string }) {
   return (
     <span className="flex min-w-0 items-baseline gap-2">
       <span className="w-[4.5rem] shrink-0 text-xs text-muted">{label}</span>
+      {method && <span className="shrink-0 text-xs text-muted">{method}</span>}
       <Pill value={value} />
     </span>
   );
@@ -86,7 +87,7 @@ function FilterRulesScreen() {
         if (status.includes('active') && !r.active) return false;
         if (status.includes('inactive') && r.active) return false;
         if (status.includes('attention') && !problemIds.has(r.id)) return false;
-        return !q || `${r.pattern} ${secondOf(r)}`.toLowerCase().includes(q);
+        return !q || `${r.pattern} ${secondValuesOf(r).map((s) => s.value).join(' ')}`.toLowerCase().includes(q);
       }),
     [rules, typeFilter, status, q, problemIds],
   );
@@ -223,7 +224,14 @@ function FilterRulesScreen() {
             {second ? (
               <>
                 <PairLine label={t('scr.gov-filter-rules.short.title')} value={r.pattern} />
-                <PairLine label={t(`scr.gov-filter-rules.short.${second}` as MessageKey)} value={secondOf(r)} />
+                {secondValuesOf(r).map((s, i, all) => (
+                  <PairLine
+                    key={i}
+                    label={i === 0 ? t(`scr.gov-filter-rules.short.${second}` as MessageKey) : ''}
+                    value={s.value}
+                    {...(all.length > 1 || s.operator !== r.operator ? { method: t(`scr.gov-filter-rules.op.${s.operator}` as MessageKey) } : {})}
+                  />
+                ))}
               </>
             ) : (
               <span className="flex min-w-0">

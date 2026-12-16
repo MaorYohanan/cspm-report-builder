@@ -8,10 +8,13 @@ import { Banner } from '../../../kit/data';
 import { Button, Field, Input, RadioGroup, Select, Textarea } from '../../../kit/forms';
 import { AppLink, Icon } from '../../../kit/layout';
 import { Dialog, toast } from '../../../kit/overlays';
-import { FILTER_RULES, RULE_OPERATORS, RULE_TYPES, type ExceptionKind, type FilterRule, type RuleOperator, type RuleType } from '../../../mocks';
+import { FILTER_RULES, RULE_OPERATORS, RULE_TYPES, type ExceptionKind, type FilterRule, type RuleOperator, type RuleType, type RuleValue } from '../../../mocks';
 import { useHrefFor } from '../../../app/hrefFor';
 import { useAiImprove } from './useAiImprove';
 import { KIND_LABEL, type WorkFinding } from './model';
+import { RuleValuesEditor } from '../../governance/_parts/RuleValuesEditor';
+import { hasErrors, validateDraft } from '../../governance/_parts/rules';
+import { ruleSecondValues, type RuleSecondKey } from './ruleValues';
 
 /* ------------------------------------------------------------------ dismiss reason */
 const KIND_TITLE: Record<ExceptionKind, MessageKey> = {
@@ -121,12 +124,14 @@ const OPERATOR_LABEL: Record<RuleOperator, MessageKey> = {
   regex: 'scr.report-findings.rule.op.regex',
 };
 
-const techValue = (f: WorkFinding, ...labels: string[]): string => f.technical.find((l) => labels.includes(l.label))?.value ?? '';
+const SECOND_KEY: Partial<Record<RuleType, RuleSecondKey>> = { 'title+path': 'path', 'title+resource': 'resource', 'title+namespace': 'namespace' };
+/** The values behind a radio option: the first one and how many more there are. */
+const summary = (list: readonly string[]): string => (list.length > 1 ? `${list[0]} (+${list.length - 1})` : (list[0] ?? ''));
 
 export interface FilterRuleDialogProps {
   finding: WorkFinding;
   all: readonly WorkFinding[];
-  onCreate: (rule: Pick<FilterRule, 'type' | 'operator' | 'pattern'> & { path?: string; resource?: string; namespace?: string }) => void;
+  onCreate: (rule: Pick<FilterRule, 'type' | 'operator' | 'pattern'> & { path?: string; resource?: string; namespace?: string; seconds?: RuleValue[] }) => void;
   onCancel: () => void;
 }
 
@@ -143,21 +148,30 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
   const [busy, setBusy] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<RuleFieldErrors>({});
   const [serverDuplicate, setServerDuplicate] = useState<string | null>(null);
-  const path = techValue(finding, 'Path');
-  const namespace = techValue(finding, 'Namespace');
-  const resource = finding.technical.find((l) => l.label !== 'Reference' && l.label !== 'Path' && l.label !== 'Namespace')?.value ?? '';
+  const values = useMemo<Record<RuleSecondKey, string[]>>(
+    () => ({ path: ruleSecondValues(finding, 'path'), resource: ruleSecondValues(finding, 'resource'), namespace: ruleSecondValues(finding, 'namespace') }),
+    [finding],
+  );
   const [type, setType] = useState<RuleType>('title');
   const [operator, setOperator] = useState<RuleOperator>('startsWith');
   const [pattern, setPattern] = useState(finding.title);
+  // Pair rules: every second value with its OWN method; a finding matches when the title matches and ANY value matches.
+  const [seconds, setSeconds] = useState<RuleValue[]>([]);
+  const secondKey = SECOND_KEY[type];
+  const clearErrors = () => {
+    setFieldErrors({});
+    setServerDuplicate(null);
+  };
 
   const choose = (next: RuleType) => {
     setFieldErrors({});
     setServerDuplicate(null);
     setType(next);
     setPattern(next === 'category' ? finding.category : finding.title);
+    const key = SECOND_KEY[next];
+    setSeconds(key ? [{ operator, value: values[key][0] ?? '' }] : []);
   };
-  const usable: Record<RuleType, boolean> = { title: true, category: true, 'title+path': !!path, 'title+resource': !!resource, 'title+namespace': !!namespace };
-  const hasExtra = type === 'title+path' ? path : type === 'title+resource' ? resource : type === 'title+namespace' ? namespace : '';
+  const usable: Record<RuleType, boolean> = { title: true, category: true, 'title+path': values.path.length > 0, 'title+resource': values.resource.length > 0, 'title+namespace': values.namespace.length > 0 };
 
   const liveRules = rules.data;
   const duplicate = useMemo(() => {
@@ -168,23 +182,47 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
     const p = pattern.trim().toLowerCase();
     if (!p) return 0;
     if (type === 'category') return all.filter((f) => f.category.toLowerCase() === p).length;
-    let re: RegExp | null = null;
-    if (operator === 'regex') {
-      try {
-        re = new RegExp(pattern, 'i');
-      } catch {
-        return 0;
+    // An invalid regex matches nothing (the server skips such a rule at scan time).
+    const test = (op: RuleOperator, value: string, want: string): boolean => {
+      const w = want.trim();
+      if (!w) return false;
+      if (op === 'regex') {
+        try {
+          return new RegExp(w, 'i').test(value);
+        } catch {
+          return false;
+        }
       }
-    }
+      return op === 'startsWith' ? value.toLowerCase().startsWith(w.toLowerCase()) : value.toLowerCase().includes(w.toLowerCase());
+    };
     return all.filter((f) => {
-      const title = f.title.toLowerCase();
-      return operator === 'startsWith' ? title.startsWith(p) : operator === 'contains' ? title.includes(p) : (re?.test(f.title) ?? false);
+      if (!test(operator, f.title, pattern)) return false;
+      if (!secondKey) return true;
+      // A pair rule needs a second value too; a finding without any value never matches.
+      const own = ruleSecondValues(f, secondKey);
+      return seconds.some((s) => own.some((v) => test(s.operator, v, s.value)));
     }).length;
-  }, [all, operator, pattern, type]);
+  }, [all, operator, pattern, type, secondKey, seconds]);
 
-  const second = type === 'title+path' ? path : type === 'title+resource' ? resource : type === 'title+namespace' ? namespace : '';
+  // The shared draft check (per-value regex safety, 20 values, 4000 characters); an EMPTY value only disables the button, it is not shown as an error.
+  const draftErrors = useMemo(() => validateDraft({ type, operator, pattern, seconds, active: true }), [type, operator, pattern, seconds]);
+  const valueProblems = draftErrors.values.map((p) => (p === 'empty' ? null : p));
+  const secondsInvalid = !!secondKey && (seconds.length === 0 || hasErrors({ pattern: null, second: draftErrors.second, values: draftErrors.values }));
+
   const submit = async () => {
-    const rule = { type, operator, pattern: pattern.trim(), ...(type === 'title+path' ? { path } : {}), ...(type === 'title+resource' ? { resource } : {}), ...(type === 'title+namespace' ? { namespace } : {}) };
+    const trimmed = seconds.map((s) => ({ operator: s.operator, value: s.value.trim() }));
+    const first = trimmed[0]?.value ?? '';
+    // `path | resource | namespace` is the first value; `seconds` only when it is more than one value or one on another method than the rule's (legacy shape otherwise).
+    const extended = trimmed.length !== 1 || trimmed[0]?.operator !== operator;
+    const rule = {
+      type,
+      operator,
+      pattern: pattern.trim(),
+      ...(type === 'title+path' ? { path: first } : {}),
+      ...(type === 'title+resource' ? { resource: first } : {}),
+      ...(type === 'title+namespace' ? { namespace: first } : {}),
+      ...(secondKey && extended ? { seconds: trimmed } : {}),
+    };
     if (!live) {
       onCreate(rule);
       return;
@@ -193,7 +231,7 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
     setFieldErrors({});
     setServerDuplicate(null);
     try {
-      await rules.actions.create({ type, operator, pattern: pattern.trim(), second, active: true });
+      await rules.actions.create({ type, operator, pattern: pattern.trim(), seconds: trimmed, active: true });
     } catch (e) {
       const dup = duplicateRuleId(e);
       if (dup) setServerDuplicate(dup);
@@ -218,7 +256,7 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
       size="lg"
       footer={
         <>
-          <Button variant="primary" disabled={!pattern.trim() || busy} onClick={() => void submit()}>
+          <Button variant="primary" disabled={!pattern.trim() || secondsInvalid || busy} onClick={() => void submit()}>
             {t('scr.report-findings.rule.create')}
           </Button>
           <Button variant="secondary" onClick={onCancel} disabled={busy}>
@@ -243,7 +281,7 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
               label: t(RULE_TYPE_LABEL[r]),
               disabled: !usable[r],
               description:
-                r === 'category' ? <bdi dir="ltr" className="font-mono">{finding.category}</bdi> : r === 'title' ? undefined : usable[r] ? <bdi dir="ltr" className="font-mono break-all">{r === 'title+path' ? path : r === 'title+resource' ? resource : namespace}</bdi> : t('scr.report-findings.rule.unavailable'),
+                r === 'category' ? <bdi dir="ltr" className="font-mono">{finding.category}</bdi> : r === 'title' ? undefined : usable[r] ? <bdi dir="ltr" className="font-mono break-all">{summary(values[SECOND_KEY[r] as RuleSecondKey])}</bdi> : t('scr.report-findings.rule.unavailable'),
             }))}
           />
         </fieldset>
@@ -263,10 +301,22 @@ export function FilterRuleDialog({ finding, all, onCreate, onCancel }: FilterRul
             <Select value={operator} onValueChange={(v) => setOperator(v as RuleOperator)} disabled={type === 'category' || busy} options={RULE_OPERATORS.map((o) => ({ value: o, label: t(OPERATOR_LABEL[o]) }))} />
           </Field>
         </div>
-        {hasExtra && (
-          <p className="text-sm text-muted">
-            {t('scr.report-findings.rule.alsoMatches')} <bdi dir="ltr" className="font-mono break-all text-ink">{hasExtra}</bdi>
-          </p>
+        {secondKey && (
+          <RuleValuesEditor
+            kind={secondKey}
+            values={seconds}
+            onChange={(next) => {
+              setSeconds(next);
+              clearErrors();
+            }}
+            defaultOperator={operator}
+            problems={valueProblems}
+            showErrors
+            listError={fieldErrors.second ? t(fieldErrors.second) : draftErrors.second === 'pairTooLong' || draftErrors.second === 'tooManyValues' ? t(`scr.gov-filter-rules.err.${draftErrors.second}` as MessageKey) : undefined}
+            suggestions={values[secondKey]}
+            disabled={busy}
+            testId="rule-second"
+          />
         )}
         <p data-testid="rule-matches" className="text-md text-ink">
           {t('scr.report-findings.rule.matches', { count: n(matches) })}

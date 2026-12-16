@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { adaptExcludeRule, adaptExcludeRules, ruleInputToRaw } from '../api/adapters';
+import { adaptExcludeRule, adaptExcludeRules, isExtendedSeconds, ruleInputToRaw } from '../api/adapters';
 import { pickByMode, useDataMode } from '../api/dataMode';
 import type { FilterRuleInput, FilterRuleLive } from '../api/domain';
 import { createExcludeRule, deleteExcludeRule, listExcludeRules, updateExcludeRule } from '../api/endpoints';
@@ -73,18 +73,28 @@ function mockError(status: number, code: string, field: string, body?: unknown):
 /** The same checks the server makes, so the review states behave like the real thing. */
 function mockCheck(rules: readonly FilterRuleLive[], input: FilterRuleInput, ignoreId?: string): void {
   const problems = validateDraft(input);
-  if (problems.pattern === 'empty' || problems.second === 'empty') throw mockError(400, 'pattern_empty', 'pattern');
-  if (problems.pattern === 'tooLong' || problems.second === 'tooLong' || problems.second === 'pairTooLong') throw mockError(400, 'pattern_too_long', 'pattern');
-  if (problems.pattern || problems.second) throw mockError(400, 'regex_unsafe', 'pattern');
+  const all = [problems.pattern, problems.second, ...problems.values];
+  if (all.includes('empty')) throw mockError(400, 'pattern_empty', 'pattern');
+  if (problems.second === 'tooManyValues') throw mockError(400, 'pair_malformed', 'pattern');
+  if (all.includes('tooLong') || all.includes('pairTooLong')) throw mockError(400, 'pattern_too_long', 'pattern');
+  if (all.some((p) => p !== null)) throw mockError(400, 'regex_unsafe', 'pattern');
   const dup = findDuplicate(rules, input, ignoreId);
   if (dup) throw mockError(409, 'duplicate', 'pattern', { error: 'duplicate', rule: { id: dup.id } });
 }
 
 function applyInput(base: Pick<FilterRuleLive, 'id' | 'createdAt'>, input: FilterRuleInput): FilterRuleLive {
   const pattern = input.pattern.trim();
-  const second = input.second.trim();
+  const seconds = input.seconds.map((s) => ({ operator: s.operator, value: s.value.trim() }));
   const key = input.type === 'title+path' ? 'path' : input.type === 'title+resource' ? 'resource' : input.type === 'title+namespace' ? 'namespace' : null;
-  return { ...base, type: input.type, operator: input.operator, pattern, ...(key ? { [key]: second } : {}), active: input.active };
+  return {
+    ...base,
+    type: input.type,
+    operator: input.operator,
+    pattern,
+    ...(key ? { [key]: seconds[0]?.value ?? '' } : {}),
+    ...(key && isExtendedSeconds(seconds, input.operator) ? { seconds } : {}),
+    active: input.active,
+  };
 }
 
 function useMockFilterRules(): FilterRulesData {

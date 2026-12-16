@@ -619,13 +619,16 @@ def test_migration_skips_when_there_is_no_users_table(tmp_path):
     engine.dispose()
 
 
-def test_migration_is_the_single_head():
+def test_migration_chain_is_linear_through_the_session_epoch_revision():
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["b31d8e4a6c07"]
+    script = ScriptDirectory.from_config(cfg)
+    # b31d8e4a6c07 (session_epoch) is no longer the head: c42e5a7d9b18 (exclude_rules.pattern -> Text) sits on top of it.
+    assert script.get_heads() == ["c42e5a7d9b18"]
+    assert script.get_revision("c42e5a7d9b18").down_revision == "b31d8e4a6c07"
 
 
 # ── backup / restore ─────────────────────────────────────────────────────────
