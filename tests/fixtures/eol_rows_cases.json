@@ -1,0 +1,776 @@
+{
+ "note": "SYNTHETIC. Shared by tests/test_bl74_eol_aggregation.py and frontend/src/lib/wiz/eolRows.test.ts: the Python scan and the browser import must build the same rows and body lines.",
+ "cases": [
+  {
+   "name": "one component on two resources: version stripped from the name, target from fixedVersion, date cut to the day",
+   "items": [
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "1",
+      "severity": "HIGH",
+      "detailedName": "Ubuntu 18.04",
+      "version": "18.04",
+      "vulnerableAsset": {
+       "name": "vm-a",
+       "subscriptionName": "sub-001"
+      },
+      "fixedVersion": "20.04",
+      "technologyEndOfLifeAt": "2023-05-31T00:00:00Z"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "2",
+      "severity": "HIGH",
+      "detailedName": "Ubuntu 18.04",
+      "version": "18.04",
+      "vulnerableAsset": {
+       "name": "vm-b",
+       "subscriptionName": "sub-001"
+      },
+      "fixedVersion": "20.04",
+      "technologyEndOfLifeAt": "2023-05-31T00:00:00Z"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "kind": "eol",
+     "component": "Ubuntu",
+     "version": "18.04",
+     "target": "20.04",
+     "eolDate": "2023-05-31",
+     "resources": [
+      "vm-a",
+      "vm-b"
+     ],
+     "note": "",
+     "severity": "high"
+    }
+   ],
+   "body": [
+    "- Ubuntu 18.04 → 20.04, EOL date 2023-05-31.",
+    "- פירוט המשאבים של כל רכיב בנספח ב'."
+   ]
+  },
+  {
+   "name": "target: recommended wins over fixed, fixed over vendor fixed; none = empty",
+   "items": [
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "1",
+      "severity": "HIGH",
+      "detailedName": "A",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "r1",
+       "subscriptionName": "sub-001"
+      },
+      "fixedVersion": "f",
+      "recommendedVersion": "r",
+      "vendorFixedVersion": "v"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "2",
+      "severity": "HIGH",
+      "detailedName": "B",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "r1",
+       "subscriptionName": "sub-001"
+      },
+      "fixedVersion": "f",
+      "vendorFixedVersion": "v"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "3",
+      "severity": "HIGH",
+      "detailedName": "C",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "r1",
+       "subscriptionName": "sub-001"
+      },
+      "vendorFixedVersion": "v"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "4",
+      "severity": "HIGH",
+      "detailedName": "D",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "r1",
+       "subscriptionName": "sub-001"
+      }
+     }
+    }
+   ],
+   "rows": [
+    {
+     "kind": "eol",
+     "component": "A",
+     "version": "1",
+     "target": "r",
+     "eolDate": "",
+     "resources": [
+      "r1"
+     ],
+     "note": "",
+     "severity": "high"
+    },
+    {
+     "kind": "eol",
+     "component": "B",
+     "version": "1",
+     "target": "f",
+     "eolDate": "",
+     "resources": [
+      "r1"
+     ],
+     "note": "",
+     "severity": "high"
+    },
+    {
+     "kind": "eol",
+     "component": "C",
+     "version": "1",
+     "target": "v",
+     "eolDate": "",
+     "resources": [
+      "r1"
+     ],
+     "note": "",
+     "severity": "high"
+    },
+    {
+     "kind": "eol",
+     "component": "D",
+     "version": "1",
+     "target": "",
+     "eolDate": "",
+     "resources": [
+      "r1"
+     ],
+     "note": "",
+     "severity": "high"
+    }
+   ],
+   "body": [
+    "- A 1 → r.",
+    "- B 1 → f.",
+    "- C 1 → v.",
+    "- D 1.",
+    "- פירוט המשאבים של כל רכיב בנספח ב'."
+   ]
+  },
+  {
+   "name": "order: severity, then oldest EOL date (unknown last), then name; a nameless node has no row",
+   "items": [
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "1",
+      "severity": "HIGH",
+      "detailedName": "Zed",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "r",
+       "subscriptionName": "sub-001"
+      },
+      "technologyEndOfLifeAt": "2027-01-01T00:00:00Z"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "2",
+      "severity": "HIGH",
+      "detailedName": "Alpha",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "r",
+       "subscriptionName": "sub-001"
+      },
+      "technologyEndOfLifeAt": "2024-01-01T00:00:00Z"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "3",
+      "severity": "HIGH",
+      "detailedName": "Nodate",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "r",
+       "subscriptionName": "sub-001"
+      }
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "4",
+      "severity": "CRITICAL",
+      "detailedName": "Crit",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "r",
+       "subscriptionName": "sub-001"
+      },
+      "technologyEndOfLifeAt": "2030-01-01T00:00:00Z"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "x",
+      "severity": "HIGH"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "kind": "eol",
+     "component": "Crit",
+     "version": "1",
+     "target": "",
+     "eolDate": "2030-01-01",
+     "resources": [
+      "r"
+     ],
+     "note": "",
+     "severity": "critical"
+    },
+    {
+     "kind": "eol",
+     "component": "Alpha",
+     "version": "1",
+     "target": "",
+     "eolDate": "2024-01-01",
+     "resources": [
+      "r"
+     ],
+     "note": "",
+     "severity": "high"
+    },
+    {
+     "kind": "eol",
+     "component": "Zed",
+     "version": "1",
+     "target": "",
+     "eolDate": "2027-01-01",
+     "resources": [
+      "r"
+     ],
+     "note": "",
+     "severity": "high"
+    },
+    {
+     "kind": "eol",
+     "component": "Nodate",
+     "version": "1",
+     "target": "",
+     "eolDate": "",
+     "resources": [
+      "r"
+     ],
+     "note": "",
+     "severity": "high"
+    }
+   ],
+   "body": [
+    "- Crit 1, EOL date 2030-01-01.",
+    "- Alpha 1, EOL date 2024-01-01.",
+    "- Zed 1, EOL date 2027-01-01.",
+    "- Nodate 1.",
+    "- פירוט המשאבים של כל רכיב בנספח ב'."
+   ]
+  },
+  {
+   "name": "inventory rows list their resources (three, then +N); the same rule folds",
+   "items": [
+    {
+     "queryType": "inventoryFindings",
+     "node": {
+      "id": "1",
+      "severity": "MEDIUM",
+      "rule": {
+       "name": "Unsupported runtime"
+      },
+      "resource": {
+       "name": "fn-1",
+       "cloudAccount": {
+        "name": "sub-001"
+       }
+      }
+     }
+    },
+    {
+     "queryType": "inventoryFindings",
+     "node": {
+      "id": "2",
+      "severity": "MEDIUM",
+      "rule": {
+       "name": "Unsupported runtime"
+      },
+      "resource": {
+       "name": "fn-2",
+       "cloudAccount": {
+        "name": "sub-001"
+       }
+      }
+     }
+    },
+    {
+     "queryType": "inventoryFindings",
+     "node": {
+      "id": "3",
+      "severity": "MEDIUM",
+      "rule": {
+       "name": "Unsupported runtime"
+      },
+      "resource": {
+       "name": "fn-3",
+       "cloudAccount": {
+        "name": "sub-001"
+       }
+      }
+     }
+    },
+    {
+     "queryType": "inventoryFindings",
+     "node": {
+      "id": "4",
+      "severity": "MEDIUM",
+      "rule": {
+       "name": "Unsupported runtime"
+      },
+      "resource": {
+       "name": "fn-4",
+       "cloudAccount": {
+        "name": "sub-001"
+       }
+      }
+     }
+    }
+   ],
+   "rows": [
+    {
+     "kind": "inventory",
+     "component": "Unsupported runtime",
+     "version": "",
+     "target": "",
+     "eolDate": "",
+     "resources": [
+      "fn-1",
+      "fn-2",
+      "fn-3",
+      "fn-4"
+     ],
+     "note": "",
+     "severity": "medium"
+    }
+   ],
+   "body": [
+    "- Unsupported runtime (fn-1, fn-2, fn-3 +1).",
+    "- פירוט המשאבים של כל רכיב בנספח ב'."
+   ]
+  },
+  {
+   "name": "packages: no target / date, the reason and the file in the note (folded and capped at three), version is part of the key",
+   "items": [
+    {
+     "queryType": "softwareSupplyChainFindings",
+     "node": {
+      "id": "1",
+      "severity": "HIGH",
+      "packageName": "lodash",
+      "packageVersion": "4.0.0",
+      "detectedByFilePath": "a/package.json",
+      "rule": {
+       "name": "Unmaintained package"
+      },
+      "description": "Example text",
+      "resource": {
+       "name": "r1",
+       "cloudAccount": {
+        "name": "sub-001"
+       }
+      }
+     }
+    },
+    {
+     "queryType": "softwareSupplyChainFindings",
+     "node": {
+      "id": "2",
+      "severity": "HIGH",
+      "packageName": "lodash",
+      "packageVersion": "4.0.0",
+      "detectedByFilePath": "b/package.json",
+      "rule": {
+       "name": "Unmaintained package"
+      },
+      "description": "Example text",
+      "resource": {
+       "name": "r2",
+       "cloudAccount": {
+        "name": "sub-001"
+       }
+      }
+     }
+    },
+    {
+     "queryType": "softwareSupplyChainFindings",
+     "node": {
+      "id": "3",
+      "severity": "HIGH",
+      "packageName": "lodash",
+      "packageVersion": "4.0.0",
+      "detectedByFilePath": "b/package.json",
+      "rule": {
+       "name": "Unmaintained package"
+      },
+      "description": "Example text",
+      "resource": {
+       "name": "r3",
+       "cloudAccount": {
+        "name": "sub-001"
+       }
+      }
+     }
+    },
+    {
+     "queryType": "softwareSupplyChainFindings",
+     "node": {
+      "id": "4",
+      "severity": "HIGH",
+      "packageName": "lodash",
+      "packageVersion": "4.0.0",
+      "detectedByFilePath": "c/package.json",
+      "rule": {
+       "name": "Unmaintained package"
+      },
+      "description": "Example text",
+      "resource": {
+       "name": "r4",
+       "cloudAccount": {
+        "name": "sub-001"
+       }
+      }
+     }
+    },
+    {
+     "queryType": "softwareSupplyChainFindings",
+     "node": {
+      "id": "5",
+      "severity": "HIGH",
+      "packageName": "lodash",
+      "packageVersion": "4.0.0",
+      "detectedByFilePath": "d/package.json",
+      "rule": {
+       "name": "Unmaintained package"
+      },
+      "description": "Example text",
+      "resource": {
+       "name": "r5",
+       "cloudAccount": {
+        "name": "sub-001"
+       }
+      }
+     }
+    },
+    {
+     "queryType": "softwareSupplyChainFindings",
+     "node": {
+      "id": "6",
+      "severity": "HIGH",
+      "packageName": "lodash",
+      "packageVersion": "5.0.0",
+      "detectedByFilePath": "a/package.json",
+      "rule": {
+       "name": "Unmaintained package"
+      },
+      "description": "Example text",
+      "resource": {
+       "name": "r1",
+       "cloudAccount": {
+        "name": "sub-001"
+       }
+      }
+     }
+    }
+   ],
+   "rows": [
+    {
+     "kind": "package",
+     "component": "lodash",
+     "version": "4.0.0",
+     "target": "",
+     "eolDate": "",
+     "resources": [
+      "r1",
+      "r2",
+      "r3",
+      "r4",
+      "r5"
+     ],
+     "note": "Unmaintained package · a/package.json | Unmaintained package · b/package.json | Unmaintained package · c/package.json",
+     "severity": "high"
+    },
+    {
+     "kind": "package",
+     "component": "lodash",
+     "version": "5.0.0",
+     "target": "",
+     "eolDate": "",
+     "resources": [
+      "r1"
+     ],
+     "note": "Unmaintained package · a/package.json",
+     "severity": "high"
+    }
+   ],
+   "body": [
+    "- lodash 4.0.0.",
+    "- lodash 5.0.0.",
+    "- פירוט המשאבים של כל רכיב בנספח ב'."
+   ]
+  },
+  {
+   "name": "more than 5 rows: five lines and \"and N more, the full list is in the appendix\"",
+   "items": [
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "0",
+      "severity": "HIGH",
+      "detailedName": "Tech 00",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "vm-0",
+       "subscriptionName": "sub-001"
+      },
+      "technologyEndOfLifeAt": "2026-01-31T00:00:00Z"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "1",
+      "severity": "HIGH",
+      "detailedName": "Tech 01",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "vm-1",
+       "subscriptionName": "sub-001"
+      },
+      "technologyEndOfLifeAt": "2026-01-31T00:00:00Z"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "2",
+      "severity": "HIGH",
+      "detailedName": "Tech 02",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "vm-2",
+       "subscriptionName": "sub-001"
+      },
+      "technologyEndOfLifeAt": "2026-01-31T00:00:00Z"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "3",
+      "severity": "HIGH",
+      "detailedName": "Tech 03",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "vm-3",
+       "subscriptionName": "sub-001"
+      },
+      "technologyEndOfLifeAt": "2026-01-31T00:00:00Z"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "4",
+      "severity": "HIGH",
+      "detailedName": "Tech 04",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "vm-4",
+       "subscriptionName": "sub-001"
+      },
+      "technologyEndOfLifeAt": "2026-01-31T00:00:00Z"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "5",
+      "severity": "HIGH",
+      "detailedName": "Tech 05",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "vm-5",
+       "subscriptionName": "sub-001"
+      },
+      "technologyEndOfLifeAt": "2026-01-31T00:00:00Z"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "6",
+      "severity": "HIGH",
+      "detailedName": "Tech 06",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "vm-6",
+       "subscriptionName": "sub-001"
+      },
+      "technologyEndOfLifeAt": "2026-01-31T00:00:00Z"
+     }
+    },
+    {
+     "queryType": "endOfLifeFindings",
+     "node": {
+      "id": "7",
+      "severity": "HIGH",
+      "detailedName": "Tech 07",
+      "version": "1",
+      "vulnerableAsset": {
+       "name": "vm-7",
+       "subscriptionName": "sub-001"
+      },
+      "technologyEndOfLifeAt": "2026-01-31T00:00:00Z"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "kind": "eol",
+     "component": "Tech 00",
+     "version": "1",
+     "target": "",
+     "eolDate": "2026-01-31",
+     "resources": [
+      "vm-0"
+     ],
+     "note": "",
+     "severity": "high"
+    },
+    {
+     "kind": "eol",
+     "component": "Tech 01",
+     "version": "1",
+     "target": "",
+     "eolDate": "2026-01-31",
+     "resources": [
+      "vm-1"
+     ],
+     "note": "",
+     "severity": "high"
+    },
+    {
+     "kind": "eol",
+     "component": "Tech 02",
+     "version": "1",
+     "target": "",
+     "eolDate": "2026-01-31",
+     "resources": [
+      "vm-2"
+     ],
+     "note": "",
+     "severity": "high"
+    },
+    {
+     "kind": "eol",
+     "component": "Tech 03",
+     "version": "1",
+     "target": "",
+     "eolDate": "2026-01-31",
+     "resources": [
+      "vm-3"
+     ],
+     "note": "",
+     "severity": "high"
+    },
+    {
+     "kind": "eol",
+     "component": "Tech 04",
+     "version": "1",
+     "target": "",
+     "eolDate": "2026-01-31",
+     "resources": [
+      "vm-4"
+     ],
+     "note": "",
+     "severity": "high"
+    },
+    {
+     "kind": "eol",
+     "component": "Tech 05",
+     "version": "1",
+     "target": "",
+     "eolDate": "2026-01-31",
+     "resources": [
+      "vm-5"
+     ],
+     "note": "",
+     "severity": "high"
+    },
+    {
+     "kind": "eol",
+     "component": "Tech 06",
+     "version": "1",
+     "target": "",
+     "eolDate": "2026-01-31",
+     "resources": [
+      "vm-6"
+     ],
+     "note": "",
+     "severity": "high"
+    },
+    {
+     "kind": "eol",
+     "component": "Tech 07",
+     "version": "1",
+     "target": "",
+     "eolDate": "2026-01-31",
+     "resources": [
+      "vm-7"
+     ],
+     "note": "",
+     "severity": "high"
+    }
+   ],
+   "body": [
+    "- Tech 00 1, EOL date 2026-01-31.",
+    "- Tech 01 1, EOL date 2026-01-31.",
+    "- Tech 02 1, EOL date 2026-01-31.",
+    "- Tech 03 1, EOL date 2026-01-31.",
+    "- Tech 04 1, EOL date 2026-01-31.",
+    "- ועוד 3 רכיבים — הרשימה המלאה בנספח ב'."
+   ]
+  }
+ ]
+}

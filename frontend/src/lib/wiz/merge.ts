@@ -15,7 +15,7 @@ import {
   uniqueTruthy,
   writeSecrPaths,
 } from './build/common';
-import { capEolLines, EOL_FULL_LINES_KEY, EOL_LINES_CAP, isEolComponentLine, isEolMoreLine } from './eolLines';
+import { EOL_ROWS_KEY, eolBodyLines, groupEolRows, isEolBodyLine, readEolRows, rowsFromBodyLines } from './eolRows';
 import { itemListedResourceName, itemSubscriptionName, listedResourceName } from './extract';
 import type { WizNode, WizQueryTypeId } from './types';
 
@@ -77,28 +77,21 @@ export function premergeSecr(findings: LegacyFinding[]): number[] {
 }
 
 /**
- * BULK ONLY: an "End of Life" finding already exists: the aggregate's technical lines that are not in it yet are appended and its owner gets the new
- * subscription names. Nothing else changes (no Subscription line, no Reference), like legacy.
+ * BULK ONLY: an "End of Life" finding already exists: the aggregate's rows are folded into its `_eolRows` (same component and version = one row with the
+ * resources of both), the component lines of its body are rewritten from the merged rows, and its owner gets the new subscription names. Nothing else
+ * changes (no Subscription line, no Reference), like legacy. A finding from before the appendix has no rows: they are read back from its component lines
+ * (name and EOL date only; the resources of those lines were never stored).
  */
 export function mergeEol(target: LegacyFinding, aggregate: EolAggregate, _ctx: BuildContext): void {
   void _ctx;
-  const stored = target[EOL_FULL_LINES_KEY];
-  const shown = target.technical.filter(isEolComponentLine);
-  const known = Array.isArray(stored) ? (stored as string[]) : shown; // BL-74: the whole list when the shown one was cut
-  const all = known.slice();
-  for (const line of aggregate.techLines) if (!all.includes(line)) all.push(line);
-  if (all.length <= EOL_LINES_CAP && !Array.isArray(stored)) {
-    for (const line of aggregate.techLines) if (!target.technical.includes(line)) target.technical.push(line);
-  } else {
-    // Over the cap: rewrite the component block (first N + "and N more") where it was, keep every other line
-    const at = target.technical.findIndex((l) => isEolComponentLine(l) || isEolMoreLine(l));
-    const rest = target.technical.filter((l) => !isEolComponentLine(l) && !isEolMoreLine(l));
-    const block = capEolLines(all, target.technical.some((l) => l.startsWith('Reference:')));
-    rest.splice(at < 0 ? 0 : at, 0, ...block);
-    target.technical = rest;
-    if (all.length > EOL_LINES_CAP) target[EOL_FULL_LINES_KEY] = all;
-    else delete target[EOL_FULL_LINES_KEY];
-  }
+  let existing = readEolRows(target[EOL_ROWS_KEY]);
+  if (existing.length === 0) existing = rowsFromBodyLines(target.technical);
+  const rows = groupEolRows(aggregate.rows, existing);
+  const at = target.technical.findIndex(isEolBodyLine);
+  const rest = target.technical.filter((l) => !isEolBodyLine(l));
+  rest.splice(at < 0 ? 0 : at, 0, ...eolBodyLines(rows));
+  target.technical = rest;
+  if (rows.length) target[EOL_ROWS_KEY] = rows;
   const subs = ownerNames(target.owner);
   for (const s of aggregate.subscriptions) if (!subs.includes(s)) subs.push(s);
   target.owner = subs.filter(Boolean).join(', ');

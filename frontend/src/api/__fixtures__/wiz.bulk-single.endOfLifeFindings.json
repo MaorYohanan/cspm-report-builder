@@ -38,7 +38,10 @@
             "subscriptionExternalId": "ext-001"
           },
           "firstDetectedAt": "2026-10-10T08:00:00Z",
-          "lastDetectedAt": "2026-11-10T08:00:00Z"
+          "lastDetectedAt": "2026-11-10T08:00:00Z",
+          "recommendedVersion": "5.0",
+          "vendorFixedVersion": null,
+          "technologyEndOfLifeAt": "2026-01-31T00:00:00Z"
         },
         {
           "id": "a00ab002-0000-4000-8000-0000c0de0002",
@@ -66,7 +69,10 @@
             "subscriptionExternalId": "ext-002"
           },
           "firstDetectedAt": "2026-10-11T08:00:00Z",
-          "lastDetectedAt": "2026-11-11T08:00:00Z"
+          "lastDetectedAt": "2026-11-11T08:00:00Z",
+          "recommendedVersion": null,
+          "vendorFixedVersion": null,
+          "technologyEndOfLifeAt": "2026-01-31T00:00:00Z"
         },
         {
           "id": "a00ab003-0000-4000-8000-0000c0de0003",
@@ -94,7 +100,10 @@
             "subscriptionExternalId": "ext-003"
           },
           "firstDetectedAt": "2026-10-12T08:00:00Z",
-          "lastDetectedAt": "2026-11-12T08:00:00Z"
+          "lastDetectedAt": "2026-11-12T08:00:00Z",
+          "recommendedVersion": "7.0",
+          "vendorFixedVersion": null,
+          "technologyEndOfLifeAt": "2026-01-31T00:00:00Z"
         }
       ],
       "totalCount": 3

@@ -80,12 +80,12 @@ export function createTestBuildApi(): TestBuildApi {
       const techLines = unique(items.map((i) => `- ${itemTitle(i.node, i.queryType)}.`));
       const subscriptions = unique(items.map((i) => itemSubscriptionName(i.node, i.queryType)));
       const finding = blank({ title: 'רכיבים בסוף חיים (End of Life)', category: 'EOLM', severity: highest(items.map((i) => i.node)), technical: [...techLines, ...(subscriptions.length ? [`Subscription: ${subscriptions.join(', ')}`] : [])], owner: subscriptions.join(', '), _testNodes: items.map((i) => idOf(i.node)) });
-      return { finding, techLines, subscriptions };
+      return { finding, rows: [], subscriptions };
     },
 
     mergeEol(target, aggregate) {
       calls.push({ fn: 'mergeEol', nodeIds: testNodes(aggregate.finding) });
-      for (const line of aggregate.techLines) if (!target.technical.includes(line)) target.technical.push(line);
+      for (const line of aggregate.finding.technical) if (line.startsWith('- ') && !target.technical.includes(line)) target.technical.push(line);
       target.owner = unique([...target.owner.split(',').map((s) => s.trim()), ...aggregate.subscriptions]).join(', ');
     },
 

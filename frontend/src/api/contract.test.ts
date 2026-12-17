@@ -816,7 +816,7 @@ describe('Phase 6: Wiz route envelopes match the raw types (backend/routes/wiz.p
 
 /** The vocabulary of the synthetic Wiz fixtures. A string that is none of these is a leak (or a new shape to review). */
 const WIZ_ALLOWED: RegExp[] = [
-  /^Example (finding|text|project|classifier|framework|category|malware)( \d{3})?$/,
+  /^Example (finding|text|project|classifier|framework|category|malware|rule)( \d{3})?$/,
   /^example-[a-z0-9-]+$/, // resources, packages, provider ids, runtimes
   /^sub-\d{3}$/,
   /^ext-\d{3}$/,
@@ -834,6 +834,7 @@ const WIZ_ALLOWED: RegExp[] = [
   /^(?:192\.0\.2\.0\/24|0\.0\.0\.0\/0)$/,
   /^https:\/\/example\.invalid\/clusters\/example-cluster-001\/pod\/payments\/example-resource-\d{3}$/,
   /^src\/example\/key-\d{3}\.pem$/,
+  /^src\/example\/package-\d{3}\.json$/, // a supply-chain package's file
   /^\/tmp\/example-\d{3}\.bin$/,
   /^[a-f]+\d?$/, // the md5 / sha256 stand-ins: letters and one digit
   /^(?:projects\/example-project-001\/serviceAccounts\/)?example-compute@developer\.gserviceaccount\.com$/,

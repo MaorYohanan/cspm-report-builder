@@ -43,6 +43,7 @@ from backend.graphql.queries import (
     SECRET_INSTANCES_QUERY,
     SOFTWARE_SUPPLY_CHAIN_QUERY,
     VULN_FINDINGS_QUERY,
+    EOL_FINDINGS_QUERY,
 )
 from backend.services.wiz_service import (
     WizFilterRejectedError, WizService, build_bulk_filter, check_readonly_graphql,
@@ -128,6 +129,7 @@ def get_wiz_service() -> WizService:
 WIZI_ISSUES_QUERY = ISSUES_QUERY
 WIZI_CONFIG_FINDINGS_QUERY = CONFIG_FINDINGS_QUERY
 WIZI_VULN_FINDINGS_QUERY = VULN_FINDINGS_QUERY
+WIZI_EOL_FINDINGS_QUERY = EOL_FINDINGS_QUERY
 WIZI_HOST_CONFIG_QUERY = HOST_CONFIG_QUERY
 WIZI_DATA_FINDINGS_QUERY = DATA_FINDINGS_QUERY
 WIZI_SECRET_INSTANCES_QUERY = SECRET_INSTANCES_QUERY
@@ -451,7 +453,7 @@ def api_wizi_issues():
             filter_by["subscriptionExternalId"] = resolved_sub_ext_ids
         if project_id:
             filter_by["projectIdV2"] = {"equals": as_list(project_id)}
-        gql = WIZI_VULN_FINDINGS_QUERY
+        gql = WIZI_EOL_FINDINGS_QUERY
         root_key = "endOfLifeFindings"
         gql_root_key = "vulnerabilityFindings"
 
@@ -674,7 +676,7 @@ def api_wizi_find_by_id():
         ("excessiveAccessFindings", "excessiveAccessFindings", WIZI_EXCESSIVE_ACCESS_QUERY),
         ("networkExposures", "networkExposures", WIZI_NETWORK_EXPOSURE_QUERY),
         ("inventoryFindings", "inventoryFindings", WIZI_INVENTORY_FINDINGS_QUERY),
-        ("endOfLifeFindings", "vulnerabilityFindings", WIZI_VULN_FINDINGS_QUERY),
+        ("endOfLifeFindings", "vulnerabilityFindings", WIZI_EOL_FINDINGS_QUERY),
         ("softwareSupplyChainFindings", "softwareSupplyChainFindings", WIZI_SOFTWARE_SUPPLY_CHAIN_QUERY),
         ("malwareFindings", "malwareFindings", WIZI_MALWARE_FINDINGS_QUERY),
     ]

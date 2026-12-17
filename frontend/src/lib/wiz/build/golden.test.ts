@@ -17,8 +17,10 @@ import { createBuildApi } from './index';
  *
  * Explicit exceptions (each is a deliberate, documented difference):
  *  - `LEGACY QUIRK` cases: the legacy SECR pre-merge skips a fold when the first SECR finding sits at report index 0 (`!0`); the port folds (see `merge.ts`).
- *  - `BL-74` cases (a run with `softwareSupplyChainFindings` nodes): the legacy kept one finding per package; the port folds them into the ONE
- *    "End of Life" finding (user decision 2026-12-16). Everything that is neither a package finding nor that aggregate must still equal the legacy output.
+ *  - `BL-74` / EOL appendix cases (a run with end-of-life, inventory or supply-chain nodes): the legacy kept one finding per package and printed component lines;
+ *    the port folds packages into the ONE "End of Life" finding (user decision 2026-12-16) and lists rows + `_eolRows` instead of the legacy component lines
+ *    (user decision 2026-12-17). Everything that is neither a package finding nor that aggregate must still equal the legacy output, and the aggregate must equal
+ *    the legacy one except for its component lines and rows.
  */
 
 type Counts = { imported: number; consolidated: number; updated: number; skipped: number; filtered: number };
@@ -86,21 +88,37 @@ describe('runImport + createBuildApi equals the legacy import (the whole report 
   for (const run of runs) {
     const quirk = run.name.includes('LEGACY QUIRK');
     const hasSsc = run.items.some((i) => i.queryType === 'softwareSupplyChainFindings');
+    // the query path leaves inventory nodes as findings of their own (only the bulk path folds them into the aggregate)
+    const touchesEol = hasSsc || run.items.some((i) => i.queryType === 'endOfLifeFindings' || (i.queryType === 'inventoryFindings' && run.path === 'bulk'));
     it(`${run.path}: ${run.name}`, () => {
       const got = runPort(run);
-      if (hasSsc) {
-        // BL-74 deviation: packages fold into the one aggregate; the rest of the report is the legacy one
+      if (touchesEol) {
+        // BL-74 / EOL appendix deviation: the combined "End of Life" finding lists rows (+ `_eolRows`) instead of the legacy component lines, and supply-chain
+        // packages fold into it. Everything else must still be the legacy output.
+        const isComponentLine = (l: string): boolean => l.startsWith('- ');
         const isPackage = (f: Finding): boolean => ((f.technical as string[] | undefined) ?? []).some((l) => l.startsWith('Package: '));
         const isAggregate = (f: Finding): boolean => f.title === 'רכיבים בסוף חיים (End of Life)';
         const rest = (list: Finding[]): Finding[] => list.filter((f) => !isPackage(f) && !isAggregate(f)).map(noId);
         expect(rest(got.findings.map(clone))).toEqual(rest(run.expected.findings));
         const aggregate = got.findings.filter(isAggregate);
-        expect(aggregate).toHaveLength(1);
+        const legacyAggregates = run.expected.findings.filter(isAggregate);
+        expect(aggregate).toHaveLength(Math.max(1, legacyAggregates.length)); // a run can start with an End of Life finding the import does not merge into (query path)
         expect(got.findings.some(isPackage)).toBe(false);
+        const legacy = legacyAggregates;
+        if (!hasSsc && legacy.length === 1) {
+          // same finding but for its component lines and the rows: title, severity, description, impact, recs, owner, Subscription / Reference lines (in order)
+          const strip = (f: Finding): Finding => {
+            const { _eolRows: _r, technical, ...others } = noId(f);
+            void _r;
+            return { ...others, technical: ((technical as string[]) ?? []).filter((l) => !isComponentLine(l)) };
+          };
+          expect(strip(clone(aggregate[0]!))).toEqual(strip(legacy[0]!));
+        }
         for (const item of run.items.filter((i) => i.queryType === 'softwareSupplyChainFindings')) {
           const n = item.node as Record<string, unknown>;
-          const name = String(n.packageName || n.name || '') + (n.packageVersion ? ' ' + String(n.packageVersion) : '');
-          expect((aggregate[0]!.technical as string[]).some((l) => l.startsWith('- ' + name)), name).toBe(true);
+          if (!n.packageName && !n.name) continue; // a package without any name has no row (the legacy single builder titled it "Software Package")
+          const rows = (aggregate.at(-1)!._eolRows as Array<{ component: string; version: string }>) ?? [];
+          expect(rows.some((r) => r.component === String(n.packageName || n.name || '') && r.version === String(n.packageVersion || '')), String(n.packageName)).toBe(true);
         }
         return;
       }
