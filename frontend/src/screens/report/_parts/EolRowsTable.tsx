@@ -33,6 +33,7 @@ function TargetCell({
     <Input
       dir="ltr"
       inputSize="sm"
+      wrapperClassName="w-28 min-w-0"
       value={draft}
       aria-label={label}
       placeholder={DASH}
@@ -92,19 +93,19 @@ export function EolRowsTable({
         <table className="w-full border-collapse text-start text-sm">
           <thead className="sticky top-0 bg-sunken text-muted">
             <tr>
-              <th className="px-3 py-2 text-start font-semibold">
+              <th className="px-2 py-2 text-start font-semibold">
                 {t("scr.report-findings.eol.colComponent")}
               </th>
-              <th className="px-3 py-2 text-start font-semibold">
+              <th className="px-2 py-2 text-start font-semibold">
                 {t("scr.report-findings.eol.colCurrent")}
               </th>
-              <th className="px-3 py-2 text-start font-semibold">
+              <th className="px-2 py-2 text-start font-semibold">
                 {t("scr.report-findings.eol.colTarget")}
               </th>
-              <th className="px-3 py-2 text-start font-semibold">
+              <th className="px-2 py-2 text-start font-semibold">
                 {t("scr.report-findings.eol.colDate")}
               </th>
-              <th className="px-3 py-2 text-start font-semibold">
+              <th className="px-2 py-2 text-start font-semibold">
                 {t("scr.report-findings.eol.colResources")}
               </th>
             </tr>
@@ -115,7 +116,7 @@ export function EolRowsTable({
                 key={`${r.component}|${r.version}|${i}`}
                 className="border-t border-hairline align-top"
               >
-                <td className="px-3 py-2">
+                <td className="px-2 py-2">
                   <bdi dir="auto" className="font-medium text-heading">
                     {r.component}
                   </bdi>
@@ -125,10 +126,10 @@ export function EolRowsTable({
                     </div>
                   ) : null}
                 </td>
-                <td dir="ltr" className="px-3 py-2 font-mono">
+                <td dir="ltr" className="px-2 py-2 font-mono">
                   {r.version || DASH}
                 </td>
-                <td className="px-3 py-2">
+                <td className="px-2 py-2">
                   {canWrite && onSetTarget ? (
                     <TargetCell
                       row={r}
@@ -143,10 +144,10 @@ export function EolRowsTable({
                     </span>
                   )}
                 </td>
-                <td dir="ltr" className="px-3 py-2 font-mono whitespace-nowrap">
+                <td dir="ltr" className="px-2 py-2 font-mono whitespace-nowrap">
                   {r.eolDate || DASH}
                 </td>
-                <td className="px-3 py-2 tabular-nums">
+                <td className="px-2 py-2 tabular-nums">
                   {r.resources.length ? n(r.resources.length) : DASH}
                 </td>
               </tr>
