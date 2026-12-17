@@ -66,7 +66,9 @@ export const eolAppendixTitle = (lang: ReportLang): string => STRINGS[lang].titl
 const DASH = '—';
 function rowHtml(r: EolRow, i: number, t: Strings): string {
   const note = r.note ? `<div class="muted" style="font-size:10px;margin-top:2px;" dir="auto">${escapeHtml(r.note)}</div>` : '';
-  const names = r.resources.map((n) => `<bdi>${escapeHtml(n)}</bdi>`).join(', ');
+  // Each name is its own left-to-right unit that never breaks inside (the hyphens of a long name must not be line-break points, and an RTL page would
+  // otherwise move the commas around the names); the units wrap as a whole.
+  const names = r.resources.map((n, k) => `<span dir="ltr" style="display:inline-block;white-space:nowrap;margin-inline-end:6px;">${escapeHtml(n)}${k < r.resources.length - 1 ? ',' : ''}</span>`).join(' ');
   const resources = r.resources.length
     ? `<div><strong>${r.resources.length}</strong> ${t.resourcesWord}</div><div style="font-size:10px;line-height:1.5;word-break:break-word;margin-top:2px;">${names}</div>`
     : DASH;
@@ -74,9 +76,9 @@ function rowHtml(r: EolRow, i: number, t: Strings): string {
     `<tr style="break-inside:avoid;page-break-inside:avoid;">` +
     `<td style="text-align:center;">${i + 1}</td>` +
     `<td><strong dir="auto">${escapeHtml(r.component)}</strong>${note}</td>` +
-    `<td dir="ltr">${r.version ? escapeHtml(r.version) : DASH}</td>` +
-    `<td dir="ltr">${r.target ? escapeHtml(r.target) : DASH}</td>` +
-    `<td dir="ltr">${r.eolDate ? escapeHtml(r.eolDate) : DASH}</td>` +
+    `<td dir="ltr" style="white-space:nowrap;">${r.version ? escapeHtml(r.version) : DASH}</td>` +
+    `<td dir="ltr" style="white-space:nowrap;">${r.target ? escapeHtml(r.target) : DASH}</td>` +
+    `<td dir="ltr" style="white-space:nowrap;">${r.eolDate ? escapeHtml(r.eolDate) : DASH}</td>` +
     `<td>${resources}</td>` +
     `</tr>`
   );
@@ -100,6 +102,7 @@ export function eolAppendixSection(findings: readonly ReportFinding[], lang: Rep
       const sub = withRows.length > 1 ? `<h2><a href="#${escapeAttr(makeFindingAnchorId(f.id))}">${t.finding} ${escapeHtml(f.id)} – ${escapeHtml(f.title)}</a></h2>` : '';
       return `${sub}
       <table class="report-table">
+        <colgroup><col style="width:5%"><col style="width:17%"><col style="width:9%"><col style="width:10%"><col style="width:11%"><col style="width:48%"></colgroup>
         <thead style="display:table-header-group;"><tr>${head}</tr></thead>
         <tbody>
           ${rows.map((r, i) => rowHtml(r, i, t)).join('\n          ')}

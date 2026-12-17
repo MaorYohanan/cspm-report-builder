@@ -86,7 +86,8 @@ describe('eolAppendix', () => {
     expect(html).toContain('<h1 id="appendix-b">');
     expect(html).toContain('<strong dir="auto">Ubuntu</strong>');
     expect(html).toContain('2023-05-31');
-    expect(html).toContain('<bdi>vm-a</bdi>, <bdi>vm-b</bdi>');
+    expect(html).toContain('>vm-a,</span> <span dir="ltr"');
+    expect(html).toContain('>vm-b</span>');
     // a value Wiz did not supply prints a dash, and the note is escaped
     expect(html).toContain('Old &lt;rule&gt; | package.json');
     expect(html).toContain('<thead style="display:table-header-group;">');
