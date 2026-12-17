@@ -1,0 +1,118 @@
+/**
+ * The "End of Life" appendix of the PDF (user-approved 2026-12-17, `PdfFixes.eolAppendix`): the COMPLETE list behind the short summary of the combined
+ * End-of-Life finding, one row per component and version with every resource it was found on. The customer gets only the PDF, so everything he has to fix
+ * is here, ordered like the finding's `_eolRows` (severity, then the oldest EOL date).
+ *
+ * Additive on purpose (policy: feedback-pdf-generator-revertable): this module is only called behind the flag, it adds a TOC entry and one section at the
+ * end of the report, and it reuses the report's own table styles and a few inline attributes, so the stylesheet and every byte of a report without rows stay as they were. A dash
+ * means "Wiz did not supply it": nothing is invented.
+ */
+import { escapeAttr, escapeHtml } from './escape';
+import type { EolRow } from '../../wiz/eolRows';
+import { makeFindingAnchorId } from './helpers';
+import type { ReportFinding, ReportLang } from './input';
+
+export const EOL_APPENDIX_ANCHOR = 'appendix-b';
+
+interface Strings {
+  title: string;
+  intro: string;
+  legend: string;
+  colNo: string;
+  colComponent: string;
+  colCurrent: string;
+  colTarget: string;
+  colEol: string;
+  colResources: string;
+  resourcesWord: string;
+  finding: string;
+}
+
+const STRINGS: Record<ReportLang, Strings> = {
+  he: {
+    title: "נספח ב' – רכיבים בסוף חיים לטיפול",
+    intro: 'הנספח מפרט כל רכיב או מערכת הפעלה שהגיעו לסוף תמיכה, הגרסה הנוכחית, הגרסה המומלצת לשדרוג, תאריך סוף התמיכה וכל המשאבים שבהם הרכיב נמצא. הרשימה ממוינת לפי חומרה ואחר כך לפי תאריך סוף התמיכה (הישן ביותר ראשון).',
+    legend: '“—” = המערכת לא סיפקה נתון זה. עבור חבילות תוכנה מוצג הנימוק והקובץ שבו נמצאה החבילה.',
+    colNo: '#',
+    colComponent: 'רכיב / מערכת הפעלה',
+    colCurrent: 'גרסה נוכחית',
+    colTarget: 'גרסה מומלצת',
+    colEol: 'סוף תמיכה',
+    colResources: 'משאבים',
+    resourcesWord: 'משאבים',
+    finding: 'ממצא',
+  },
+  en: {
+    title: 'Appendix B – End-of-Life Components to Remediate',
+    intro: 'This appendix lists every component or operating system that reached end of support: its current version, the recommended version to move to, the end-of-support date and every resource it was found on. The list is ordered by severity, then by end-of-support date (oldest first).',
+    legend: '“—” = the platform did not supply this value. For software packages the reason and the file where the package was found are shown.',
+    colNo: '#',
+    colComponent: 'Component / OS',
+    colCurrent: 'Current version',
+    colTarget: 'Recommended version',
+    colEol: 'End of support',
+    colResources: 'Resources',
+    resourcesWord: 'resources',
+    finding: 'Finding',
+  },
+};
+
+/** The findings that carry rows (the report may hold more than one combined End-of-Life finding, e.g. one per product). */
+export const eolAppendixFindings = (findings: readonly ReportFinding[]): ReportFinding[] => findings.filter((f) => Array.isArray(f._eolRows) && f._eolRows.length > 0);
+
+/** The title of the appendix as the table of contents prints it. */
+export const eolAppendixTitle = (lang: ReportLang): string => STRINGS[lang].title;
+
+const DASH = '—';
+function rowHtml(r: EolRow, i: number, t: Strings): string {
+  const note = r.note ? `<div class="muted" style="font-size:10px;margin-top:2px;" dir="auto">${escapeHtml(r.note)}</div>` : '';
+  const names = r.resources.map((n) => `<bdi>${escapeHtml(n)}</bdi>`).join(', ');
+  const resources = r.resources.length
+    ? `<div><strong>${r.resources.length}</strong> ${t.resourcesWord}</div><div style="font-size:10px;line-height:1.5;word-break:break-word;margin-top:2px;">${names}</div>`
+    : DASH;
+  return (
+    `<tr style="break-inside:avoid;page-break-inside:avoid;">` +
+    `<td style="text-align:center;">${i + 1}</td>` +
+    `<td><strong dir="auto">${escapeHtml(r.component)}</strong>${note}</td>` +
+    `<td dir="ltr">${r.version ? escapeHtml(r.version) : DASH}</td>` +
+    `<td dir="ltr">${r.target ? escapeHtml(r.target) : DASH}</td>` +
+    `<td dir="ltr">${r.eolDate ? escapeHtml(r.eolDate) : DASH}</td>` +
+    `<td>${resources}</td>` +
+    `</tr>`
+  );
+}
+
+/** The table of contents entry (a `<li>` in the same markup as the others). */
+export function eolAppendixTocItem(lang: ReportLang): string {
+  return `\n        <li class="toc-item">\n            <span><a href="#${EOL_APPENDIX_ANCHOR}">${escapeHtml(eolAppendixTitle(lang))}</a></span>\n        </li>`;
+}
+
+/** The appendix section: a heading, the intro and one table per finding that carries rows. Starts on a new page. */
+export function eolAppendixSection(findings: readonly ReportFinding[], lang: ReportLang): string {
+  const t = STRINGS[lang];
+  const withRows = eolAppendixFindings(findings);
+  const tables = withRows
+    .map((f) => {
+      const rows = f._eolRows ?? [];
+      const head = [t.colNo, t.colComponent, t.colCurrent, t.colTarget, t.colEol, t.colResources]
+        .map((h) => `<th>${escapeHtml(h)}</th>`)
+        .join('');
+      const sub = withRows.length > 1 ? `<h2><a href="#${escapeAttr(makeFindingAnchorId(f.id))}">${t.finding} ${escapeHtml(f.id)} – ${escapeHtml(f.title)}</a></h2>` : '';
+      return `${sub}
+      <table class="report-table">
+        <thead style="display:table-header-group;"><tr>${head}</tr></thead>
+        <tbody>
+          ${rows.map((r, i) => rowHtml(r, i, t)).join('\n          ')}
+        </tbody>
+      </table>`;
+    })
+    .join('\n');
+  return `
+
+    <section class="section-intro" style="break-before: page; page-break-before: always;">
+      <h1 id="${EOL_APPENDIX_ANCHOR}">${escapeHtml(t.title)}</h1>
+      <p>${escapeHtml(t.intro)}</p>
+      <p class="muted">${escapeHtml(t.legend)}</p>
+      ${tables}
+    </section>`;
+}

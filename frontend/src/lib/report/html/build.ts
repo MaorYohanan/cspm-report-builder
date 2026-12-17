@@ -17,6 +17,7 @@ import { technicalListHtml } from '@legacy/report-technical.js';
 import { buildSeverityChartSvg, calcRiskScore } from './chart';
 import { escapeAttr, escapeHtml, isValidDataUrl, linesToListHtml, sanitizeDataUrl, stripMarkdown } from './escape';
 import { calcDueDate, categoryMap, isAcknowledgedFinding, makeFindingAnchorId, severityEntry, severityMap, SEVERITY_KEYS, type SeverityEntry } from './helpers';
+import { eolAppendixFindings, eolAppendixSection, eolAppendixTocItem } from './eolAppendix';
 import { i18n, type ReportStrings } from './i18n';
 import type { ReportFinding, ReportInput } from './input';
 
@@ -40,10 +41,12 @@ export interface PdfFixes {
   summaryParagraphs?: boolean;
   /** Chapter 4 (findings summary: heading, chart, table) starts on a new page, like every findings chapter. */
   summaryOwnPage?: boolean;
+  /** Appendix B ("נספח ב'"): the full list behind the combined End-of-Life finding (one row per component and version, every resource, target version, EOL date). Only emitted when a finding carries `_eolRows`. */
+  eolAppendix?: boolean;
 }
 
 /** What the app turns on for every report it builds (the golden tests deliberately do not). */
-export const ALL_PDF_FIXES: Readonly<Required<PdfFixes>> = { scannedIdsLabel: true, summaryParagraphs: true, summaryOwnPage: true };
+export const ALL_PDF_FIXES: Readonly<Required<PdfFixes>> = { scannedIdsLabel: true, summaryParagraphs: true, summaryOwnPage: true, eolAppendix: true };
 
       export function buildReportHtml(input: ReportInput, { isDraft = false, severitySort = false, fixes = {} }: BuildReportHtmlOptions = {}): string {
         // The legacy module singleton, rebuilt from the explicit input so every expression below stays the legacy one.
@@ -1082,7 +1085,7 @@ ${draftWatermarkStyle}
         </li>
         <li class="toc-item">
             <span><a href="#appendix-a">${t.appendix}</a></span>
-        </li>
+        </li>${fixes.eolAppendix && eolAppendixFindings(reportFindings).length ? eolAppendixTocItem(lang) : ''}
         </ul>
 
     </section>
@@ -1208,7 +1211,7 @@ ${draftWatermarkStyle}
           ${appendixHtml || '<tr><td colspan="4">' + t.noFindings + '</td></tr>'}
         </tbody>
       </table>
-    </section>
+    </section>${fixes.eolAppendix && eolAppendixFindings(reportFindings).length ? eolAppendixSection(reportFindings, lang) : ''}
 
   </main>
 

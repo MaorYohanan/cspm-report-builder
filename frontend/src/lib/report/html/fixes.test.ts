@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ALL_PDF_FIXES, buildReportHtml } from './build';
 import { allCases, loadCorpus } from './golden.fixtures';
 import { toReportInput } from './input';
+import type { EolRow } from '../../wiz/eolRows';
 
 /**
  * The flag-gated output changes of 2026-12-07. Policy (feedback-pdf-generator-revertable): every flag defaults to OFF and the OFF output is the legacy
@@ -65,8 +66,42 @@ describe('summaryOwnPage', () => {
   });
 });
 
+const row = (over: Partial<EolRow>): EolRow => ({ kind: 'eol', component: 'Ubuntu', version: '18.04', target: '20.04', eolDate: '2023-05-31', resources: ['vm-a', 'vm-b'], note: '', severity: 'high', ...over });
+const withEolRows = (rows: EolRow[], lang = 'he') => {
+  const b = base();
+  const f = { ...b.findings[0]!, id: 'EOLM-001', title: 'EOL <b>', _eolRows: rows };
+  return { ...b, lang, findings: [...b.findings, f] } as ReturnType<typeof base>;
+};
+
+describe('eolAppendix', () => {
+  const rows = [row({}), row({ kind: 'package', component: 'lodash', version: '4.17.15', target: '', eolDate: '', resources: [], note: 'Old <rule> | package.json' })];
+
+  it('OFF (default): the report is byte-identical with or without rows', () => {
+    expect(buildReportHtml(withEolRows(rows))).toBe(buildReportHtml(withEolRows(rows), { fixes: {} }));
+    expect(buildReportHtml(withEolRows(rows))).not.toContain('appendix-b');
+  });
+  it('ON: a TOC entry and the appendix with one table row per component and version', () => {
+    const html = buildReportHtml(withEolRows(rows), { fixes: { eolAppendix: true } });
+    expect(html).toContain('<a href="#appendix-b">נספח ב\' – רכיבים בסוף חיים לטיפול</a>');
+    expect(html).toContain('<h1 id="appendix-b">');
+    expect(html).toContain('<strong dir="auto">Ubuntu</strong>');
+    expect(html).toContain('2023-05-31');
+    expect(html).toContain('<bdi>vm-a</bdi>, <bdi>vm-b</bdi>');
+    // a value Wiz did not supply prints a dash, and the note is escaped
+    expect(html).toContain('Old &lt;rule&gt; | package.json');
+    expect(html).toContain('<thead style="display:table-header-group;">');
+  });
+  it('ON but no finding carries rows: nothing changes', () => {
+    const b = base();
+    expect(buildReportHtml(b, { fixes: { eolAppendix: true } })).toBe(buildReportHtml(b));
+  });
+  it('English report uses the English title', () => {
+    expect(buildReportHtml(withEolRows(rows, 'en'), { fixes: { eolAppendix: true } })).toContain('Appendix B – End-of-Life Components to Remediate');
+  });
+});
+
 describe('ALL_PDF_FIXES', () => {
   it('turns every flag on (the app passes it)', () => {
-    expect(ALL_PDF_FIXES).toEqual({ scannedIdsLabel: true, summaryParagraphs: true, summaryOwnPage: true });
+    expect(ALL_PDF_FIXES).toEqual({ scannedIdsLabel: true, summaryParagraphs: true, summaryOwnPage: true, eolAppendix: true });
   });
 });
