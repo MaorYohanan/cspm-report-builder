@@ -25,6 +25,8 @@ interface Strings {
   colEol: string;
   colResources: string;
   resourcesWord: string;
+  /** The count text when there is exactly one resource. */
+  oneResource: string;
   finding: string;
 }
 
@@ -40,6 +42,7 @@ const STRINGS: Record<ReportLang, Strings> = {
     colEol: 'סוף תמיכה',
     colResources: 'משאבים',
     resourcesWord: 'משאבים',
+    oneResource: 'משאב אחד',
     finding: 'ממצא',
   },
   en: {
@@ -53,6 +56,7 @@ const STRINGS: Record<ReportLang, Strings> = {
     colEol: 'End of support',
     colResources: 'Resources',
     resourcesWord: 'resources',
+    oneResource: '1 resource',
     finding: 'Finding',
   },
 };
@@ -70,7 +74,7 @@ function rowHtml(r: EolRow, i: number, t: Strings): string {
   // otherwise move the commas around the names); the units wrap as a whole.
   const names = r.resources.map((n, k) => `<span dir="ltr" style="display:inline-block;white-space:nowrap;margin-inline-end:6px;">${escapeHtml(n)}${k < r.resources.length - 1 ? ',' : ''}</span>`).join(' ');
   const resources = r.resources.length
-    ? `<div><strong>${r.resources.length}</strong> ${t.resourcesWord}</div><div style="font-size:10px;line-height:1.5;word-break:break-word;margin-top:2px;">${names}</div>`
+    ? `<div>${r.resources.length === 1 ? `<strong>${t.oneResource}</strong>` : `<strong>${r.resources.length}</strong> ${t.resourcesWord}`}</div><div style="font-size:10px;line-height:1.5;word-break:break-word;margin-top:2px;">${names}</div>`
     : DASH;
   return (
     `<tr style="break-inside:avoid;page-break-inside:avoid;">` +
