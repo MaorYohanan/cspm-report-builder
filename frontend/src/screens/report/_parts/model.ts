@@ -1,6 +1,7 @@
 import { useCallback, useReducer } from 'react';
 import type { MessageKey } from '../../../i18n';
 import type { DocFinding } from '../../../lib/report/doc';
+import type { EolRow } from '../../../lib/wiz/eolRows';
 import { selectGolden5 } from '../../../lib/report/html/golden5';
 import { estimateReportPages } from '../../../lib/report/pageEstimate';
 import { PRIORITY_VALUES, priorityRank } from '../../../lib/priority';
@@ -57,6 +58,8 @@ export interface WorkFinding extends Omit<Finding, 'evidence'> {
   /** LIVE rows only: the document finding this row was made from (`data/report/workFinding.ts`). Survives `{...row}` copies and undo snapshots. */
   uid?: string;
   doc?: DocFinding;
+  /** The rows behind the combined End-of-Life finding (hidden `_eolRows`): the appendix of the PDF lists them, the technical tab edits the target version. LIVE rows only. */
+  eolRows?: EolRow[];
 }
 
 export function toWork(f: Finding): WorkFinding {

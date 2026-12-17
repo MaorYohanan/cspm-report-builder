@@ -599,5 +599,14 @@
   "scr.report-findings.columns.locked": "Always shown",
   "scr.report-findings.columns.moveUp": "Move {name} up",
   "scr.report-findings.columns.moveDown": "Move {name} down",
-  "scr.report-findings.columns.reset": "Reset columns"
+  "scr.report-findings.columns.reset": "Reset columns",
+  "scr.report-findings.eol.title": "End-of-life components ({count})",
+  "scr.report-findings.eol.hint": "The full list, with every resource of every component, is printed in the {appendix} of the PDF report. Fill in a recommended version where Wiz did not supply one.",
+  "scr.report-findings.eol.onlyMissing": "Only rows without a recommended version ({count})",
+  "scr.report-findings.eol.colComponent": "Component / OS",
+  "scr.report-findings.eol.colCurrent": "Current version",
+  "scr.report-findings.eol.colTarget": "Recommended version",
+  "scr.report-findings.eol.colDate": "End of support",
+  "scr.report-findings.eol.colResources": "Resources",
+  "scr.report-findings.eol.targetLabel": "Recommended version for {name}"
 }
