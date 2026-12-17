@@ -17,6 +17,7 @@
  *
  * The builder trims the values itself (verbatim), exactly like the legacy one did; nothing is trimmed here except what a control trims on its own (nothing).
  */
+import { readEolRows, type EolRow } from '../../wiz/eolRows';
 import { isValidDataUrl, splitLines } from './escape';
 
 /** The four env checkboxes of the legacy form, in DOM order (index.html:271-274). The new UI's order differs: the legacy order is the printed one. */
@@ -56,6 +57,8 @@ export interface ReportFinding {
   owner: string;
   evidence: unknown[];
   exception: ReportException;
+  /** The rows behind the combined End-of-Life finding (hidden `_eolRows`); only present when non-empty, so reports without them keep their bytes. */
+  _eolRows?: EolRow[];
 }
 
 /** What the builder reads: the form values (control-normalised, NOT trimmed), the findings and the cover. */
@@ -156,6 +159,9 @@ export function toReportFinding(f: { [key: string]: unknown }): ReportFinding {
   if (exc && exc.active && exc.kind === 'acknowledge') {
     loaded.exception.kind = 'acknowledge';
   }
+  // EOL appendix: the hidden row list travels with the finding (read only behind `PdfFixes.eolAppendix`)
+  const eolRows = readEolRows(f._eolRows);
+  if (eolRows.length) loaded._eolRows = eolRows;
   return loaded;
 }
 

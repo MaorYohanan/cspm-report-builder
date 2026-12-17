@@ -1,4 +1,5 @@
 import type { DocFinding, DocException } from '../../lib/report/doc';
+import { EOL_ROWS_KEY, readEolRows, type EolRow } from '../../lib/wiz/eolRows';
 import { isValidDataUrl, evidenceSizeKb } from '../../lib/report/evidenceImage';
 import { formatNoteTime, noteInstant } from '../../lib/report/findingEdit';
 import { isCategory, isSeverity } from '../../lib/report/legacy';
@@ -56,6 +57,7 @@ export function docToWork(f: DocFinding): WorkFinding {
     const at = noteInstant(n.time);
     return { id: `${f.uid}-n${i}`, author: typeof n.by === 'string' ? n.by : '', at: at ?? '', label: n.time, text: n.text };
   });
+  const eolRows = readEolRows(f.extra?.[EOL_ROWS_KEY]);
   const work: WorkFinding = {
     id: f.id,
     source: 'manual',
@@ -86,6 +88,7 @@ export function docToWork(f: DocFinding): WorkFinding {
     ...(f._wasTempActioned ? { wasTempActioned: true } : {}),
     uid: f.uid,
     doc: f,
+    ...(eolRows.length ? { eolRows } : {}),
   };
   cache.set(f, work);
   return work;
@@ -95,6 +98,8 @@ export function docToWork(f: DocFinding): WorkFinding {
 const sameList = (a: readonly string[], b: readonly string[]): boolean => a === b || (a.length === b.length && a.every((x, i) => x === b[i]));
 const sameLine = (a: TechLine, b: TechLine): boolean => a.label === b.label && a.value === b.value && (a.href ?? '') === (b.href ?? '');
 const sameLines = (a: readonly TechLine[], b: readonly TechLine[]): boolean => a === b || (a.length === b.length && a.every((x, i) => sameLine(x, b[i] as TechLine)));
+
+const sameEolRows = (a: readonly EolRow[] | undefined, b: readonly EolRow[] | undefined): boolean => a === b || JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 
 /** Technical rows -> legacy lines; a row that still equals one of the document's own lines gives that line back unchanged. */
 function mergeTechnical(base: readonly string[], rows: readonly TechLine[]): string[] {
@@ -170,6 +175,8 @@ export function applyWork(base: DocFinding, row: WorkFinding): DocFinding {
   if (!sameLines(row.technical, was.technical)) set('technical', mergeTechnical(base.technical, row.technical));
   if (row.evidence !== was.evidence && !(row.evidence.length === was.evidence.length && row.evidence.every((e, i) => e.id === was.evidence[i]?.id && e.url === was.evidence[i]?.url))) set('evidence', mergeEvidence(base.evidence, row.evidence, base.uid));
   if (row.notesList !== was.notesList && !(row.notesList.length === was.notesList.length && row.notesList.every((n, i) => n.id === was.notesList[i]?.id && n.text === was.notesList[i]?.text))) set('notes', mergeNotes(base, row.notesList));
+
+  if (!sameEolRows(row.eolRows, was.eolRows)) set('extra', { ...base.extra, [EOL_ROWS_KEY]: row.eolRows ?? [] });
 
   if (row.looseMatch !== was.looseMatch) {
     if (row.looseMatch) set('_matchedLoosely', true);

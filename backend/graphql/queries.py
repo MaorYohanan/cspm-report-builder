@@ -94,6 +94,45 @@ query VulnFindings($first: Int, $after: String, $filterBy: VulnerabilityFindingF
 }
 """
 
+# EOL appendix: the end-of-life findings ask for the three fields the vulnerability query does not (verified on the live schema 2026-12-17):
+# the EOL date of the technology, and the versions Wiz recommends / the vendor fixed it in. (A literal, not derived from the
+# vulnerability query: tests/test_eol_query.py keeps the two in step, and the node-fixture contract test parses literals.)
+EOL_FINDINGS_QUERY = """
+query EolFindings($first: Int, $after: String, $filterBy: VulnerabilityFindingFilters) {
+  vulnerabilityFindings(first: $first, after: $after, filterBy: $filterBy) {
+    totalCount
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      id name severity score
+      CVEDescription
+      hasExploit hasFix fixedVersion version
+      remediation description detailedName
+      status
+      projects { name }
+      vulnerableAsset {
+        ... on VulnerableAssetVirtualMachine { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetServerless { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetContainerImage { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetContainer { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetRepositoryBranch { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetIde { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetEndpoint { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetPaaSResource { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetVirtualMachineImage { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetCommon { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetNetworkAddress { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetRepository { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetCIWorkflow { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetCIJob { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetDevice { name type subscriptionName subscriptionExternalId }
+        ... on VulnerableAssetArtifact { name type subscriptionName subscriptionExternalId }
+      }
+      firstDetectedAt lastDetectedAt recommendedVersion vendorFixedVersion technologyEndOfLifeAt
+    }
+  }
+}
+"""
+
 HOST_CONFIG_QUERY = """
 query HostConfigFindings($first: Int, $after: String, $filterBy: HostConfigurationRuleAssessmentFilters) {
   hostConfigurationRuleAssessments(first: $first, after: $after, filterBy: $filterBy) {
@@ -222,6 +261,9 @@ query SoftwareSupplyChainFindings($first: Int, $after: String, $filterBy: Softwa
       # item.packageVersion in wizi.js / builder.js) keep working unchanged.
       packageName: componentName
       packageVersion: componentVersion
+      # EOL appendix: why Wiz flags the package and where it was found (the type has no fixed version and no EOL date)
+      description detectedByFilePath transitivity
+      rule { name }
       # SoftwareSupplyChainFindingResource is a slim shape — only id/type/name/
       # subscription, no nativeType/region/cloudPlatform/cloudAccount. The
       # frontend already falls back from resource.cloudAccount → resource.subscription
@@ -395,7 +437,7 @@ QUERY_TYPE_MAP = {
     "excessiveAccessFindings": (EXCESSIVE_ACCESS_QUERY, "excessiveAccessFindings"),
     "networkExposures": (NETWORK_EXPOSURE_QUERY, "networkExposures"),
     "inventoryFindings": (INVENTORY_FINDINGS_QUERY, "inventoryFindings"),
-    "endOfLifeFindings": (VULN_FINDINGS_QUERY, "vulnerabilityFindings"),
+    "endOfLifeFindings": (EOL_FINDINGS_QUERY, "vulnerabilityFindings"),
     "softwareSupplyChainFindings": (SOFTWARE_SUPPLY_CHAIN_QUERY, "softwareSupplyChainFindings"),
     "malwareFindings": (MALWARE_FINDINGS_QUERY, "malwareFindings"),
 }

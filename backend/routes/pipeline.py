@@ -980,22 +980,123 @@ def _aggregate_vulns(vuln_nodes: list, ext_ids_by_name: dict | None = None) -> d
     }
 
 
-# BL-74: the one combined End of Life finding (same title as the browser import, frontend/src/lib/wiz/build/eol.ts)
+# BL-74 / EOL appendix: the one combined End of Life finding (same title and rows as the browser import, frontend/src/lib/wiz/eolRows.ts)
 EOL_AGG_TITLE = "רכיבים בסוף חיים (End of Life)"
 _EOL_QTYPES = ("endOfLifeFindings", "inventoryFindings", "softwareSupplyChainFindings")
-EOL_LINES_CAP = 20  # twin of frontend/src/lib/wiz/eolLines.ts: component lines shown before "- ועוד N רכיבים"
+EOL_SUMMARY_ROWS = 5            # rows listed in the finding body; the PDF appendix prints all of them
+EOL_MAX_ROWS = 500
+EOL_MAX_ROW_RESOURCES = 200
+EOL_APPENDIX_LABEL = "נספח ב'"
+_SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 
-def _cap_eol_lines(lines: list, has_reference: bool) -> list:
-    if len(lines) <= EOL_LINES_CAP:
-        return list(lines)
-    more = len(lines) - EOL_LINES_CAP
-    tail = f"- ועוד {more} רכיבים" + (" (הרשימה המלאה בקישור Reference)" if has_reference else "") + "."
-    return list(lines[:EOL_LINES_CAP]) + [tail]
+def _txt(v) -> str:
+    """frontend `txt`: a string as is, a non-zero finite number as text, anything else ''."""
+    if isinstance(v, str):
+        return v
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and v not in (0, float("inf"), float("-inf")):
+        return str(v)
+    return ""
+
+
+def _first(*values) -> str:
+    for v in values:
+        if isinstance(v, str) and v:
+            return v
+    return ""
+
+
+def _eol_first_sentence(text) -> str:
+    """frontend `firstSentence`: split on '.' + whitespace or a line break, first non-empty part."""
+    text = _txt(text)
+    for part in re.split(r"\.\s+|\n", text):
+        if part.strip():
+            return part.strip()
+    return ""
+
+
+def _eol_date_only(value) -> str:
+    s = _txt(value).strip()
+    m = re.match(r"^(\d{4}-\d{2}-\d{2})", s)
+    return m.group(1) if m else s
+
+
+def _strip_version(component: str, version: str) -> str:
+    if version and len(component) > len(version) and component.endswith(" " + version):
+        return component[: len(component) - len(version) - 1].strip()
+    return component
+
+
+def _eol_row(node: dict) -> dict:
+    """One raw node as the row of one resource (twin of ``eolRowFromItem``)."""
+    sev = _map_severity(node.get("severity", ""))
+    res = node.get("resource") or {}
+    qtype = node.get("queryType")
+    if qtype == "inventoryFindings":
+        rule = node.get("rule") or {}
+        return {"kind": "inventory", "component": _first(rule.get("name"), node.get("name")), "version": "", "target": "", "eolDate": "",
+                "resources": [n for n in [_txt(res.get("name"))] if n], "note": "", "severity": sev}
+    if qtype == "softwareSupplyChainFindings":
+        why = _first((node.get("rule") or {}).get("name")) or _eol_first_sentence(node.get("description"))
+        note = " · ".join(x for x in [why, _txt(node.get("detectedByFilePath"))] if x)
+        return {"kind": "package", "component": _first(node.get("packageName"), node.get("name")), "version": _txt(node.get("packageVersion")),
+                "target": "", "eolDate": "", "resources": [n for n in [_txt(res.get("name"))] if n], "note": note, "severity": sev}
+    tech = node.get("technology") or {}
+    asset = node.get("vulnerableAsset") or {}
+    version = _first(node.get("version"), tech.get("version"))
+    name = _first(node.get("detailedName"), tech.get("name"), node.get("name"))
+    return {"kind": "eol", "component": _strip_version(name, version), "version": version,
+            "target": _first(node.get("recommendedVersion"), node.get("fixedVersion"), node.get("vendorFixedVersion")),
+            "eolDate": _eol_date_only(_first(node.get("technologyEndOfLifeAt"), tech.get("endOfLifeDate"))),
+            "resources": [n for n in [_first(asset.get("name"), res.get("name"))] if n], "note": "", "severity": sev}
+
+
+def _group_eol_rows(rows: list) -> list:
+    """Rows of nodes grouped by component and version, in report order (twin of ``groupEolRows``)."""
+    by_key: dict = {}
+    for r in rows:
+        if not r["component"]:
+            continue
+        key = (r["kind"], r["component"].lower(), r["version"].lower())
+        have = by_key.get(key)
+        if have is None:
+            by_key[key] = {**r, "resources": list(r["resources"])}
+            continue
+        for name in r["resources"]:
+            if name not in have["resources"] and len(have["resources"]) < EOL_MAX_ROW_RESOURCES:
+                have["resources"].append(name)
+        have["target"] = have["target"] or r["target"]
+        have["eolDate"] = have["eolDate"] or r["eolDate"]
+        notes = have["note"].split(" | ") if have["note"] else []
+        if r["note"] and r["note"] not in notes and len(notes) < 3:
+            have["note"] = have["note"] + " | " + r["note"] if have["note"] else r["note"]
+        if _SEV_RANK.get(r["severity"], 5) < _SEV_RANK.get(have["severity"], 5):
+            have["severity"] = r["severity"]
+    out = sorted(by_key.values(), key=lambda r: (_SEV_RANK.get(r["severity"], 5), r["eolDate"] or "9999", r["component"], r["version"]))
+    return out[:EOL_MAX_ROWS]
+
+
+def _eol_row_line(r: dict) -> str:
+    line = "- " + (f"{r['component']} {r['version']}" if r["version"] else r["component"])
+    if r["kind"] == "inventory" and r["resources"]:
+        line += " (" + ", ".join(r["resources"][:3]) + (f" +{len(r['resources']) - 3}" if len(r["resources"]) > 3 else "") + ")"
+    if r["target"]:
+        line += " → " + r["target"]
+    if r["eolDate"]:
+        line += ", EOL date " + r["eolDate"]
+    return line + "."
+
+
+def _eol_body_lines(rows: list) -> list:
+    """The first rows, then ONE line pointing at the appendix (twin of ``eolBodyLines``)."""
+    lines = [_eol_row_line(r) for r in rows[:EOL_SUMMARY_ROWS]]
+    more = len(rows) - EOL_SUMMARY_ROWS
+    lines.append(f"- ועוד {more} רכיבים — הרשימה המלאה ב{EOL_APPENDIX_LABEL}." if more > 0 else f"- פירוט המשאבים של כל רכיב ב{EOL_APPENDIX_LABEL}.")
+    return lines
 
 
 def _eol_subscription_name(node: dict) -> str:
-    """Account a raw EOL / inventory node belongs to (browser: itemSubscriptionName, bulk path)."""
+    """Account a raw EOL / inventory / package node belongs to (browser: itemSubscriptionName, bulk path)."""
     res = node.get("resource") or {}
     own = (res.get("subscription") or res.get("cloudAccount") or {}).get("name") or ""
     if node.get("queryType") == "endOfLifeFindings":
@@ -1004,42 +1105,22 @@ def _eol_subscription_name(node: dict) -> str:
 
 
 def _aggregate_eol(eol_nodes: list, ext_ids_by_name: dict | None = None) -> dict:
-    """BL-74: combine every end-of-life / inventory / supply-chain node into ONE EOLM finding, like VULN (``_aggregate_vulns``).
+    """Combine every end-of-life / inventory / supply-chain node into ONE EOLM finding, like VULN (``_aggregate_vulns``).
 
-    Mirrors ``aggregateEol`` of the browser bulk import (a line per component, a Subscription line, the Wiz Reference
-    last) so a scan and an import produce the same finding. ``_nodeCount`` on a node (set by the scan loop) is how many
-    nodes were folded into it by the (query type, rule id) grouping; it keeps the "N components" count honest.
+    Mirrors ``aggregateEol`` of the browser bulk import: the finding body lists the first rows and points at the PDF appendix, which prints
+    every row (``_eolRows``, one per component and version with all its resources); a Subscription line; the Wiz link last (a secondary
+    pointer: it can show more than the filter rules leave in). ``eol_nodes`` are ALL the nodes (each with its ``_sourceSubscription``),
+    not grouped by rule, so no resource is lost.
     """
     highest = "medium"
-    tech_lines: list = []
     subscriptions: list = []
     contributing: list = []
-    total = 0
     for node in eol_nodes:
-        total += int(node.get("_nodeCount") or 1)
         sev = _map_severity(node.get("severity", ""))
         if sev == "critical":
             highest = "critical"
         elif sev == "high" and highest != "critical":
             highest = "high"
-
-        res = node.get("resource") or {}
-        if node.get("queryType") == "inventoryFindings":
-            rule = node.get("rule") or {}
-            name = rule.get("name") or node.get("name") or ""
-            line = f"- {name}" + (f" ({res['name']})" if res.get("name") else "") + "."
-        elif node.get("queryType") == "softwareSupplyChainFindings":
-            name = (node.get("packageName") or node.get("name") or "") + (f" {node['packageVersion']}" if node.get("packageVersion") else "")
-            line = f"- {name}."
-        else:
-            tech = node.get("technology") or {}
-            name = node.get("detailedName") or tech.get("name") or node.get("name") or ""
-            if not node.get("detailedName") and tech.get("version"):
-                name += f" {tech['version']}"
-            eol_date = tech.get("endOfLifeDate") or ""
-            line = f"- {name}" + (f", EOL date {eol_date}" if eol_date else "") + "."
-        if line not in tech_lines:
-            tech_lines.append(line)
         sub = _eol_subscription_name(node)
         if sub and sub not in subscriptions:
             subscriptions.append(sub)
@@ -1047,15 +1128,17 @@ def _aggregate_eol(eol_nodes: list, ext_ids_by_name: dict | None = None) -> dict
             if c not in contributing:
                 contributing.append(c)
 
+    rows = _group_eol_rows([_eol_row(n) for n in eol_nodes])
+    technical = _eol_body_lines(rows)
+    if subscriptions:
+        technical.append(f"Subscription: {', '.join(subscriptions)}")
     # the Wiz link is the end-of-life view of the account(s): built from the EOL / inventory nodes only
     link_nodes = [n for n in eol_nodes if n.get("queryType") != "softwareSupplyChainFindings"]
     ref = _reference_line("endOfLifeFindings", link_nodes, contributing, ext_ids_by_name) if link_nodes else None
-    technical = _cap_eol_lines(tech_lines, ref is not None)
-    if subscriptions:
-        technical.append(f"Subscription: {', '.join(subscriptions)}")
     if ref:
         technical.append(ref)
 
+    total = len(eol_nodes)
     out = {
         "_eolAggregate": True,  # tells _store_findings_with_memory to keep it as is (the id is assigned there); never persisted
         "category": "EOLM",
@@ -1079,12 +1162,12 @@ def _aggregate_eol(eol_nodes: list, ext_ids_by_name: dict | None = None) -> dict
         "_sourceSubscription": ", ".join(contributing),
         "_subscriptions": list(contributing),
     }
+    if rows:
+        out["_eolRows"] = rows
     if contributing:
         out["_pipelineScan"] = True
     if len(contributing) > 1:
         out["_sourceSubscriptions"] = list(contributing)
-    if len(tech_lines) > EOL_LINES_CAP:
-        out["_eolLines"] = list(tech_lines)  # the whole list, as the browser keeps it when the shown one is cut
     return out
 
 
@@ -1344,6 +1427,7 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
             # Same rule in multiple subscriptions → one Finding record with
             # all contributing subscriptions listed in _subscriptions.
             aggregated: dict = {}
+            eol_nodes_all: list = []  # BL-74: every end-of-life / inventory / supply-chain node, ungrouped
             failed_types: set = set()  # BL-24: query types that failed for any subscription
             # BL-37: active ExcludeRules drop raw nodes BEFORE consolidation (same as the browser)
             excluder = load_active_matcher()
@@ -1398,10 +1482,13 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
                                         _probe_seen.add(pk)
                                         rule_excluded.append(probe)
                                     continue
+                                if qtype in _EOL_QTYPES:
+                                    # BL-74 / EOL appendix: every node is kept (a row lists ALL the resources of a component);
+                                    # they are folded into the one EOLM finding below, not grouped by rule
+                                    eol_nodes_all.append(n)
+                                    continue
                                 key = (qtype, _extract_rule_id(n))
                                 if key in aggregated:
-                                    if qtype in _EOL_QTYPES:
-                                        aggregated[key]["_nodeCount"] = int(aggregated[key].get("_nodeCount") or 1) + 1  # BL-74
                                     subs = aggregated[key]["_subscriptions"]
                                     if sub_name not in subs:
                                         subs.append(sub_name)
@@ -1435,10 +1522,8 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
             vuln_raw = [f for f in raw_findings if f.get("queryType") == "vulnerabilityFindings"]
             other_raw = [f for f in raw_findings if f.get("queryType") != "vulnerabilityFindings"]
             # BL-74: every end-of-life / inventory / supply-chain node becomes ONE EOLM finding too (as in the browser import)
-            eol_raw = [f for f in other_raw if f.get("queryType") in _EOL_QTYPES]
-            other_raw = [f for f in other_raw if f.get("queryType") not in _EOL_QTYPES]
             findings_to_store = (other_raw
-                                 + ([_aggregate_eol(eol_raw, ext_ids_by_name)] if eol_raw else [])
+                                 + ([_aggregate_eol(eol_nodes_all, ext_ids_by_name)] if eol_nodes_all else [])
                                  + ([_aggregate_vulns(vuln_raw, ext_ids_by_name)] if vuln_raw else []))
 
             # DEV-CRIT-3 / audit M10: abort if the snapshot was published while we were fetching. The row is re-read

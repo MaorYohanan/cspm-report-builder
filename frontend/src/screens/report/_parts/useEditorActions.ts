@@ -25,7 +25,7 @@ export interface EditorRequest {
 /** The detail-pane actions that are pure editing. */
 export type EditorDetailActions = Pick<
   DetailActions,
-  'onEdit' | 'onDuplicate' | 'onCopy' | 'onUpdateReason' | 'onAddNote' | 'onDeleteNote' | 'onAddEvidence' | 'onRemoveEvidence' | 'onConfirmLoose'
+  'onEdit' | 'onDuplicate' | 'onCopy' | 'onUpdateReason' | 'onSetEolTarget' | 'onAddNote' | 'onDeleteNote' | 'onAddEvidence' | 'onRemoveEvidence' | 'onConfirmLoose'
 >;
 
 /** LIVE evidence rows for freshly resized images (the document derives the final `evidence-N.png` names itself). */
@@ -168,6 +168,8 @@ export function useEditorActions(ctx: WorkspaceCtx, initialEditor: EditorRequest
       );
     },
     onUpdateReason: (text) => ws.patch([f.id], { exception: f.exception ? { ...f.exception, reason: text } : f.exception, history: [{ id: `${f.id}-h${f.history.length}`, at: NOW, by: CURRENT_USER, kind: f.exception?.kind ?? 'exclude', reason: text }, ...f.history] }),
+    onSetEolTarget: (index, target) =>
+      ws.patchEach([f.id], (cur) => ({ eolRows: (cur.eolRows ?? []).map((r, i) => (i === index ? { ...r, target: target.trim() } : r)) })),
     // LIVE notes are the legacy `{text, time}` (no author, `he-IL` time text); they live in the autosave only (decision D1).
     onAddNote: (text) =>
       live

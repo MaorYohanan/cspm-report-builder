@@ -518,10 +518,13 @@
       "name": "Example project"
      }
     ],
+    "recommendedVersion": "5.0",
     "remediation": "Example text",
     "score": 9.8,
     "severity": "CRITICAL",
     "status": "OPEN",
+    "technologyEndOfLifeAt": "2026-01-31T00:00:00Z",
+    "vendorFixedVersion": null,
     "version": "3.0",
     "vulnerableAsset": {
      "name": "example-resource-001",
@@ -575,10 +578,13 @@
       "name": "Example project"
      }
     ],
+    "recommendedVersion": null,
     "remediation": "Example text",
     "score": 8.8,
     "severity": "HIGH",
     "status": "OPEN",
+    "technologyEndOfLifeAt": "2026-01-31T00:00:00Z",
+    "vendorFixedVersion": null,
     "version": "4.0",
     "vulnerableAsset": {
      "name": "example-resource-002",
@@ -632,10 +638,13 @@
       "name": "Example project"
      }
     ],
+    "recommendedVersion": "7.0",
     "remediation": "Example text",
     "score": 7.800000000000001,
     "severity": "MEDIUM",
     "status": "OPEN",
+    "technologyEndOfLifeAt": "2026-01-31T00:00:00Z",
+    "vendorFixedVersion": null,
     "version": "5.0",
     "vulnerableAsset": {
      "name": "example-resource-003",
@@ -1854,6 +1863,8 @@
    "category": "EOLM",
    "namespace": null,
    "node": {
+    "description": "Example text",
+    "detectedByFilePath": "src/example/package-001.json",
     "id": "a00cb001-0000-4000-8000-0000c0de0001",
     "name": "Example finding 001",
     "packageName": "example-package-001",
@@ -1867,8 +1878,12 @@
      },
      "type": "REPOSITORY"
     },
+    "rule": {
+     "name": "Example rule"
+    },
     "severity": "CRITICAL",
-    "status": "OPEN"
+    "status": "OPEN",
+    "transitivity": "DIRECT"
    },
    "paths": [],
    "pyRuleId": "example-package-001@1.0.0",
@@ -1900,6 +1915,8 @@
    "category": "EOLM",
    "namespace": null,
    "node": {
+    "description": "Example text",
+    "detectedByFilePath": "src/example/package-002.json",
     "id": "a00cb002-0000-4000-8000-0000c0de0002",
     "name": "Example finding 002",
     "packageName": "example-package-002",
@@ -1913,8 +1930,12 @@
      },
      "type": "REPOSITORY"
     },
+    "rule": {
+     "name": "Example rule"
+    },
     "severity": "HIGH",
-    "status": "OPEN"
+    "status": "OPEN",
+    "transitivity": "DIRECT"
    },
    "paths": [],
    "pyRuleId": "example-package-002@1.1.0",
@@ -1946,6 +1967,8 @@
    "category": "EOLM",
    "namespace": null,
    "node": {
+    "description": "Example text",
+    "detectedByFilePath": "src/example/package-003.json",
     "id": "a00cb003-0000-4000-8000-0000c0de0003",
     "name": "Example finding 003",
     "packageName": "example-package-003",
@@ -1959,8 +1982,12 @@
      },
      "type": "REPOSITORY"
     },
+    "rule": {
+     "name": "Example rule"
+    },
     "severity": "MEDIUM",
-    "status": "OPEN"
+    "status": "OPEN",
+    "transitivity": "DIRECT"
    },
    "paths": [],
    "pyRuleId": "example-package-003@1.2.0",

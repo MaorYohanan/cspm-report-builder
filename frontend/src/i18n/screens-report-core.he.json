@@ -599,5 +599,14 @@
   "scr.report-findings.columns.locked": "מוצגת תמיד",
   "scr.report-findings.columns.moveUp": "הזז את {name} למעלה",
   "scr.report-findings.columns.moveDown": "הזז את {name} למטה",
-  "scr.report-findings.columns.reset": "איפוס עמודות"
+  "scr.report-findings.columns.reset": "איפוס עמודות",
+  "scr.report-findings.eol.title": "פירוט רכיבים בסוף חיים ({count})",
+  "scr.report-findings.eol.hint": "הרשימה המלאה, עם כל המשאבים של כל רכיב, מודפסת ב{appendix} של דוח ה-PDF. השלימו גרסה מומלצת היכן ש-Wiz לא סיפק אותה.",
+  "scr.report-findings.eol.onlyMissing": "רק שורות ללא גרסה מומלצת ({count})",
+  "scr.report-findings.eol.colComponent": "רכיב / מערכת הפעלה",
+  "scr.report-findings.eol.colCurrent": "גרסה נוכחית",
+  "scr.report-findings.eol.colTarget": "גרסה מומלצת",
+  "scr.report-findings.eol.colDate": "סוף תמיכה",
+  "scr.report-findings.eol.colResources": "משאבים",
+  "scr.report-findings.eol.targetLabel": "גרסה מומלצת עבור {name}"
 }

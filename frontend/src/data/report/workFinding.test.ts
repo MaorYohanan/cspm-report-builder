@@ -169,3 +169,25 @@ describe('workToDoc', () => {
     expect(out.owner).toBe('Owner Z');
   });
 });
+
+describe('eolRows (EOL appendix)', () => {
+  const rows = [
+    { kind: 'eol', component: 'Ubuntu', version: '18.04', target: '', eolDate: '2023-05-31', resources: ['vm-a'], note: '', severity: 'high' },
+    { kind: 'package', component: 'lodash', version: '4.17.15', target: '', eolDate: '', resources: [], note: 'rule | package.json', severity: 'medium' },
+  ];
+  it('reads the hidden rows from the extra bag and writes an edited target back, leaving every other key alone', () => {
+    const f = doc({ _eolRows: rows, _custom: 1 });
+    const w = docToWork(f);
+    expect(w.eolRows?.map((r) => r.component)).toEqual(['Ubuntu', 'lodash']);
+    const next = applyWork(f, { ...w, eolRows: (w.eolRows ?? []).map((r, i) => (i === 0 ? { ...r, target: '20.04' } : r)) });
+    expect((next.extra._eolRows as { target: string }[])[0]?.target).toBe('20.04');
+    expect((next.extra._eolRows as { target: string }[])[1]?.target).toBe('');
+    expect(next.extra._custom).toBe(1);
+  });
+  it('a finding without rows has none, and an untouched row changes nothing', () => {
+    expect(docToWork(doc()).eolRows).toBeUndefined();
+    const f = doc({ _eolRows: rows });
+    const w = docToWork(f);
+    expect(applyWork(f, { ...w, eolRows: [...(w.eolRows ?? [])] })).toBe(f);
+  });
+});

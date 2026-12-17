@@ -19,6 +19,12 @@
           "name": "Example finding 001",
           "packageName": "example-package-001",
           "packageVersion": "1.0.0",
+          "description": "Example text",
+          "detectedByFilePath": "src/example/package-001.json",
+          "transitivity": "DIRECT",
+          "rule": {
+            "name": "Example rule"
+          },
           "resource": {
             "id": "a078b001-0000-4000-8000-0000c0de0001",
             "type": "REPOSITORY",
@@ -36,6 +42,12 @@
           "name": "Example finding 002",
           "packageName": "example-package-002",
           "packageVersion": "1.1.0",
+          "description": "Example text",
+          "detectedByFilePath": "src/example/package-002.json",
+          "transitivity": "DIRECT",
+          "rule": {
+            "name": "Example rule"
+          },
           "resource": {
             "id": "a078b002-0000-4000-8000-0000c0de0002",
             "type": "REPOSITORY",
@@ -53,6 +65,12 @@
           "name": "Example finding 003",
           "packageName": "example-package-003",
           "packageVersion": "1.2.0",
+          "description": "Example text",
+          "detectedByFilePath": "src/example/package-003.json",
+          "transitivity": "DIRECT",
+          "rule": {
+            "name": "Example rule"
+          },
           "resource": {
             "id": "a078b003-0000-4000-8000-0000c0de0003",
             "type": "REPOSITORY",

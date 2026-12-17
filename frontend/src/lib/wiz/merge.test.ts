@@ -91,7 +91,7 @@ describe('mergeIntoExisting', () => {
 });
 
 describe('mergeEol', () => {
-  it('adds only the technical lines that are not there yet, unions the owner, touches nothing else', () => {
+  it('folds the new components into the old ones (read back from its lines), rewrites the component lines, unions the owner, touches nothing else', () => {
     const target = finding(['- Ubuntu, EOL date 2026-01-31.', 'Subscription: sub-001', 'Reference: https://example.com/x'], { owner: 'sub-001' });
     const aggregate = api.aggregateEol(
       [
@@ -101,7 +101,7 @@ describe('mergeEol', () => {
       { ...ctx, path: 'bulk' },
     );
     api.mergeEol(target, aggregate, { ...ctx, path: 'bulk' });
-    expect(target.technical).toEqual(['- Ubuntu, EOL date 2026-01-31.', 'Subscription: sub-001', 'Reference: https://example.com/x', '- Debian, EOL date 2026-02-28.']);
+    expect(target.technical).toEqual(['- Ubuntu, EOL date 2026-01-31.', '- Debian, EOL date 2026-02-28.', "- פירוט המשאבים של כל רכיב בנספח ב'.", 'Subscription: sub-001', 'Reference: https://example.com/x']);
     expect(target.owner).toBe('sub-001, sub-002');
   });
 });

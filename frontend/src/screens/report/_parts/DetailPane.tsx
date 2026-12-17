@@ -33,6 +33,8 @@ export interface DetailActions {
   onDelete: () => void;
   onRestore: () => void;
   onUpdateReason: (reason: string) => void;
+  /** End-of-Life finding: set the recommended (target) version of one appendix row (`''` clears it). */
+  onSetEolTarget: (index: number, target: string) => void;
   onAddNote: (text: string) => void;
   onDeleteNote: (id: string) => void;
   onAddEvidence: (files: File[]) => void;
@@ -98,7 +100,7 @@ export function DetailPane({ finding: f, position, total, canWrite, expand, tab,
   const tabs: TabItem[] = [
     { value: 'description', label: t('findings.detail.description'), content: <ReadingText linked>{f.description}</ReadingText> },
     { value: 'impact', label: t('findings.detail.impact'), content: <ReadingText linked>{f.impact}</ReadingText> },
-    { value: 'technical', label: t('scr.report-findings.tab.technical'), content: <TechnicalTab finding={f} /> },
+    { value: 'technical', label: t('scr.report-findings.tab.technical'), content: <TechnicalTab finding={f} canWrite={canWrite} onSetEolTarget={a.onSetEolTarget} /> },
     {
       value: 'recommendations',
       label: t('findings.detail.recommendations'),

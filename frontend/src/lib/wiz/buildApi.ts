@@ -1,4 +1,5 @@
 import type { LegacyFinding } from '../report/legacy';
+import type { EolRow } from './eolRows';
 import type { ImportPath, WizItem, WizNode, WizQueryTypeId, WizResolvedSubscription } from './types';
 
 /**
@@ -37,8 +38,8 @@ export interface BuildContext {
 export interface EolAggregate {
   /** A complete finding, title `רכיבים בסוף חיים (End of Life)` (legacy 1250 / 3865), category `EOLM`. */
   finding: LegacyFinding;
-  /** The `- <tech>, EOL date <d>.` lines (deduplicated, in node order). */
-  techLines: string[];
+  /** One row per component and version (what `_eolRows` holds), in report order. */
+  rows: EolRow[];
   /** The subscription names (deduplicated, in node order). */
   subscriptions: string[];
 }

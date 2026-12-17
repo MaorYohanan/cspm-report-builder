@@ -168,6 +168,10 @@ def end_of_life(i: int) -> dict:
     n["hasExploit"] = False
     n["hasFix"] = False
     n["fixedVersion"] = None
+    # EOL appendix: the three fields of EOL_FINDINGS_QUERY (a node may have a recommended version or not)
+    n["recommendedVersion"] = f"{5 + i}.0" if i % 2 == 0 else None
+    n["vendorFixedVersion"] = None
+    n["technologyEndOfLifeAt"] = "2026-01-31T00:00:00Z"
     return n
 
 
@@ -272,7 +276,12 @@ def supply_chain(i: int) -> dict:
         "name": title(i + 1),
         "packageName": f"example-package-{i + 1:03d}",
         "packageVersion": f"1.{i}.0",
-        "resource": {"id": guid(120, i + 1), "type": "REPOSITORY", "name": resource(i + 1), "subscription": {"name": a["name"], "externalId": a["externalId"], "cloudProvider": a["cloudProvider"]}},
+        # EOL appendix: why Wiz flags it and where it was found
+        "description": "Example text",
+        "detectedByFilePath": f"src/example/package-{i + 1:03d}.json",
+        "transitivity": "DIRECT",
+        "rule": {"name": "Example rule"},
+        "resource": {"id": guid(120, i + 1), "type": "REPOSITORY", "name": resource(i + 1), "subscription": {"name": a["name"], "externalId": a["externalId"]}},
     }
 
 
