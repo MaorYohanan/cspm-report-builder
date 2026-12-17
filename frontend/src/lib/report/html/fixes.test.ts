@@ -84,7 +84,7 @@ describe('eolAppendix', () => {
     const html = buildReportHtml(withEolRows(rows), { fixes: { eolAppendix: true } });
     expect(html).toContain('<a href="#appendix-b">נספח ב\' – רכיבים בסוף חיים לטיפול</a>');
     expect(html).toContain('<h1 id="appendix-b">');
-    expect(html).toContain('<strong dir="auto">Ubuntu</strong>');
+    expect(html).toContain('<strong dir="auto" style="overflow-wrap:anywhere;">Ubuntu</strong>');
     expect(html).toContain('2023-05-31');
     expect(html).toContain('>vm-a,</span> <span dir="ltr"');
     expect(html).toContain('>vm-b</span>');
@@ -95,6 +95,27 @@ describe('eolAppendix', () => {
   it('ON but no finding carries rows: nothing changes', () => {
     const b = base();
     expect(buildReportHtml(b, { fixes: { eolAppendix: true } })).toBe(buildReportHtml(b));
+  });
+  it('the finding body: the plain pointer line becomes a bold link to the appendix (only with the flag and rows)', () => {
+    const many = Array.from({ length: 8 }, (_, i) => row({ component: `Comp ${i}` }));
+    const mk = (r: EolRow[]) => {
+      const b = withEolRows(r);
+      const last = b.findings[b.findings.length - 1]!;
+      last.technical = ['- Comp 0 1.0.', "- ועוד 3 רכיבים — הרשימה המלאה בנספח ב'."];
+      return b;
+    };
+    const on = buildReportHtml(mk(many), { fixes: { eolAppendix: true } });
+    expect(on).toContain('<a href="#appendix-b" style="display:block;');
+    expect(on).toContain("ועוד 3 רכיבים נוספים – הרשימה המלאה בנספח ב'");
+    expect(on).not.toContain('<li >- ועוד 3');
+    expect(buildReportHtml(mk(many))).not.toContain('display:block;margin:10px 0 4px');
+    expect(buildReportHtml(mk(many))).toContain('ועוד 3 רכיבים');
+  });
+  it('the table cannot grow past the page: fixed layout, long names wrap', () => {
+    const html = buildReportHtml(withEolRows([row({ resources: ['x'.repeat(200)] })]), { fixes: { eolAppendix: true } });
+    expect(html).toContain('table-layout:fixed');
+    expect(html).toContain('overflow-wrap:anywhere');
+    expect(html).not.toContain('white-space:nowrap;margin-inline-end');
   });
   it('English report uses the English title', () => {
     expect(buildReportHtml(withEolRows(rows, 'en'), { fixes: { eolAppendix: true } })).toContain('Appendix B – End-of-Life Components to Remediate');

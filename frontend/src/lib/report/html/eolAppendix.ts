@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- print colours of the PDF: the report HTML is standalone, it has no design tokens (same as build.ts / chart.ts) */
 /**
  * The "End of Life" appendix of the PDF (user-approved 2026-12-17, `PdfFixes.eolAppendix`): the COMPLETE list behind the short summary of the combined
  * End-of-Life finding, one row per component and version with every resource it was found on. The customer gets only the PDF, so everything he has to fix
@@ -8,7 +9,7 @@
  * means "Wiz did not supply it": nothing is invented.
  */
 import { escapeAttr, escapeHtml } from './escape';
-import type { EolRow } from '../../wiz/eolRows';
+import { EOL_APPENDIX_LABEL, SUMMARY_ROWS, type EolRow } from '../../wiz/eolRows';
 import { makeFindingAnchorId } from './helpers';
 import type { ReportFinding, ReportLang } from './input';
 
@@ -28,6 +29,10 @@ interface Strings {
   /** The count text when there is exactly one resource. */
   oneResource: string;
   finding: string;
+  /** The callout under the finding's technical list: points at the appendix. */
+  pointerAll: string;
+  pointerMore: (n: number) => string;
+  arrow: string;
 }
 
 const STRINGS: Record<ReportLang, Strings> = {
@@ -44,6 +49,9 @@ const STRINGS: Record<ReportLang, Strings> = {
     resourcesWord: 'משאבים',
     oneResource: 'משאב אחד',
     finding: 'ממצא',
+    pointerAll: "הרשימה המלאה של הרכיבים והמשאבים בנספח ב'",
+    pointerMore: (n) => `ועוד ${n} רכיבים נוספים – הרשימה המלאה בנספח ב'`,
+    arrow: '←',
   },
   en: {
     title: 'Appendix B – End-of-Life Components to Remediate',
@@ -58,6 +66,9 @@ const STRINGS: Record<ReportLang, Strings> = {
     resourcesWord: 'resources',
     oneResource: '1 resource',
     finding: 'Finding',
+    pointerAll: 'The full list of components and resources is in Appendix B',
+    pointerMore: (n) => `${n} more components – the full list is in Appendix B`,
+    arrow: '→',
   },
 };
 
@@ -70,18 +81,18 @@ export const eolAppendixTitle = (lang: ReportLang): string => STRINGS[lang].titl
 const DASH = '—';
 function rowHtml(r: EolRow, i: number, t: Strings): string {
   const note = r.note ? `<div class="muted" style="font-size:10px;margin-top:2px;" dir="auto">${escapeHtml(r.note)}</div>` : '';
-  // Each name is its own left-to-right unit that never breaks inside (the hyphens of a long name must not be line-break points, and an RTL page would
-  // otherwise move the commas around the names); the units wrap as a whole.
-  const names = r.resources.map((n, k) => `<span dir="ltr" style="display:inline-block;white-space:nowrap;margin-inline-end:6px;">${escapeHtml(n)}${k < r.resources.length - 1 ? ',' : ''}</span>`).join(' ');
+  // Each name is its own left-to-right unit (an RTL page would otherwise move the commas around the names). The table layout is fixed, so a long name can never
+  // widen the table past the page: it breaks inside the name only when it does not fit on a line of its own (overflow-wrap:anywhere), never at a hyphen.
+  const names = r.resources.map((n, k) => `<span dir="ltr" style="display:inline-block;max-width:100%;overflow-wrap:anywhere;margin-inline-end:6px;">${escapeHtml(n)}${k < r.resources.length - 1 ? ',' : ''}</span>`).join(' ');
   const resources = r.resources.length
     ? `<div>${r.resources.length === 1 ? `<strong>${t.oneResource}</strong>` : `<strong>${r.resources.length}</strong> ${t.resourcesWord}`}</div><div style="font-size:10px;line-height:1.5;word-break:break-word;margin-top:2px;">${names}</div>`
     : DASH;
   return (
     `<tr style="break-inside:avoid;page-break-inside:avoid;">` +
     `<td style="text-align:center;">${i + 1}</td>` +
-    `<td><strong dir="auto">${escapeHtml(r.component)}</strong>${note}</td>` +
-    `<td dir="ltr" style="white-space:nowrap;">${r.version ? escapeHtml(r.version) : DASH}</td>` +
-    `<td dir="ltr" style="white-space:nowrap;">${r.target ? escapeHtml(r.target) : DASH}</td>` +
+    `<td><strong dir="auto" style="overflow-wrap:anywhere;">${escapeHtml(r.component)}</strong>${note}</td>` +
+    `<td dir="ltr" style="overflow-wrap:anywhere;">${r.version ? escapeHtml(r.version) : DASH}</td>` +
+    `<td dir="ltr" style="overflow-wrap:anywhere;">${r.target ? escapeHtml(r.target) : DASH}</td>` +
     `<td dir="ltr" style="white-space:nowrap;">${r.eolDate ? escapeHtml(r.eolDate) : DASH}</td>` +
     `<td>${resources}</td>` +
     `</tr>`
@@ -105,8 +116,8 @@ export function eolAppendixSection(findings: readonly ReportFinding[], lang: Rep
         .join('');
       const sub = withRows.length > 1 ? `<h2><a href="#${escapeAttr(makeFindingAnchorId(f.id))}">${t.finding} ${escapeHtml(f.id)} – ${escapeHtml(f.title)}</a></h2>` : '';
       return `${sub}
-      <table class="report-table">
-        <colgroup><col style="width:5%"><col style="width:17%"><col style="width:9%"><col style="width:10%"><col style="width:11%"><col style="width:48%"></colgroup>
+      <table class="report-table" style="table-layout:fixed;width:100%;">
+        <colgroup><col style="width:5%"><col style="width:18%"><col style="width:12%"><col style="width:11%"><col style="width:12%"><col style="width:42%"></colgroup>
         <thead style="display:table-header-group;"><tr>${head}</tr></thead>
         <tbody>
           ${rows.map((r, i) => rowHtml(r, i, t)).join('\n          ')}
@@ -122,4 +133,18 @@ export function eolAppendixSection(findings: readonly ReportFinding[], lang: Rep
       <p class="muted">${escapeHtml(t.legend)}</p>
       ${tables}
     </section>`;
+}
+
+/** The component lines of the finding body end with a line that points at the appendix ("- ועוד N רכיבים — הרשימה המלאה בנספח ב'."): the callout below replaces it. */
+const isPointerLine = (line: string): boolean => line.startsWith('- ') && line.includes(EOL_APPENDIX_LABEL);
+
+/** The technical lines without the plain-text pointer line (the callout says it, bold and clickable). */
+export const eolTechnicalWithoutPointer = (technical: readonly string[]): string[] => technical.filter((l) => !isPointerLine(String(l)));
+
+/** A bold, boxed link to the appendix, so the customer does not miss that the finding body is only a summary. */
+export function eolPointerCallout(rows: readonly EolRow[], lang: ReportLang): string {
+  const t = STRINGS[lang];
+  const more = rows.length - SUMMARY_ROWS;
+  const text = more > 0 ? t.pointerMore(more) : t.pointerAll;
+  return `<a href="#${EOL_APPENDIX_ANCHOR}" style="display:block;margin:10px 0 4px;padding:8px 12px;border:2px solid #15559b;border-radius:6px;background:#eef5fc;color:#0b3c5d;font-weight:bold;font-size:13px;text-decoration:none;">${escapeHtml(text)} ${t.arrow}</a>`;
 }

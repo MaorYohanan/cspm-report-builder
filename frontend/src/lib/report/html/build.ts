@@ -17,7 +17,7 @@ import { technicalListHtml } from '@legacy/report-technical.js';
 import { buildSeverityChartSvg, calcRiskScore } from './chart';
 import { escapeAttr, escapeHtml, isValidDataUrl, linesToListHtml, sanitizeDataUrl, stripMarkdown } from './escape';
 import { calcDueDate, categoryMap, isAcknowledgedFinding, makeFindingAnchorId, severityEntry, severityMap, SEVERITY_KEYS, type SeverityEntry } from './helpers';
-import { eolAppendixFindings, eolAppendixSection, eolAppendixTocItem } from './eolAppendix';
+import { eolAppendixFindings, eolAppendixSection, eolAppendixTocItem, eolPointerCallout, eolTechnicalWithoutPointer } from './eolAppendix';
 import { i18n, type ReportStrings } from './i18n';
 import type { ReportFinding, ReportInput } from './input';
 
@@ -188,9 +188,11 @@ export const ALL_PDF_FIXES: Readonly<Required<PdfFixes>> = { scannedIdsLabel: tr
 
           // Technical details: the Reference line(s) are never cut by the 12-item cap and the "full details" notes carry
           // the Reference URL as a link (report-technical.js)
-          const technicalHtml = technicalListHtml(f.technical, {
+          // EOL appendix (flag): the finding body is a summary, a bold link replaces the plain "full list in Appendix B" line
+          const eolPointer = !!fixes.eolAppendix && Array.isArray(f._eolRows) && f._eolRows.length > 0;
+          const technicalHtml = technicalListHtml(eolPointer ? eolTechnicalWithoutPointer(f.technical) : f.technical, {
             strip: text => stripMarkdown(text, true), liDir, lang, empty: `<p class="muted">${t.noTech}</p>`
-          });
+          }) + (eolPointer ? eolPointerCallout(f._eolRows ?? [], lang) : '');
 
           const policyHtml = f.policies.length
             ? `<ul class="tag-list">${f.policies.slice(0, 4).map(p => `<li>${escapeHtml(p)}</li>`).join('')}</ul>`
