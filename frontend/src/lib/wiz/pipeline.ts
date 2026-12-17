@@ -56,7 +56,7 @@ export interface ImportProfile {
   stampSourceId: boolean;
   /** `vulnerabilityFindings` with MORE than this many nodes become one aggregate (null: never). */
   vulnAggregateOver: number | null;
-  /** `endOfLifeFindings` always become one aggregate; `'with-inventory'` adds `inventoryFindings` (bulk). */
+  /** `endOfLifeFindings` (+ `softwareSupplyChainFindings`, BL-74) always become one aggregate; `'with-inventory'` adds `inventoryFindings` (bulk). */
   eol: 'eol-only' | 'with-inventory' | null;
   /** Bulk: the EOL aggregate merges into an existing finding titled like it. Query: it never does. */
   eolMergesIntoExisting: boolean;
@@ -254,7 +254,9 @@ export function runImport(input: ImportInput, api: BuildApi): ImportRunResult {
   const byType = groupBy(kept, (i) => i.queryType);
   const takeEol = (): WizItem[] => {
     if (!profile.eol) return [];
-    const types: WizQueryTypeId[] = profile.eol === 'with-inventory' ? ['endOfLifeFindings', 'inventoryFindings'] : ['endOfLifeFindings'];
+    // BL-74: software supply chain packages (category EOLM) fold into the same one finding
+    const types: WizQueryTypeId[] =
+      profile.eol === 'with-inventory' ? ['endOfLifeFindings', 'inventoryFindings', 'softwareSupplyChainFindings'] : ['endOfLifeFindings', 'softwareSupplyChainFindings'];
     const out: WizItem[] = [];
     for (const qt of types) {
       const list = byType.get(qt);

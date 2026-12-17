@@ -980,6 +980,114 @@ def _aggregate_vulns(vuln_nodes: list, ext_ids_by_name: dict | None = None) -> d
     }
 
 
+# BL-74: the one combined End of Life finding (same title as the browser import, frontend/src/lib/wiz/build/eol.ts)
+EOL_AGG_TITLE = "רכיבים בסוף חיים (End of Life)"
+_EOL_QTYPES = ("endOfLifeFindings", "inventoryFindings", "softwareSupplyChainFindings")
+EOL_LINES_CAP = 20  # twin of frontend/src/lib/wiz/eolLines.ts: component lines shown before "- ועוד N רכיבים"
+
+
+def _cap_eol_lines(lines: list, has_reference: bool) -> list:
+    if len(lines) <= EOL_LINES_CAP:
+        return list(lines)
+    more = len(lines) - EOL_LINES_CAP
+    tail = f"- ועוד {more} רכיבים" + (" (הרשימה המלאה בקישור Reference)" if has_reference else "") + "."
+    return list(lines[:EOL_LINES_CAP]) + [tail]
+
+
+def _eol_subscription_name(node: dict) -> str:
+    """Account a raw EOL / inventory node belongs to (browser: itemSubscriptionName, bulk path)."""
+    res = node.get("resource") or {}
+    own = (res.get("subscription") or res.get("cloudAccount") or {}).get("name") or ""
+    if node.get("queryType") == "endOfLifeFindings":
+        return (node.get("vulnerableAsset") or {}).get("subscriptionName") or own
+    return own
+
+
+def _aggregate_eol(eol_nodes: list, ext_ids_by_name: dict | None = None) -> dict:
+    """BL-74: combine every end-of-life / inventory / supply-chain node into ONE EOLM finding, like VULN (``_aggregate_vulns``).
+
+    Mirrors ``aggregateEol`` of the browser bulk import (a line per component, a Subscription line, the Wiz Reference
+    last) so a scan and an import produce the same finding. ``_nodeCount`` on a node (set by the scan loop) is how many
+    nodes were folded into it by the (query type, rule id) grouping; it keeps the "N components" count honest.
+    """
+    highest = "medium"
+    tech_lines: list = []
+    subscriptions: list = []
+    contributing: list = []
+    total = 0
+    for node in eol_nodes:
+        total += int(node.get("_nodeCount") or 1)
+        sev = _map_severity(node.get("severity", ""))
+        if sev == "critical":
+            highest = "critical"
+        elif sev == "high" and highest != "critical":
+            highest = "high"
+
+        res = node.get("resource") or {}
+        if node.get("queryType") == "inventoryFindings":
+            rule = node.get("rule") or {}
+            name = rule.get("name") or node.get("name") or ""
+            line = f"- {name}" + (f" ({res['name']})" if res.get("name") else "") + "."
+        elif node.get("queryType") == "softwareSupplyChainFindings":
+            name = (node.get("packageName") or node.get("name") or "") + (f" {node['packageVersion']}" if node.get("packageVersion") else "")
+            line = f"- {name}."
+        else:
+            tech = node.get("technology") or {}
+            name = node.get("detailedName") or tech.get("name") or node.get("name") or ""
+            if not node.get("detailedName") and tech.get("version"):
+                name += f" {tech['version']}"
+            eol_date = tech.get("endOfLifeDate") or ""
+            line = f"- {name}" + (f", EOL date {eol_date}" if eol_date else "") + "."
+        if line not in tech_lines:
+            tech_lines.append(line)
+        sub = _eol_subscription_name(node)
+        if sub and sub not in subscriptions:
+            subscriptions.append(sub)
+        for c in _contributing_subscriptions(node):
+            if c not in contributing:
+                contributing.append(c)
+
+    # the Wiz link is the end-of-life view of the account(s): built from the EOL / inventory nodes only
+    link_nodes = [n for n in eol_nodes if n.get("queryType") != "softwareSupplyChainFindings"]
+    ref = _reference_line("endOfLifeFindings", link_nodes, contributing, ext_ids_by_name) if link_nodes else None
+    technical = _cap_eol_lines(tech_lines, ref is not None)
+    if subscriptions:
+        technical.append(f"Subscription: {', '.join(subscriptions)}")
+    if ref:
+        technical.append(ref)
+
+    out = {
+        "_eolAggregate": True,  # tells _store_findings_with_memory to keep it as is (the id is assigned there); never persisted
+        "category": "EOLM",
+        "title": EOL_AGG_TITLE,
+        "severity": highest,
+        "description": f"זוהו {total} רכיבים שהגיעו לסוף תמיכה (EOL)",
+        "impact": f"רכיבים בסוף חיים — {total} ממצאים",
+        "technical": technical,
+        "policies": [],
+        "recs": [
+            "לשדרג את הרכיבים שהגיעו לסוף תמיכה לגרסאות נתמכות",
+            "לתכנן מיגרציה בהתאם ללוחות הזמנים של הספקים",
+            "לבחון חשיפות אבטחה הנובעות מחוסר עדכוני אבטחה ב-EOL",
+        ],
+        "priority": default_priority_for_severity(highest),
+        "owner": ", ".join(subscriptions or contributing),
+        "evidence": [],
+        "exception": {"active": False, "reason": ""},
+        "notes": [],
+        # Product Memory key = comma-joined scanned subscription names (like the aggregated VULN finding)
+        "_sourceSubscription": ", ".join(contributing),
+        "_subscriptions": list(contributing),
+    }
+    if contributing:
+        out["_pipelineScan"] = True
+    if len(contributing) > 1:
+        out["_sourceSubscriptions"] = list(contributing)
+    if len(tech_lines) > EOL_LINES_CAP:
+        out["_eolLines"] = list(tech_lines)  # the whole list, as the browser keeps it when the shown one is cut
+    return out
+
+
 def _store_findings_with_memory(snapshot_id: int, product_id: str, findings_to_store: list,
                                 scope_subs: list | None = None, unmatched_out: list | None = None,
                                 failed_types: set | None = None, consumed_out: list | None = None,
@@ -1023,8 +1131,16 @@ def _store_findings_with_memory(snapshot_id: int, product_id: str, findings_to_s
     for raw in findings_to_store:
         # Aggregated VULN finding is already in enriched format;
         # all other raw nodes need transformation.
+        is_eol_agg = bool(raw.get("_eolAggregate"))
         is_vuln_agg = raw.get("id") == "VULN-001" and raw.get("category") == "VULN"
-        if is_vuln_agg:
+        if is_eol_agg:
+            enriched = dict(raw)
+            enriched.pop("_subscriptions", None)
+            enriched.pop("_eolAggregate", None)
+            cat_counters["EOLM"] = cat_counters.get("EOLM", 0) + 1  # shares the EOLM numbering with supply-chain findings
+            enriched = {"id": f"EOLM-{cat_counters['EOLM']:03d}", **enriched}
+            is_vuln_agg = True  # an aggregate has no rule key; memory matches it by title + subscriptions
+        elif is_vuln_agg:
             enriched = dict(raw)
             enriched.pop("_subscriptions", None)
         else:
@@ -1108,22 +1224,26 @@ def _store_findings_with_memory(snapshot_id: int, product_id: str, findings_to_s
     if unmatched_out is not None:
         seen_ids = set(matched_ids)
         vuln_subs: set = set()
+        eol_subs: set = set()
         for probe in rule_excluded or []:
             seen_ids.update(
                 e.id for e in index.resolve(probe["title"], probe["rule_key"], probe["subs"]).matched
             )
             if probe.get("vuln"):
                 vuln_subs.update(norm(s) for s in probe["subs"] if norm(s))
-        if vuln_subs:
-            # BL-37: excluded vulnerability nodes would have fed the aggregate VULN-001 finding
-            # (stored under the title + comma-joined subscriptions). When rules drop every node
-            # the aggregate never exists, so its entries count as seen here (never applied).
-            agg_title = norm(VULN_AGG_TITLE)
+            if probe.get("eol"):
+                eol_subs.update(norm(s) for s in probe["subs"] if norm(s))
+        # BL-37 / BL-74: excluded vulnerability (or end-of-life) nodes would have fed the aggregate finding
+        # (stored under the aggregate title + comma-joined subscriptions). When rules drop every node
+        # the aggregate never exists, so its entries count as seen here (never applied).
+        for agg_title, agg_subs in ((norm(VULN_AGG_TITLE), vuln_subs), (norm(EOL_AGG_TITLE), eol_subs)):
+            if not agg_subs:
+                continue
             for e in all_entries:
                 if norm(e.title) != agg_title:
                     continue
                 parts = [p.strip() for p in norm(e.subscription).split(",") if p.strip()]
-                if any(p in vuln_subs for p in parts):
+                if any(p in agg_subs for p in parts):
                     seen_ids.add(e.id)
         unmatched_out.extend(compute_unmatched(
             all_entries, seen_ids, scope_subs or [], failed_types,
@@ -1150,7 +1270,8 @@ def _excluded_probe(node: dict, sub_name: str) -> dict:
         title = ""
     return {"title": title, "rule_key": rule_key_for(node),
             "subs": [sub_name, node.get("_sourceSubscription") or ""],
-            "vuln": node.get("queryType") == "vulnerabilityFindings"}
+            "vuln": node.get("queryType") == "vulnerabilityFindings",
+            "eol": node.get("queryType") in _EOL_QTYPES}
 
 
 def _lock_snapshot(snapshot_id: int):
@@ -1279,6 +1400,8 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
                                     continue
                                 key = (qtype, _extract_rule_id(n))
                                 if key in aggregated:
+                                    if qtype in _EOL_QTYPES:
+                                        aggregated[key]["_nodeCount"] = int(aggregated[key].get("_nodeCount") or 1) + 1  # BL-74
                                     subs = aggregated[key]["_subscriptions"]
                                     if sub_name not in subs:
                                         subs.append(sub_name)
@@ -1311,7 +1434,12 @@ def _run_wiz_fetch(app, snapshot_id: int, selected_subs: list) -> None:
             # tidy VULN finding instead of hundreds of individual CVE rows.
             vuln_raw = [f for f in raw_findings if f.get("queryType") == "vulnerabilityFindings"]
             other_raw = [f for f in raw_findings if f.get("queryType") != "vulnerabilityFindings"]
-            findings_to_store = other_raw + ([_aggregate_vulns(vuln_raw, ext_ids_by_name)] if vuln_raw else [])
+            # BL-74: every end-of-life / inventory / supply-chain node becomes ONE EOLM finding too (as in the browser import)
+            eol_raw = [f for f in other_raw if f.get("queryType") in _EOL_QTYPES]
+            other_raw = [f for f in other_raw if f.get("queryType") not in _EOL_QTYPES]
+            findings_to_store = (other_raw
+                                 + ([_aggregate_eol(eol_raw, ext_ids_by_name)] if eol_raw else [])
+                                 + ([_aggregate_vulns(vuln_raw, ext_ids_by_name)] if vuln_raw else []))
 
             # DEV-CRIT-3 / audit M10: abort if the snapshot was published while we were fetching. The row is re-read
             # fresh (populate_existing) and locked (FOR UPDATE where the dialect has it; SQLite ignores it) so a

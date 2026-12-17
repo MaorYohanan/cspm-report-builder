@@ -124,22 +124,20 @@ def test_vuln_resource_list_is_capped_like_the_browser_and_the_full_list_is_kept
 
 # ── EOLM ─────────────────────────────────────────────────────────────────────
 
-def test_eolm_always_gets_the_reference_last(app, monkeypatch, scan_ext_ids):
+def test_eolm_aggregate_always_gets_the_reference_last(app, monkeypatch, scan_ext_ids):
     scan_ext_ids(["acct-scan-1"])
     rows = _rows(app, monkeypatch, {"endOfLifeFindings": [_eol(0), _eol(1)]})
-    assert len(rows) == 2
-    for f in rows:
-        assert f["category"] == "EOLM"
-        assert len(_refs(f)) == 1 and f["technical"][-1].startswith("Reference: " + EOL_BASE)
-        assert _filters(f["technical"][-1]) == {"cloudAccount": {"equals": ["acct-scan-1"]}}
+    f = _only(rows, lambda r: r["category"] == "EOLM")                  # BL-74: ONE finding, not one per technology
+    assert len(_refs(f)) == 1 and f["technical"][-1].startswith("Reference: " + EOL_BASE)
+    assert _filters(f["technical"][-1]) == {"cloudAccount": {"equals": ["acct-scan-1"]}}
+    assert f["technical"][-2] == f"Subscription: {SUB}"
 
 
 def test_eolm_prefers_the_nodes_account_and_never_invents_one(app, monkeypatch):
-    rows = _rows(app, monkeypatch, {"endOfLifeFindings": [_eol(0, ext="acct-node-A"), _eol(1)]})
-    a = next(r for r in rows if "Ubuntu 18.00" in r["title"])
-    b = next(r for r in rows if "Ubuntu 18.01" in r["title"])
-    assert _filters(a["technical"][-1]) == {"cloudAccount": {"equals": ["acct-node-A"]}}
-    assert _refs(b) == [] and not any(l.startswith("Reference:") for l in b["technical"])      # no id anywhere -> no line
+    f = _only(_rows(app, monkeypatch, {"endOfLifeFindings": [_eol(0, ext="acct-node-A"), _eol(1)]}), lambda r: r["category"] == "EOLM")
+    assert _filters(f["technical"][-1]) == {"cloudAccount": {"equals": ["acct-node-A"]}}
+    none = _only(_rows(app, monkeypatch, {"endOfLifeFindings": [_eol(0), _eol(1)]}), lambda r: r["category"] == "EOLM")
+    assert _refs(none) == []                                             # no id anywhere -> no line
 
 
 # ── SECR ─────────────────────────────────────────────────────────────────────

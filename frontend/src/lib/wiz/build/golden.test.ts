@@ -17,6 +17,8 @@ import { createBuildApi } from './index';
  *
  * Explicit exceptions (each is a deliberate, documented difference):
  *  - `LEGACY QUIRK` cases: the legacy SECR pre-merge skips a fold when the first SECR finding sits at report index 0 (`!0`); the port folds (see `merge.ts`).
+ *  - `BL-74` cases (a run with `softwareSupplyChainFindings` nodes): the legacy kept one finding per package; the port folds them into the ONE
+ *    "End of Life" finding (user decision 2026-12-16). Everything that is neither a package finding nor that aggregate must still equal the legacy output.
  */
 
 type Counts = { imported: number; consolidated: number; updated: number; skipped: number; filtered: number };
@@ -83,8 +85,25 @@ describe('buildSingle equals the legacy import*Finding for every node (the by-id
 describe('runImport + createBuildApi equals the legacy import (the whole report after the run)', () => {
   for (const run of runs) {
     const quirk = run.name.includes('LEGACY QUIRK');
+    const hasSsc = run.items.some((i) => i.queryType === 'softwareSupplyChainFindings');
     it(`${run.path}: ${run.name}`, () => {
       const got = runPort(run);
+      if (hasSsc) {
+        // BL-74 deviation: packages fold into the one aggregate; the rest of the report is the legacy one
+        const isPackage = (f: Finding): boolean => ((f.technical as string[] | undefined) ?? []).some((l) => l.startsWith('Package: '));
+        const isAggregate = (f: Finding): boolean => f.title === 'רכיבים בסוף חיים (End of Life)';
+        const rest = (list: Finding[]): Finding[] => list.filter((f) => !isPackage(f) && !isAggregate(f)).map(noId);
+        expect(rest(got.findings.map(clone))).toEqual(rest(run.expected.findings));
+        const aggregate = got.findings.filter(isAggregate);
+        expect(aggregate).toHaveLength(1);
+        expect(got.findings.some(isPackage)).toBe(false);
+        for (const item of run.items.filter((i) => i.queryType === 'softwareSupplyChainFindings')) {
+          const n = item.node as Record<string, unknown>;
+          const name = String(n.packageName || n.name || '') + (n.packageVersion ? ' ' + String(n.packageVersion) : '');
+          expect((aggregate[0]!.technical as string[]).some((l) => l.startsWith('- ' + name)), name).toBe(true);
+        }
+        return;
+      }
       if (quirk) {
         // the port folds the twins the legacy loop leaves alone: one finding fewer, with both paths
         const dup = got.findings.filter((f) => String(f.title).toLowerCase() === 'dup a');

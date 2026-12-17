@@ -1,6 +1,7 @@
 import type { LegacyFinding } from '../../report/legacy';
 import type { BuildContext, EolAggregate } from '../buildApi';
 import { itemSubscriptionName, mapWiziSeverity } from '../extract';
+import { capEolLines, EOL_FULL_LINES_KEY, EOL_LINES_CAP } from '../eolLines';
 import type { WizItem, WizNode } from '../types';
 import { eolReferenceLine, first, firstSentence, idText, newFinding, obj, pushLine, pushUnique, sevLabel, txt } from './common';
 
@@ -94,6 +95,7 @@ export function buildEndOfLife(node: WizNode): LegacyFinding {
 
 /**
  * All EOL nodes (query: only `endOfLifeFindings`; bulk: plus `inventoryFindings`) become ONE finding (wizi.js 1214-1277 query, 3813-3906 bulk).
+ * BL-74: `softwareSupplyChainFindings` nodes join it too, and the component list is cut at `EOL_LINES_CAP` lines (see eolLines.ts).
  * The two paths differ in small ways and are ported exactly: the query path skips a component whose name is empty and reads the account from
  * `asset.subscriptionName || resource.cloudAccount.name`; the bulk path keeps a `- .` line for an empty name, reads `getNodeSubscriptionName`, and writes
  * an inventory node as `- <rule name> (<resource>).`.
@@ -117,6 +119,10 @@ export function aggregateEol(items: readonly WizItem[], ctx: BuildContext): EolA
       const res = obj(item.resource);
       techName = first(rule.name, item.name);
       techLine = '- ' + techName + (txt(res.name) ? ' (' + txt(res.name) + ')' : '') + '.';
+    } else if (queryType === 'softwareSupplyChainFindings') {
+      // BL-74: a supply-chain package joins the same finding: "- <package> <version>." (one line per package version)
+      techName = first(item.packageName, item.name) + (txt(item.packageVersion) ? ' ' + txt(item.packageVersion) : '');
+      techLine = '- ' + techName + '.';
     } else {
       const tech = obj(item.technology);
       techName = first(item.detailedName, tech.name, item.name);
@@ -126,16 +132,19 @@ export function aggregateEol(items: readonly WizItem[], ctx: BuildContext): EolA
     }
     if (bulk ? techLine : techName) pushUnique(techLines, techLine);
 
-    pushUnique(subscriptions, bulk ? itemSubscriptionName(node, queryType) : first(obj(item.vulnerableAsset).subscriptionName, obj(obj(item.resource).cloudAccount).name));
+    pushUnique(
+      subscriptions,
+      bulk || queryType === 'softwareSupplyChainFindings'
+        ? itemSubscriptionName(node, queryType)
+        : first(obj(item.vulnerableAsset).subscriptionName, obj(obj(item.resource).cloudAccount).name),
+    );
   }
 
-  const technical = techLines.slice();
+  // The Wiz link is the end-of-life view of the account(s): built from the EOL / inventory nodes only (supply-chain packages have no such view)
+  const eolNodes = items.filter((i) => i.queryType !== 'softwareSupplyChainFindings').map((i) => i.node);
+  const refLine = eolNodes.length > 0 ? eolReferenceLine(subscriptions, eolNodes, ctx) : null;
+  const technical = capEolLines(techLines, refLine !== null);
   if (subscriptions.length) technical.push('Subscription: ' + subscriptions.join(', '));
-  const refLine = eolReferenceLine(
-    subscriptions,
-    items.map((i) => i.node),
-    ctx,
-  );
   if (refLine) technical.push(refLine);
 
   const finding = newFinding(
@@ -149,7 +158,7 @@ export function aggregateEol(items: readonly WizItem[], ctx: BuildContext): EolA
       recs: ['לשדרג את הרכיבים שהגיעו לסוף תמיכה לגרסאות נתמכות', 'לתכנן מיגרציה בהתאם ללוחות הזמנים של הספקים', 'לבחון חשיפות אבטחה הנובעות מחוסר עדכוני אבטחה ב-EOL'],
       owner: subscriptions.join(', '),
     },
-    { exception: { active: false, reason: '' }, notes: [] },
+    { exception: { active: false, reason: '' }, notes: [], ...(techLines.length > EOL_LINES_CAP ? { [EOL_FULL_LINES_KEY]: techLines.slice() } : {}) },
   );
   return { finding, techLines, subscriptions };
 }
